@@ -17,12 +17,14 @@ type Line = { k: string; points: Point[]; name?: string; color?: string; gap?: n
 export function Chart({
     lines,
     small = false,
+    ceiling,
     sharedScale = false,
     seconds,
     end,
 }: {
     lines: Line[]
     small?: boolean
+    ceiling?: number
     sharedScale?: boolean
     seconds: number
     end: number
@@ -50,7 +52,7 @@ export function Chart({
         >
             <svg viewBox="0 0 1000 200" preserveAspectRatio="none">
                 {series.map(({ k, points, color }, i) => {
-                    const scale = scales.get(k)!,
+                    const scale = ceiling ? { min: 0, max: ceiling } : scales.get(k)!,
                         gap = lines[i].gap ?? 16000
                     return (
                         <path
@@ -142,13 +144,119 @@ const colors: Record<string, string> = {
     battery: palette[5],
     sensor: palette[6],
 }
+const resources = [
+    ["cpu", "CPU", "cpu"],
+    ["memory", "内存", "memory"],
+    ["disk", "磁盘", "io"],
+    ["net", "网络", "io"],
+    ["gpu", "GPU", "gpu"],
+] as const
+
+export function ResourceStrip({
+    history,
+    table,
+    end,
+    select,
+}: {
+    history: HistoryPoint[]
+    table?: Table
+    end: number
+    select: (key: string) => void
+}) {
+    const devices = values(table)
+    const recent = history.slice(-62)
+    return (
+        <div className="tm-strip">
+            {resources.map(([kind, name, metric]) => {
+                const device = devices.find((r) => scope(r.key) === kind)
+                const key = metric === "io" ? "summary:" + kind : (device?.key ?? kind)
+                const m = metric === "io" ? recent.at(-1)?.devices[key] : device?.metrics
+                const points = series(recent, key, metric)
+                const peak = Math.max(1, ...points.map((p) => p.value))
+                const ceiling =
+                    kind === "memory"
+                        ? m?.total
+                        : metric === "io"
+                          ? 2 ** Math.ceil(Math.log2(peak))
+                          : 100
+                const value = m?.[metric]
+                const [number, unit] = format(metric, value)
+                    .replace(/\.0(?=%| )/, "")
+                    .replace("%", " %")
+                    .split(" ")
+                let sub = ""
+                if (m) {
+                    if (kind === "cpu")
+                        sub = [format("mhz", m.mhz), m.cores && m.cores + " 核"]
+                            .filter((v) => v && v !== "—")
+                            .join("　")
+                    if (kind === "memory" && m.total && value !== undefined)
+                        sub = Math.round((100 * value) / m.total) + "%"
+                    if (kind === "disk" && m.busy !== undefined)
+                        sub = "活动 " + format("busy", m.busy)
+                    if (kind === "net")
+                        sub = "收 " + format("rx", m.rx) + " / 发 " + format("tx", m.tx)
+                    if (kind === "gpu")
+                        sub =
+                            ["temperature", "power"]
+                                .filter((k) => m[k] !== undefined)
+                                .map((k) => format(k, m[k]))
+                                .join("　") ||
+                            device?.labels?.name ||
+                            ""
+                }
+                return (
+                    <button
+                        key={kind}
+                        disabled={!device}
+                        onClick={() => device && select(device.key)}
+                        title={device?.labels?.name ?? "暂无设备数据"}
+                    >
+                        <span className="tm-scale">
+                            {m && ceiling
+                                ? format(metric === "io" ? "io" : metric, ceiling).replace(
+                                      /\.0(?=%| )/,
+                                      "",
+                                  )
+                                : ""}
+                        </span>
+                        <span className="tm-kind">
+                            <i style={{ background: colors[kind] }} />
+                            {name}
+                            <i style={{ color: colors[kind] }} />
+                        </span>
+                        <strong>
+                            {number}
+                            <span>
+                                {kind === "memory" && m?.total
+                                    ? (unit === format("total", m.total).split(" ")[1]
+                                          ? ""
+                                          : unit) +
+                                      " / " +
+                                      format("total", m.total)
+                                    : unit}
+                            </span>
+                        </strong>
+                        <small>{sub || (!m && (table ? "暂无数据" : "等待采样"))}</small>
+                        <Chart
+                            small
+                            seconds={60}
+                            end={end}
+                            ceiling={ceiling}
+                            lines={[{ k: metric, color: colors[kind], points }]}
+                        />
+                    </button>
+                )
+            })}
+        </div>
+    )
+}
 export function Devices({
     history,
     table,
     select,
     selected,
     end,
-    compact = false,
     base,
 }: {
     base: string
@@ -157,7 +265,6 @@ export function Devices({
     select: (k: string) => void
     selected: string
     end: number
-    compact?: boolean
 }) {
     const [duration, dur] = useState(60),
         [cores, toggle] = useState(false)
@@ -171,8 +278,7 @@ export function Devices({
     useEffect(() => {
         let active = true
         fill({})
-        if (compact || !device || duration <= 60 || (device !== "cpu" && device !== "memory"))
-            return
+        if (!device || duration <= 60 || (device !== "cpu" && device !== "memory")) return
         const k = device
         v2<{ success: boolean; data: { data_points: Point[] } }>(
             `${base}history?metric=${k}&period=1d`,
@@ -186,7 +292,7 @@ export function Devices({
         return () => {
             active = false
         }
-    }, [device, base, duration, compact])
+    }, [device, base, duration])
     const detailLines = (row: Row) =>
         lines(row).map((l) => {
             if (!backfill[l.k]) return l
@@ -205,40 +311,15 @@ export function Devices({
                 points: series(history, row.key, k),
             }))
             .filter((l) => l.points.length)
-    const devices = compact
-        ? ["cpu", "memory", "disk", "net", "gpu"].flatMap((kind) => {
-              const dev = all.filter((v) => scope(v.key) === kind)
-              if (!dev.length) return []
-              if (kind === "net" || kind === "disk")
-                  return [
-                      {
-                          key: "summary:" + kind,
-                          labels: { name: kind === "net" ? "网络" : "磁盘" },
-                          metrics: history.at(-1)?.devices["summary:" + kind],
-                      },
-                  ]
-              return dev.slice(0, 1)
-          })
-        : all
     const list = (
         <div className="tm-devices">
-            {devices.map((v) => {
-                const kind = scope(v.key.replace("summary:", "")),
+            {all.map((v) => {
+                const kind = scope(v.key),
                     k = charts[kind]?.[0],
                     color = colors[kind],
                     display = v.key === "cpu" ? "CPU" : v.key === "memory" ? "内存" : v.labels?.name
                 return (
-                    <button
-                        key={v.key}
-                        data-on={!compact && v.key === r.key}
-                        onClick={() =>
-                            select(
-                                v.key.startsWith("summary:")
-                                    ? all.find((d) => scope(d.key) === kind)!.key
-                                    : v.key,
-                            )
-                        }
-                    >
+                    <button key={v.key} data-on={v.key === r.key} onClick={() => select(v.key)}>
                         <span style={{ color }}>●</span> {display}
                         <strong>{format(k, field(v, k))}</strong>
                         <small>
@@ -259,7 +340,6 @@ export function Devices({
             })}
         </div>
     )
-    if (compact) return list
     if (!r) return <p>等待硬件采样…</p>
     const keys = Object.keys(r.metrics ?? {}),
         coreKeys = keys
@@ -316,7 +396,15 @@ export function Devices({
         </div>
     )
 }
-export function SystemChart({ base, paused }: { base: string; paused: boolean }) {
+export function SystemChart({
+    base,
+    paused,
+    hidden,
+}: {
+    base: string
+    paused: boolean
+    hidden: boolean
+}) {
     const [range, set] = useState(3600),
         [first, a] = useState("cpu"),
         [second, b] = useState(""),
@@ -371,13 +459,13 @@ export function SystemChart({ base, paused }: { base: string; paused: boolean })
                 if (!dead) fail(String(e))
             }
         }
-        void fetchData()
-        const timer = paused ? 0 : window.setInterval(fetchData, 30000)
+        if (!hidden) void fetchData()
+        const timer = paused ? 0 : window.setInterval(fetchData, hidden ? 120000 : 30000)
         return () => {
             dead = true
             clearInterval(timer)
         }
-    }, [first, second, base, period, paused])
+    }, [first, second, base, period, paused, hidden])
     const choices = [
         "cpu",
         "memory",

@@ -74,8 +74,63 @@ function renderPausedMonitor() {
 
 afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     MockWebSocket.instances = []
+})
+
+describe("visibility-aware subscriptions", () => {
+    it("keeps the same socket and topics active past 30 seconds and restores the chosen interval", () => {
+        vi.useFakeTimers()
+        vi.stubGlobal("WebSocket", MockWebSocket)
+        const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+        const { unmount, rerender } = renderHook(
+            (n: number) => useMonitor("1/", "processes", n, false),
+            { initialProps: 1 },
+        )
+        const socket = MockWebSocket.instances[0]
+        const latest = () => JSON.parse(socket.sent.at(-1)!)
+        act(() => socket.open())
+        expect(latest().seconds).toBe(1)
+        visibility.mockReturnValue("hidden")
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+        })
+        expect(latest().seconds).toBe(5)
+        act(() => vi.advanceTimersByTime(60000))
+        expect(latest()).toMatchObject({ topics: ["processes", "performance"], seconds: 5 })
+        expect(socket.unsubscribeCount()).toBe(0)
+        rerender(10)
+        expect(latest().seconds).toBe(10)
+        rerender(2)
+        expect(latest().seconds).toBe(5)
+        visibility.mockReturnValue("visible")
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+        })
+        expect(latest().seconds).toBe(2)
+        expect(MockWebSocket.instances).toHaveLength(1)
+        unmount()
+    })
+
+    it("starts hidden at five seconds and keeps pause on return", () => {
+        vi.stubGlobal("WebSocket", MockWebSocket)
+        const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+        const { unmount, rerender } = renderHook(
+            (n: number) => useMonitor("1/", "services", n, false),
+            { initialProps: 1 },
+        )
+        const socket = MockWebSocket.instances[0]
+        act(() => socket.open())
+        expect(JSON.parse(socket.sent[0])).toMatchObject({ topics: ["services"], seconds: 5 })
+        rerender(0)
+        visibility.mockReturnValue("visible")
+        act(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+        })
+        expect(JSON.parse(socket.sent.at(-1)!).topics).toEqual([])
+        unmount()
+    })
 })
 
 describe("paused manual monitor refresh", () => {

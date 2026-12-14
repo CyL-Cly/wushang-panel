@@ -7,6 +7,8 @@ export const tabs = {
     history: "历史",
 }
 export type Tab = keyof typeof tabs
+export const pages = { ...tabs, components: "组件", settings: "设置", about: "关于" }
+export type Page = keyof typeof pages
 export type Row = {
     key: string
     labels?: Record<string, string>
@@ -82,8 +84,9 @@ export const titles: Record<string, string> = {
     status: "状态",
     cpu: "CPU",
     memory: "内存",
-    read: "读取",
-    write: "写入",
+    read: "磁盘读取",
+    write: "磁盘写入",
+    io: "I/O",
     threads: "线程",
     handles: "句柄 / FD",
     path: "路径",
@@ -155,7 +158,11 @@ export const titles: Record<string, string> = {
 }
 export const palette = ["#38ccea", "#a28bfa", "#f5b745", "#43d294", "#f47daf", "#b1d349", "#ed8357"]
 export const values = (t?: Table) => Object.values(t?.rows ?? {})
+export function sumRates(a?: number, b?: number) {
+    return a === undefined || b === undefined ? undefined : a + b
+}
 export function field(r: Row, k: string) {
+    if (k === "io") return sumRates(r.metrics?.read, r.metrics?.write)
     return r.metrics?.[k] ?? r.labels?.[k]
 }
 export function format(k: string, v?: number | string): string {
@@ -191,7 +198,7 @@ export function format(k: string, v?: number | string): string {
     if (k === "power") return v.toFixed(1) + " W"
     if (k.endsWith("mhz")) return (v / 1000).toFixed(2) + " GHz"
     if (k === "speed") return (v / 1e6).toFixed(0) + " Mbps"
-    const speed = ["rx", "tx", "read", "write", "net_in_speed", "net_out_speed"].includes(k)
+    const speed = ["io", "rx", "tx", "read", "write", "net_in_speed", "net_out_speed"].includes(k)
     if (
         speed ||
         [
@@ -224,8 +231,13 @@ export function format(k: string, v?: number | string): string {
     }
     return String(+v.toFixed(2))
 }
-export type Item = { row: Row; level: number; group?: string }
-export function arrange(rows: Row[], view: string, fold: Set<string>): Item[] {
+export type Item = { row: Row; level: number; group?: string; members?: Row[] }
+export function arrange(
+    rows: Row[],
+    view: string,
+    fold: Set<string>,
+    compare?: (a: Row, b: Row) => number,
+): Item[] {
     if (view === "flat") return rows.map((row) => ({ row, level: 0 }))
     const byParent = new Map<string, Row[]>(),
         seen = new Set<string>(),
@@ -258,15 +270,20 @@ export function arrange(rows: Row[], view: string, fold: Set<string>): Item[] {
             out.push({
                 row: {
                     key: "group:" + name,
-                    labels: { name: `${name} (${list.length})` },
+                    labels: { name },
                     metrics,
                 },
                 level: 0,
                 group: name,
+                members: list,
             })
-            if (fold.has(name)) for (const row of list) out.push({ row, level: 1 })
         }
-        return out
+        if (compare) out.sort((a, b) => compare(a.row, b.row))
+        return out.flatMap((item) =>
+            item.group && fold.has(item.group)
+                ? [item, ...item.members!.map((row) => ({ row, level: 1 }))]
+                : [item],
+        )
     }
     const pids = new Set(rows.map((r) => field(r, "pid")))
     function visit(root: Row) {

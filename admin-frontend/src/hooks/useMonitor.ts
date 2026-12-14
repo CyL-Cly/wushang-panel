@@ -1,5 +1,5 @@
 import type { HistoryPoint } from "@/components/task-charts"
-import { type Live, type Tab, type Trace, observe, values } from "@/lib/task"
+import { type Live, type Tab, type Trace, observe, sumRates, values } from "@/lib/task"
 import { useEffect, useRef, useState } from "react"
 
 export function useMonitor(base: string, tab: Tab, interval: number, system: boolean) {
@@ -114,6 +114,8 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
                         devices[row.key] = row.metrics
                         if (row.key.startsWith("disk:")) {
                             const m = (devices["summary:disk"] ??= {})
+                            if (row.metrics.busy !== undefined)
+                                m.busy = Math.max(m.busy ?? 0, row.metrics.busy)
                             for (const k of ["read", "write"])
                                 if (row.metrics[k] !== undefined)
                                     m[k] = (m[k] ?? 0) + row.metrics[k]
@@ -124,6 +126,12 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
                             rx: frame.state.net_in_speed,
                             tx: frame.state.net_out_speed,
                         }
+                    const disk = devices["summary:disk"],
+                        net = devices["summary:net"]
+                    const io = sumRates(disk?.read, disk?.write)
+                    const traffic = sumRates(net?.rx, net?.tx)
+                    if (io !== undefined) disk.io = io
+                    if (traffic !== undefined) net.io = traffic
                     history.current.push({ ts: perf.at, devices })
                     if (history.current.length > 3600) history.current.shift()
                 }

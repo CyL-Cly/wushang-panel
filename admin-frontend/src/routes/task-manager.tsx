@@ -1,9 +1,34 @@
 import { v2 } from "@/api/v2"
-import { Chart, Devices, SystemChart } from "@/components/task-charts"
+import { Chart, Devices, ResourceStrip, SystemChart } from "@/components/task-charts"
 import { TaskTable, actions, fields } from "@/components/task-table"
 import { useTheme } from "@/components/theme-provider"
 import { useMonitor } from "@/hooks/useMonitor"
-import { type Row, type Tab, field, format, tabs, titles, values } from "@/lib/task"
+import {
+    type Item,
+    type Page,
+    type Row,
+    type Tab,
+    field,
+    format,
+    pages,
+    palette,
+    tabs,
+    titles,
+    values,
+} from "@/lib/task"
+import {
+    AppWindow,
+    Copy,
+    History,
+    Maximize,
+    Pause,
+    Play,
+    RefreshCw,
+    Search,
+    Server,
+    ShieldCheck,
+    X,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useParams } from "react-router-dom"
@@ -27,7 +52,8 @@ export default function TaskManager() {
 function Manager({ base }: { base: string }) {
     const { t } = useTranslation(),
         { theme, setTheme } = useTheme()
-    const [tab, change] = useState<Tab>("processes"),
+    const [page, change] = useState<Page>("processes"),
+        [toolbar, setToolbar] = useState<HTMLDivElement | null>(null),
         [seconds, interval] = useState(1),
         [search, query] = useState(""),
         [device, select] = useState("cpu"),
@@ -46,23 +72,40 @@ function Manager({ base }: { base: string }) {
                 server_id: number
             }[]
         >()
-    const { live, online, history, traces, refresh } = useMonitor(base, tab, seconds, system)
+    const tab: Tab = page in tabs ? (page as Tab) : "performance"
+    const resumeRate = useRef(1)
+    function setRate(value: number) {
+        if (value) resumeRate.current = value
+        interval(value)
+    }
+    const {
+        live,
+        online,
+        history,
+        traces,
+        refresh,
+        hidden,
+        seconds: effectiveRate,
+    } = useMonitor(base, tab, seconds, system)
     const input = useRef<HTMLInputElement>(null)
-    function go(k: Tab, q = "") {
+    function go(k: Page, q = "") {
         change(k)
         query(q)
         pick(undefined)
     }
     useEffect(() => {
         const listener = (e: KeyboardEvent) => {
-            if (e.key === "Escape") pick(undefined)
-            if (e.ctrlKey && e.key === "f") {
+            if (e.key === "Escape") {
+                pick(undefined)
+                setAudit(undefined)
+            }
+            if (e.ctrlKey && e.key === "f" && input.current) {
                 e.preventDefault()
                 input.current?.focus()
             }
-            if (e.altKey && /^[1-6]$/.test(e.key)) {
+            if (e.altKey && /^[1-9]$/.test(e.key)) {
                 e.preventDefault()
-                go((Object.keys(tabs) as Tab[])[+e.key - 1])
+                go((Object.keys(pages) as Page[])[+e.key - 1])
             }
         }
         window.addEventListener("keydown", listener)
@@ -102,7 +145,6 @@ function Manager({ base }: { base: string }) {
             })
         }
     }
-    const current = detail && rows.find((r) => r.key === detail.key)
     const writable = !!(online && live?.hello.management && seconds && !busy)
     async function act(row: Row, action: number) {
         if (!live || !writable || !row.allowed?.includes(action)) return
@@ -162,73 +204,341 @@ function Manager({ base }: { base: string }) {
         })
     const chart = tab === "performance" || (tab === "history" && system)
     const counts = (key: string, v: string) => rows.filter((r) => field(r, key) === v).length
+    const canSearch = (!chart && page !== "settings" && page !== "about") || page === "components"
+    const viewDevice = (key: string) => {
+        select(key)
+        go("performance")
+    }
+    const cpu = performance?.rows.cpu?.metrics,
+        memory = performance?.rows.memory?.metrics
+    const disk = history.at(-1)?.devices["summary:disk"]
+    const memPercent =
+        memory?.total && memory.memory !== undefined
+            ? Math.round((memory.memory / memory.total) * 100) + "%"
+            : "—"
+    const totals = {
+        cpu: cpu?.cpu === undefined ? "—" : Math.round(cpu.cpu) + "%",
+        memory: memPercent,
+        read: format("read", disk?.read),
+        write: format("write", disk?.write),
+        io: format("io", disk?.io),
+    }
+    const themePicker = (
+        <select
+            aria-label="主题"
+            value={theme}
+            onChange={(e) => setTheme(e.target.value as typeof theme)}
+        >
+            <option value="dark">深色</option>
+            <option value="light">浅色</option>
+            <option value="system">跟随系统</option>
+        </select>
+    )
+    const intervalPicker = (
+        <select aria-label="刷新间隔" value={seconds} onChange={(e) => setRate(+e.target.value)}>
+            {[1, 2, 3, 5, 10, 0].map((n) => (
+                <option key={n} value={n}>
+                    {n ? `每 ${n} 秒刷新` : "暂停"}
+                </option>
+            ))}
+        </select>
+    )
+    const status = seconds === 0 ? "已暂停" : online ? "在线" : "离线 · 正在重连"
+    const access = live?.hello.management ? "受限管理" : "只读"
+    function showAudit() {
+        v2<NonNullable<typeof audit>>("audit")
+            .then((a) => setAudit((a ?? []).filter((op) => `servers/${op.server_id}/` === base)))
+            .catch((e) => toast(String(e)))
+    }
+    function showDetail(item?: Item) {
+        if (!detail) return null
+        const current = item?.row,
+            members = item?.members
+        const name = String(field(current ?? detail, "name") ?? "—")
+        const details =
+            tab === "processes"
+                ? [
+                      "threads",
+                      "handles",
+                      "percent",
+                      "read",
+                      "write",
+                      "io",
+                      "pid",
+                      "ppid",
+                      "user",
+                      "status",
+                      "started",
+                      "path",
+                  ]
+                : fields[tab].slice(1)
+        return (
+            <aside className="tm-detail" aria-label="详细信息">
+                <header>
+                    <AppWindow className="tm-avatar" size={38} />
+                    <h2>{name}</h2>
+                    <button
+                        title="复制名称"
+                        aria-label="复制名称"
+                        onClick={() => void navigator.clipboard.writeText(name)}
+                    >
+                        <Copy size={17} />
+                    </button>
+                    <button title="关闭详情" aria-label="关闭详情" onClick={() => pick(undefined)}>
+                        <X size={18} />
+                    </button>
+                </header>
+                {!current ? (
+                    <p>对象已退出或不在当前视图中。</p>
+                ) : (
+                    <>
+                        {tab === "processes" && (
+                            <>
+                                <small>
+                                    {members
+                                        ? members.length + " 个进程"
+                                        : ["PID " + field(current, "pid"), current.labels?.user]
+                                              .filter(Boolean)
+                                              .join(" · ")}
+                                </small>
+                                <div className="tm-samples">
+                                    {(["cpu", "memory"] as const).map((k, index) => {
+                                        const samples = new Map<number, number>()
+                                        for (const row of members ?? [current]) {
+                                            const tr = traces.get(live?.session + ":" + row.key)
+                                            if (!tr) continue
+                                            for (const p of tr.samples.slice(-62)) {
+                                                const n = p[k]
+                                                if (n !== undefined && p.ts >= end - 60000)
+                                                    samples.set(p.ts, (samples.get(p.ts) ?? 0) + n)
+                                            }
+                                        }
+                                        const points = Array.from(samples, ([ts, value]) => ({
+                                            ts,
+                                            value,
+                                        })).sort((a, b) => a.ts - b.ts)
+                                        return (
+                                            <div key={k}>
+                                                <small>{titles[k]}</small>
+                                                <strong>{format(k, field(current, k))}</strong>
+                                                <Chart
+                                                    small
+                                                    end={end}
+                                                    seconds={60}
+                                                    lines={[{ k, points, color: palette[index] }]}
+                                                />
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                                <h3>资源</h3>
+                            </>
+                        )}
+                        {details.map(
+                            (k) =>
+                                field(current, k) !== undefined && (
+                                    <div className="tm-pair" key={k}>
+                                        <small>{titles[k]}</small>
+                                        <span>{format(k, field(current, k))}</span>
+                                    </div>
+                                ),
+                        )}
+                        <div className="tm-actions">
+                            {members ? (
+                                <small>展开应用分组后可查看单个进程。</small>
+                            ) : (
+                                <>
+                                    {tab === "processes" ? (
+                                        <>
+                                            <button
+                                                onClick={() =>
+                                                    go(
+                                                        "connections",
+                                                        "pid:" + field(current, "pid"),
+                                                    )
+                                                }
+                                            >
+                                                查看连接
+                                            </button>
+                                            <button
+                                                onClick={() =>
+                                                    go("services", "pid:" + field(current, "pid"))
+                                                }
+                                            >
+                                                关联服务
+                                            </button>
+                                        </>
+                                    ) : (
+                                        !!field(current, "pid") && (
+                                            <button onClick={() => jump(current)}>查看进程</button>
+                                        )
+                                    )}
+                                    {tab !== "connections" &&
+                                        (!current.allowed?.length || !writable ? (
+                                            <p>
+                                                只读 · 操作受设备本地策略、对象保护或当前状态限制。
+                                            </p>
+                                        ) : (
+                                            current.allowed.map((n) => (
+                                                <button key={n} onClick={() => act(current, n)}>
+                                                    {actions[n]}
+                                                </button>
+                                            ))
+                                        ))}
+                                </>
+                            )}
+                        </div>
+                    </>
+                )}
+            </aside>
+        )
+    }
     return (
         <main className="tm">
             <header className="tm-title">
-                <a href="/dashboard">← 服务器</a>
-                <b>{live?.name ?? "任务管理器"}</b>
-                <span style={{ color: online ? "#48c68d" : "#e69350" }}>
-                    ● {online ? (seconds ? "在线" : "已暂停") : "离线 · 正在重连"}
-                </span>
-                <small>
-                    {host?.hostname} {"\u00b7"} {live?.hello.platform} {host?.platform_version}{" "}
-                    {host?.arch}
-                </small>
-                {!chart && (
-                    <input
-                        ref={input}
-                        type="search"
-                        placeholder="搜索名称、PID、地址或路径　Ctrl+F"
-                        value={search}
-                        onChange={(e) => query(e.target.value)}
-                    />
+                <div className="tm-brand">
+                    <a href="/dashboard" aria-label="返回服务器" title="返回服务器">
+                        <Server size={19} />
+                    </a>
+                    <b title={live?.name}>{live?.name || "任务管理器"}</b>
+                    <small data-online={online}>{status}</small>
+                </div>
+                {canSearch && (
+                    <label className="tm-search">
+                        <Search size={19} />
+                        <input
+                            ref={input}
+                            type="search"
+                            aria-label="搜索"
+                            placeholder="搜索名称、PID、路径或服务"
+                            value={search}
+                            onChange={(e) => query(e.target.value)}
+                        />
+                        <kbd>Ctrl+F</kbd>
+                    </label>
                 )}
-                <select
-                    aria-label="主题"
-                    value={theme}
-                    onChange={(e) => setTheme(e.target.value as typeof theme)}
-                >
-                    <option value="dark">深色</option>
-                    <option value="light">浅色</option>
-                    <option value="system">跟随系统</option>
-                </select>
-                <button
-                    onClick={() =>
-                        document.fullscreenElement
-                            ? document.exitFullscreen()
-                            : document.documentElement.requestFullscreen()
-                    }
-                >
-                    全屏
-                </button>
+                <div className="tm-window">
+                    {themePicker}
+                    <button
+                        aria-label="全屏"
+                        title="全屏"
+                        onClick={() =>
+                            document.fullscreenElement
+                                ? document.exitFullscreen()
+                                : document.documentElement.requestFullscreen()
+                        }
+                    >
+                        <Maximize size={17} />
+                    </button>
+                </div>
             </header>
             <nav>
-                {(Object.keys(tabs) as Tab[]).map((key, i) => (
-                    <button
-                        key={key}
-                        title={`Alt+${i + 1}`}
-                        data-on={tab === key}
-                        onClick={() => go(key)}
-                    >
-                        {t("TaskManager." + key, { defaultValue: tabs[key] })}
+                <div className="tm-tabs">
+                    {(Object.keys(pages) as Page[]).map((key, i) => (
+                        <button
+                            key={key}
+                            title={`Alt+${i + 1}`}
+                            data-on={page === key}
+                            onClick={() => go(key)}
+                        >
+                            {t("TaskManager." + key, { defaultValue: pages[key] })}
+                        </button>
+                    ))}
+                </div>
+                <div className="tm-tools">
+                    <div ref={setToolbar} />
+                    <button onClick={refresh} title="刷新" aria-label="刷新">
+                        <RefreshCw size={18} />
                     </button>
-                ))}
-                <button
-                    className="tm-right"
-                    onClick={() =>
-                        v2<NonNullable<typeof audit>>("audit")
-                            .then((a) =>
-                                setAudit(
-                                    (a ?? []).filter((op) => `servers/${op.server_id}/` === base),
-                                ),
-                            )
-                            .catch((e) => toast(String(e)))
-                    }
-                >
-                    操作记录
-                </button>
-                <button onClick={refresh}>↻ 刷新</button>
+                    <button onClick={showAudit} title="操作记录" aria-label="操作记录">
+                        <History size={19} />
+                    </button>
+                </div>
             </nav>
+            {page === "components" && (
+                <section className="tm-info">
+                    <h2>设备组件</h2>
+                    <div className="tm-inventory">
+                        {values(performance)
+                            .filter((r) =>
+                                [r.key, r.labels?.name, titles[r.key]]
+                                    .join(" ")
+                                    .toLowerCase()
+                                    .includes(search.trim().toLowerCase()),
+                            )
+                            .map((r) => (
+                                <button key={r.key} onClick={() => viewDevice(r.key)}>
+                                    <small>
+                                        {titles[r.key.split(":")[0]] ?? r.key.split(":")[0]}
+                                    </small>
+                                    <strong>{r.labels?.name || r.key}</strong>
+                                    <span>
+                                        {[
+                                            "cores",
+                                            "total",
+                                            "speed",
+                                            "temperature",
+                                            "battery",
+                                            "gpu",
+                                            "cpu",
+                                            "memory",
+                                            "read",
+                                            "write",
+                                            "rx",
+                                            "tx",
+                                        ]
+                                            .filter((k) => field(r, k) !== undefined)
+                                            .slice(0, 3)
+                                            .map((k) => titles[k] + " " + format(k, field(r, k)))
+                                            .join(" · ")}
+                                    </span>
+                                </button>
+                            ))}
+                    </div>
+                </section>
+            )}
+            {page === "settings" && (
+                <section className="tm-info">
+                    <h2>任务管理器设置</h2>
+                    <div className="tm-pair">主题{themePicker}</div>
+                    <div className="tm-pair">刷新间隔{intervalPicker}</div>
+                    <div className="tm-pair">
+                        后台刷新
+                        <small>
+                            {seconds ? "每 " + Math.max(seconds, 5) + " 秒刷新" : "已暂停"}
+                        </small>
+                    </div>
+                    <div className="tm-pair">
+                        进程列表
+                        <button onClick={() => go("processes")}>返回进程页选择显示列</button>
+                    </div>
+                </section>
+            )}
+            {page === "about" && (
+                <section className="tm-info">
+                    <h2>关于任务管理器</h2>
+                    {[
+                        ["服务器", live?.name],
+                        ["主机名", host?.hostname],
+                        [
+                            "平台",
+                            [live?.hello.platform, host?.platform_version, host?.arch]
+                                .filter(Boolean)
+                                .join(" "),
+                        ],
+                        ["Agent 版本", host?.version],
+                        ["管理权限", access],
+                        ["运行时间", format("uptime", state?.uptime)],
+                        ["快捷键", "Alt+1–9 切换栏目　Ctrl+F 搜索　Esc 关闭详情"],
+                    ].map(([k, v]) => (
+                        <div className="tm-pair" key={k}>
+                            <small>{k}</small>
+                            {v || "—"}
+                        </div>
+                    ))}
+                    <button onClick={showAudit}>操作记录</button>
+                </section>
+            )}
             {tab === "history" && (
                 <header>
                     <button data-on={system} onClick={() => mode(true)}>
@@ -253,21 +563,25 @@ function Manager({ base }: { base: string }) {
             )}
             {tab === "history" &&
                 (system ? (
-                    <SystemChart base={base} paused={!seconds} />
+                    <SystemChart hidden={hidden} base={base} paused={!seconds} />
                 ) : (
                     <Chart seconds={range} end={end} lines={lines(compare)} />
                 ))}
-            {(tab === "performance" || tab === "processes") && (
+            {page === "processes" && (
+                <ResourceStrip
+                    table={performance}
+                    history={history}
+                    end={end}
+                    select={viewDevice}
+                />
+            )}
+            {page === "performance" && (
                 <Devices
                     base={base}
-                    compact={tab === "processes"}
                     table={performance}
                     history={history}
                     selected={device}
-                    select={(key) => {
-                        select(key)
-                        go("performance")
-                    }}
+                    select={viewDevice}
                     end={end}
                 />
             )}
@@ -279,6 +593,10 @@ function Manager({ base }: { base: string }) {
                         key={tab}
                         tab={tab}
                         rows={rows}
+                        toolbar={toolbar}
+                        selected={detail?.key}
+                        detail={showDetail}
+                        totals={tab === "processes" ? totals : undefined}
                         search={search}
                         jump={jump}
                         onPick={(r) => {
@@ -296,7 +614,7 @@ function Manager({ base }: { base: string }) {
                     />
                 ))}
             {audit && (
-                <aside>
+                <aside className="tm-audit">
                     <header>
                         <h2>操作记录</h2>
                         <button onClick={() => setAudit(undefined)}>✕</button>
@@ -310,80 +628,41 @@ function Manager({ base }: { base: string }) {
                     ))}
                 </aside>
             )}
-            {detail && (
-                <aside>
-                    <header>
-                        <h2>{field(detail, "name")}</h2>
-                        <button onClick={() => pick(undefined)}>✕</button>
-                    </header>
-                    {!current ? (
-                        <p>对象已退出或不在当前筛选范围。</p>
-                    ) : (
-                        <>
-                            {tab === "processes" && (
-                                <Chart
-                                    seconds={300}
-                                    lines={lines([live?.session + ":" + current.key])}
-                                    end={end}
-                                />
-                            )}
-                            {fields[tab].map((k) => (
-                                <div className="tm-pair" key={k}>
-                                    <small>{titles[k]}</small>
-                                    {format(k, field(current, k))}
-                                </div>
-                            ))}
-                            {tab === "processes" ? (
-                                <>
-                                    <button
-                                        onClick={() =>
-                                            go("connections", "pid:" + field(current, "pid"))
-                                        }
-                                    >
-                                        查看连接
-                                    </button>
-                                    <button
-                                        onClick={() =>
-                                            go("services", "pid:" + field(current, "pid"))
-                                        }
-                                    >
-                                        关联服务
-                                    </button>
-                                </>
-                            ) : (
-                                !!field(current, "pid") && (
-                                    <button onClick={() => jump(current)}>查看进程</button>
-                                )
-                            )}
-                            {tab !== "connections" &&
-                                (!current.allowed?.length || !writable ? (
-                                    <p>只读 · 操作受设备本地策略、对象保护或当前状态限制。</p>
-                                ) : (
-                                    current.allowed.map((n) => (
-                                        <button key={n} onClick={() => act(current, n)}>
-                                            {actions[n]}
-                                        </button>
-                                    ))
-                                ))}
-                        </>
-                    )}
-                </aside>
-            )}
             <footer>
-                {tab === "connections"
-                    ? `监听 ${counts("status", "LISTEN")}　已连接 ${counts("status", "ESTABLISHED")}　UDP ${counts("protocol", "UDP")}　TCP ${counts("protocol", "TCP")}　IPv6 ${counts("family", "IPv6")}`
-                    : `${state?.process_count ?? "—"} 个进程　 线程 ${performance?.rows.cpu?.metrics?.threads ?? "—"}　句柄 ${performance?.rows.cpu?.metrics?.handles ?? "—"}　运行 ${format("uptime", state?.uptime)}`}
-                <span className="tm-right">
-                    v{host?.version ?? "—"}　{live?.hello.management ? "受限管理" : "只读"}
+                <span className="tm-version">v{host?.version ?? "—"}</span>
+                <span className="tm-status">
+                    {tab === "connections"
+                        ? `监听 ${counts("status", "LISTEN")}　已连接 ${counts("status", "ESTABLISHED")}　UDP ${counts("protocol", "UDP")}　TCP ${counts("protocol", "TCP")}　IPv6 ${counts("family", "IPv6")}`
+                        : [
+                              state?.process_count !== undefined && state.process_count + " 个进程",
+                              cpu?.threads !== undefined && "线程 " + cpu.threads.toLocaleString(),
+                              cpu?.handles !== undefined && "句柄 " + cpu.handles.toLocaleString(),
+                              memory?.cached !== undefined &&
+                                  "缓存 " + format("cached", memory.cached),
+                              state?.uptime !== undefined &&
+                                  "已运行 " + format("uptime", state.uptime),
+                          ]
+                              .filter(Boolean)
+                              .join("　")}
                 </span>
-                <select value={seconds} onChange={(e) => interval(+e.target.value)}>
-                    {[1, 2, 3, 5, 10, 0].map((n) => (
-                        <option key={n} value={n}>
-                            {n ? `每 ${n} 秒刷新` : "暂停"}
-                        </option>
-                    ))}
-                </select>
-                <button onClick={() => interval(seconds ? 0 : 1)}>{seconds ? "Ⅱ" : "▶"}</button>
+                <div className="tm-rate">
+                    {hidden && effectiveRate !== seconds ? (
+                        <span>后台每 {effectiveRate} 秒刷新</span>
+                    ) : (
+                        intervalPicker
+                    )}
+                    <button
+                        aria-label={seconds ? "暂停刷新" : "继续刷新"}
+                        title={seconds ? "暂停刷新" : "继续刷新"}
+                        onClick={() => setRate(seconds ? 0 : resumeRate.current)}
+                    >
+                        {seconds ? <Pause size={15} /> : <Play size={15} />}
+                    </button>
+                </div>
+                <span className="tm-access">
+                    <ShieldCheck size={15} />
+                    {access}
+                </span>
             </footer>
         </main>
     )
