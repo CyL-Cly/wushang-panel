@@ -77,3 +77,5 @@ produced at build time from the sources in this repository.
 This is an unofficial build. It is not affiliated with or endorsed by the
 Nezha Monitoring project, and changes made here are not contributed back
 upstream.
+
+Wushang v2 embeds user-frontend from CyL-Cly/nezha-dash-v2 fa9ecaa (derived from hamster1963/nezha-dash-v2), see user-frontend/LICENSE. Private development TLS material excluded.

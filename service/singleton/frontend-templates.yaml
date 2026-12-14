@@ -11,9 +11,9 @@
   is_official: true
 - path: "user-dist"
   name: "Official"
-  repository: "https://github.com/hamster1963/nezha-dash-v2"
+  repository: "https://github.com/CyL-Cly/wushang-panel"
   author: "hamster1963"
-  version: "v2.4.3"
+  version: ""
   is_official: true
 - path: "nezha-pixel-dist"
   name: "Nezha-Pixel"

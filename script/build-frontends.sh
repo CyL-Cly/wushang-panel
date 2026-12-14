@@ -8,18 +8,11 @@
 # loading, no catch-all vendor chunk).
 #
 # The admin frontend is vendored in this repository at ./admin-frontend.
-# The user frontend is an optional local checkout; when it is absent this
-# script leaves user-dist alone, and fetch-frontends.sh can supply the
-# prebuilt release instead.
-#
-# The admin build uses npm (package-lock.json); the user frontend uses pnpm,
-# pinned by its "packageManager" field and pnpm-lock.yaml.
-
 set -euo pipefail
 
 ROOT_DIR="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 ADMIN_SRC="${ADMIN_SRC:-$ROOT_DIR/admin-frontend}"
-USER_SRC="${USER_SRC:-$ROOT_DIR/../nezha-dash-v2}"
+USER_SRC="${USER_SRC:-$ROOT_DIR/user-frontend}"
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
 
 require_dir() {
@@ -57,17 +50,10 @@ npm run build
 popd >/dev/null
 install_dist "$ADMIN_SRC" "$ROOT_DIR/cmd/dashboard/admin-dist"
 
-if [ -d "$USER_SRC" ]; then
-  echo "==> building user frontend"
-  require_cmd pnpm
-  pushd "$USER_SRC" >/dev/null
-  pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"
-  pnpm build
-  popd >/dev/null
-  install_dist "$USER_SRC" "$ROOT_DIR/cmd/dashboard/user-dist"
-else
-  echo "==> user frontend source not found at $USER_SRC; keeping existing user-dist"
-  echo "    run script/fetch-frontends.sh to download the prebuilt release instead"
-fi
-
-echo "done; rebuild the dashboard binary to embed the new dists"
+require_dir "$USER_SRC"
+require_cmd pnpm
+pushd "$USER_SRC" >/dev/null
+pnpm install --frozen-lockfile
+pnpm build
+popd >/dev/null
+install_dist "$USER_SRC" "$ROOT_DIR/cmd/dashboard/user-dist"

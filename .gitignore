@@ -39,3 +39,9 @@
 /admin-frontend/.vite
 /admin-frontend/test-results
 /admin-frontend/playwright-report
+.signature/
+.cert/
+*.pem
+/user-frontend/dist/
+/user-frontend/node_modules/
+/data-v2/
