@@ -1,156 +1,146 @@
-<div align="center">
-  <br>
-  <img width="360" style="max-width:80%" src=".github/brand.svg" title="wushang-panel">
-  <br>
-  <small><i>LOGO designed by <a href="https://xio.ng" target="_blank">熊大</a> .</i></small>
-  <br><br>
-<img alt="GitHub release (with filter)" src="https://img.shields.io/github/v/release/nezhahq/nezha?color=brightgreen&style=for-the-badge&logo=github&label=Dashboard">&nbsp;<img src="https://img.shields.io/github/v/release/nezhahq/agent?color=brightgreen&label=Agent&style=for-the-badge&logo=github">&nbsp;<img src="https://img.shields.io/github/actions/workflow/status/nezhahq/agent/agent.yml?label=Agent%20CI&logo=github&style=for-the-badge">&nbsp;<a href="https://hosted.weblate.org/engage/nezha/"><img src="https://img.shields.io/weblate/progress/nezha?color=brightgreen&label=Translated&style=for-the-badge&logo=weblate" alt="Translation status" /></a>
-  <br>
-  <br>
-  <a href="https://trendshift.io/repositories/12344?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-12344" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/12344" alt="nezhahq%2Fnezha | Trendshift" width="250" height="55"/></a>
-  <br>
-  <br>
-  <p>:trollface: <b>Nezha Monitoring: Self-hostable, lightweight, servers and websites monitoring and O&M tool.</b></p>
-  <p>Supports <b>monitoring</b> system status, HTTP (SSL certificate change, upcoming expiration, expired), TCP, Ping and supports <b>push alerts</b>, run scheduled tasks and <b>web terminal</b>.</p>
-</div>
+# Wushang Panel
 
-> **二次开发版本 / Second-party build**
->
-> 本仓库基于 [nezhahq/nezha](https://github.com/nezhahq/nezha) 二次开发，
-> 非官方版本，与 Nezha Monitoring 项目无从属关系，改动不回馈上游。
->
-> 主要差异：Go 模块路径改为 `github.com/CyL-Cly/wushang-panel`；管理前端
-> （源码位于 `admin-frontend/`）随本仓库内置并本地构建；保留上游提交的
-> 静态资源压缩缓存、API ETag 与服务器列表 singleflight 改动；二开标识通过
-> 设置接口的 `flavor` 字段在面板页脚展示；上游发布与镜像同步 CI 已移除。
->
-> 配套 agent 为 [CyL-Cly/wushang-agent](https://github.com/CyL-Cly/wushang-agent)。
-> 完整修改说明见 [NOTICE](NOTICE)。原始许可证为 Apache License 2.0，
-> `LICENSE` 文件保留原始版权声明。
+Wushang Panel 是一套自托管的服务器监控面板，由 Go 后端、React 管理后台和 React 展示站组成。两套前端在构建时嵌入同一个可执行文件，运行时不需要 Node.js 或外部前端服务。
 
-\>> Telegram Channel: [哪吒监控（中文通知频道）](https://t.me/nezhanews)<br>
-\>> Telegram Group: [Nezha Monitoring Global (English Only)](https://t.me/nezhamonitoring_global), [哪吒监控（中文群组）](https://t.me/nezhamonitoring)
+Panel 仅支持完成配对的 [Wushang Agent v2](https://github.com/CyL-Cly/wushang-agent)。设备通过独立凭据和 WSS/Protobuf 协议连接，旧版 Agent 不能注册。
 
-\>> [Use Cases | 我们的用户](https://www.google.com/search?q=%22%E5%93%AA%E5%90%92%E7%9B%91%E6%8E%A7+Nezha+Monitoring%22) (Google) <br>
+> [!WARNING]
+> 当前为 2.0 开发版，尚未完成正式发布验收。不要直接覆盖生产目录或让 v2 使用旧数据库。升级旧数据前，请先阅读[离线升级与回滚](docs/migration.md)。
 
-## Sponsors / 赞助商
+## 功能
 
-<table>
-  <tr>
-    <td align="center">
-      <a href="https://t.me/feepayNotice">
-        <img src=".github/sponsor/feepay.jpg" alt="feepay" width="160">
-      </a>
-      <br>
-      <b>feepay收款，独角异次元。</b>
-      <br><br>
-      👉 <a href="https://t.me/feepayNotice">feepay</a>
-    </td>
-  </tr>
-</table>
+- 服务器监控：在线状态、主机指标、流量、地址变化和历史曲线。
+- 任务管理器：查看进程、性能、服务、启动项、网络连接及进程观察。
+- 服务探测：HTTP、TCP、ICMP 监控，以及通知和告警规则。
+- 设备管理：一次性配对码、按设备撤销凭据、分组与监控目标配置。
+- 展示与管理分离：公开展示首页和需要登录的管理后台使用独立前端。
+- 单文件部署：前端、后端、SQLite 与 TSDB 访问逻辑集成在一个服务中。
+- 本地权限边界：设备操作需要登录会话、CSRF 校验和 Agent 本地允许列表，不接受通用远程命令。
 
-## User Guide
+任务管理器的订阅、历史与操作细节见[架构与协议说明](docs/architecture.md)。
 
-- [English](https://nezhahq.github.io/en_US/index.html)
-- [中文文档](https://nezhahq.github.io/index.html)
+## 项目结构
 
-## Contributing
+| 目录 | 说明 |
+| --- | --- |
+| `cmd/dashboard/` | Dashboard 入口、HTTP/WSS 接口及内嵌前端 |
+| `model/`、`service/`、`pkg/` | 数据模型、监控服务与公共组件 |
+| `admin-frontend/` | React 管理后台，使用 npm 管理依赖 |
+| `user-frontend/` | React 展示站，使用 pnpm 管理依赖 |
+| `protocol/` | 与 Agent 同步的 v2 Protobuf 协议及摘要 |
+| `docs/` | 架构、部署和迁移文档 |
 
-### Translation
+## 快速开始
 
-<a href="https://hosted.weblate.org/engage/nezha/">
-<img src="https://hosted.weblate.org/widget/nezha/multi-blue.svg" alt="Translation status" />
-</a>
+### 1. 初始化管理员
 
-Is Nezha not in your language, or the translation is incorrect or incomplete? Get involved in the translations on [Hosted Weblate](https://hosted.weblate.org/engage/nezha/).
+在只有运维账户可写的独立工作目录中运行：
 
-## Screenshots
+```sh
+wushang-dashboard -init myadmin
+```
 
-| 用户前台 [@hamster1963](https://github.com/hamster1963) | 管理后台 [@nezhahq](https://github.com/nezhahq) |
-|---|---|
-| ![user](.github/user-frontend.20241128.png)  | ![admin](.github/admin-frontend.20241220.jpg)  |
-| [hamster1963/nezha-dash](https://github.com/hamster1963/nezha-dash)  | [nezhahq/admin-frontend](https://github.com/nezhahq/admin-frontend)  |
+Windows 可执行文件名为 `wushang-dashboard.exe`。命令会从标准输入读取一次 **12–72 字节**的新密码，不提供默认账号或默认密码。请在私密终端中输入，或通过安全的标准输入管道传递。
 
-add your theme to [service/singleton/frontend-templates.yaml](service/singleton/frontend-templates.yaml)
+初始化只适用于空数据库。正常运行要求数据库中有且只有一名管理员。
 
-## Contributors
+### 2. 配置并启动
 
-<!--GAMFC_DELIMITER--><a href="https://github.com/naiba" title="naiba"><img src="https://avatars.githubusercontent.com/u/29243953?v=4" width="50;" alt="naiba"/></a>
-<a href="https://github.com/uubulb" title="UUBulb"><img src="https://avatars.githubusercontent.com/u/35923940?v=4" width="50;" alt="UUBulb"/></a>
-<a href="https://github.com/AkkiaS7" title="Akkia"><img src="https://avatars.githubusercontent.com/u/68485070?v=4" width="50;" alt="Akkia"/></a>
-<a href="https://github.com/matchch" title="卖女孩的小火柴"><img src="https://avatars.githubusercontent.com/u/44471469?v=4" width="50;" alt="卖女孩的小火柴"/></a>
-<a href="https://github.com/nap0o" title="nap0o"><img src="https://avatars.githubusercontent.com/u/144927971?v=4" width="50;" alt="nap0o"/></a>
-<a href="https://github.com/dysf888" title="黑歌"><img src="https://avatars.githubusercontent.com/u/47450409?v=4" width="50;" alt="黑歌"/></a>
-<a href="https://github.com/xykt" title="xykt"><img src="https://avatars.githubusercontent.com/u/152045469?v=4" width="50;" alt="xykt"/></a>
-<a href="https://github.com/weblate" title="Weblate (bot)"><img src="https://avatars.githubusercontent.com/u/1607653?v=4" width="50;" alt="Weblate (bot)"/></a>
-<a href="https://github.com/MikoyChinese" title="MikoyChinese"><img src="https://avatars.githubusercontent.com/u/22676744?v=4" width="50;" alt="MikoyChinese"/></a>
-<a href="https://github.com/JackieSung4ev" title="JackieSung4ev"><img src="https://avatars.githubusercontent.com/u/24974735?v=4" width="50;" alt="JackieSung4ev"/></a>
-<a href="https://github.com/77-QiQi" title="77-QiQi"><img src="https://avatars.githubusercontent.com/u/87052253?v=4" width="50;" alt="77-QiQi"/></a>
-<a href="https://github.com/cantoblanco" title="Kris"><img src="https://avatars.githubusercontent.com/u/116849421?v=4" width="50;" alt="Kris"/></a>
-<a href="https://github.com/lemoeo" title="Lemoe"><img src="https://avatars.githubusercontent.com/u/18618627?v=4" width="50;" alt="Lemoe"/></a>
-<a href="https://github.com/spiritLHLS" title="spiritlhl"><img src="https://avatars.githubusercontent.com/u/103393591?v=4" width="50;" alt="spiritlhl"/></a>
-<a href="https://github.com/liuyanxi975" title="刘颜溪"><img src="https://avatars.githubusercontent.com/u/24417037?v=4" width="50;" alt="刘颜溪"/></a>
-<a href="https://github.com/CosmosZ-code" title="CosmosZ-code"><img src="https://avatars.githubusercontent.com/u/81398224?v=4" width="50;" alt="CosmosZ-code"/></a>
-<a href="https://github.com/lvgj-stack" title="Ko no dio"><img src="https://avatars.githubusercontent.com/u/38449861?v=4" width="50;" alt="Ko no dio"/></a>
-<a href="https://github.com/hhhkkk520" title="Kris"><img src="https://avatars.githubusercontent.com/u/52115472?v=4" width="50;" alt="Kris"/></a>
-<a href="https://github.com/Mmx233" title="Mmx233"><img src="https://avatars.githubusercontent.com/u/36563672?v=4" width="50;" alt="Mmx233"/></a>
-<a href="https://github.com/rootmelo92118" title="rootmelo92118"><img src="https://avatars.githubusercontent.com/u/32770959?v=4" width="50;" alt="rootmelo92118"/></a>
-<a href="https://github.com/Moraxyc" title="Moraxyc Xu"><img src="https://avatars.githubusercontent.com/u/69713071?v=4" width="50;" alt="Moraxyc Xu"/></a>
-<a href="https://github.com/hamster1963" title="仓鼠"><img src="https://avatars.githubusercontent.com/u/71394853?v=4" width="50;" alt="仓鼠"/></a>
-<a href="https://github.com/1ridic" title="1ridic"><img src="https://avatars.githubusercontent.com/u/88495501?v=4" width="50;" alt="1ridic"/></a>
-<a href="https://github.com/zhucaidan" title="zhucaidan"><img src="https://avatars.githubusercontent.com/u/47970938?v=4" width="50;" alt="zhucaidan"/></a>
-<a href="https://github.com/iilemon" title="Sean"><img src="https://avatars.githubusercontent.com/u/33201711?v=4" width="50;" alt="Sean"/></a>
-<a href="https://github.com/lyj0309" title="lyj"><img src="https://avatars.githubusercontent.com/u/50474995?v=4" width="50;" alt="lyj"/></a>
-<a href="https://github.com/fscarmen" title="fscarmen"><img src="https://avatars.githubusercontent.com/u/62703343?v=4" width="50;" alt="fscarmen"/></a>
-<a href="https://github.com/ch8o" title="windingFlame"><img src="https://avatars.githubusercontent.com/u/9103372?v=4" width="50;" alt="windingFlame"/></a>
-<a href="https://github.com/MemoryShadow" title="JSker9"><img src="https://avatars.githubusercontent.com/u/31596045?v=4" width="50;" alt="JSker9"/></a>
-<a href="https://github.com/HsukqiLee" title="Hsukqi Lee"><img src="https://avatars.githubusercontent.com/u/79034142?v=4" width="50;" alt="Hsukqi Lee"/></a>
-<a href="https://github.com/DarcJC" title="Darc Z."><img src="https://avatars.githubusercontent.com/u/53445798?v=4" width="50;" alt="Darc Z."/></a>
-<a href="https://github.com/Creling" title="Creling"><img src="https://avatars.githubusercontent.com/u/43109504?v=4" width="50;" alt="Creling"/></a>
-<a href="https://github.com/coreff" title="Core F"><img src="https://avatars.githubusercontent.com/u/38347122?v=4" width="50;" alt="Core F"/></a>
-<a href="https://github.com/NikoCat233" title="NikoCat233"><img src="https://avatars.githubusercontent.com/u/139348239?v=4" width="50;" alt="NikoCat233"/></a>
-<a href="https://github.com/wellcoming" title="Coming Wel"><img src="https://avatars.githubusercontent.com/u/74850890?v=4" width="50;" alt="Coming Wel"/></a>
-<a href="https://github.com/acgpiano" title="Acgpiano"><img src="https://avatars.githubusercontent.com/u/15900800?v=4" width="50;" alt="Acgpiano"/></a>
-<a href="https://github.com/eya46" title="eya46"><img src="https://avatars.githubusercontent.com/u/61458340?v=4" width="50;" alt="eya46"/></a>
-<a href="https://github.com/guoyongchang" title="guoyongchang"><img src="https://avatars.githubusercontent.com/u/10484506?v=4" width="50;" alt="guoyongchang"/></a>
-<a href="https://github.com/hiDandelion" title="霧島拓真"><img src="https://avatars.githubusercontent.com/u/77157418?v=4" width="50;" alt="霧島拓真"/></a>
-<a href="https://github.com/honeok" title="honeok"><img src="https://avatars.githubusercontent.com/u/100125733?v=4" width="50;" alt="honeok"/></a>
-<a href="https://github.com/yuanweize" title="IYUANWEIZE"><img src="https://avatars.githubusercontent.com/u/30067203?v=4" width="50;" alt="IYUANWEIZE"/></a>
-<a href="https://github.com/igophper" title="igophper"><img src="https://avatars.githubusercontent.com/u/34326532?v=4" width="50;" alt="igophper"/></a>
-<a href="https://github.com/lvyaoting" title="lvyaoting"><img src="https://avatars.githubusercontent.com/u/166296299?v=4" width="50;" alt="lvyaoting"/></a>
-<a href="https://github.com/quanljh" title="quanljh"><img src="https://avatars.githubusercontent.com/u/38105306?v=4" width="50;" alt="quanljh"/></a>
-<a href="https://github.com/unclezs" title="unclezs"><img src="https://avatars.githubusercontent.com/u/42318775?v=4" width="50;" alt="unclezs"/></a>
-<a href="https://github.com/xvkong233" title="虚空"><img src="https://avatars.githubusercontent.com/u/88175491?v=4" width="50;" alt="虚空"/></a>
-<a href="https://github.com/ysicing" title="缘生"><img src="https://avatars.githubusercontent.com/u/8605565?v=4" width="50;" alt="缘生"/></a>
-<a href="https://github.com/yanhao98" title="严浩"><img src="https://avatars.githubusercontent.com/u/37316281?v=4" width="50;" alt="严浩"/></a>
-<a href="https://github.com/arkylin" title="凌"><img src="https://avatars.githubusercontent.com/u/35104502?v=4" width="50;" alt="凌"/></a>
-<a href="https://github.com/yumusb" title="榆木"><img src="https://avatars.githubusercontent.com/u/43062104?v=4" width="50;" alt="榆木"/></a>
-<a href="https://github.com/colour93" title="93"><img src="https://avatars.githubusercontent.com/u/64313711?v=4" width="50;" alt="93"/></a>
-<a href="https://github.com/wwng2333" title=":D"><img src="https://avatars.githubusercontent.com/u/17147265?v=4" width="50;" alt=":D"/></a>
-<a href="https://github.com/Es-dese" title="Esdese"><img src="https://avatars.githubusercontent.com/u/71542548?v=4" width="50;" alt="Esdese"/></a>
-<a href="https://github.com/GreenTeodoro839" title="GreenTeodoro839"><img src="https://avatars.githubusercontent.com/u/77104800?v=4" width="50;" alt="GreenTeodoro839"/></a>
-<a href="https://github.com/techotaku" title="Ian Li"><img src="https://avatars.githubusercontent.com/u/1948179?v=4" width="50;" alt="Ian Li"/></a>
-<a href="https://github.com/KorenKrita" title="KorenKrita"><img src="https://avatars.githubusercontent.com/u/22239339?v=4" width="50;" alt="KorenKrita"/></a>
-<a href="https://github.com/funnyzak" title="Leon"><img src="https://avatars.githubusercontent.com/u/2562087?v=4" width="50;" alt="Leon"/></a>
-<a href="https://github.com/MartijnLindeman" title="Martijn Lindeman"><img src="https://avatars.githubusercontent.com/u/78365708?v=4" width="50;" alt="Martijn Lindeman"/></a>
-<a href="https://github.com/silver-ymz" title="Mingzhuo Yin"><img src="https://avatars.githubusercontent.com/u/78400701?v=4" width="50;" alt="Mingzhuo Yin"/></a>
-<a href="https://github.com/dreamingsleeping" title="Nanjing Hopefun Network Technology Co. Ltd."><img src="https://avatars.githubusercontent.com/u/13828658?v=4" width="50;" alt="Nanjing Hopefun Network Technology Co. Ltd."/></a>
-<a href="https://github.com/Septrum101" title="Spetrum"><img src="https://avatars.githubusercontent.com/u/11692994?v=4" width="50;" alt="Spetrum"/></a>
-<a href="https://github.com/IamTaoChen" title="Tao Chen"><img src="https://avatars.githubusercontent.com/u/42793494?v=4" width="50;" alt="Tao Chen"/></a>
-<a href="https://github.com/nickfox-taterli" title="Tater Li"><img src="https://avatars.githubusercontent.com/u/19658596?v=4" width="50;" alt="Tater Li"/></a>
-<a href="https://github.com/TomyJan" title="TomyJan"><img src="https://avatars.githubusercontent.com/u/67973160?v=4" width="50;" alt="TomyJan"/></a>
-<a href="https://github.com/hmsjy2017" title="Tony"><img src="https://avatars.githubusercontent.com/u/42692274?v=4" width="50;" alt="Tony"/></a>
-<a href="https://github.com/ace-consultoria" title="ace-consultoria"><img src="https://avatars.githubusercontent.com/u/263983342?v=4" width="50;" alt="ace-consultoria"/></a>
-<a href="https://github.com/adminsama" title="adminsama"><img src="https://avatars.githubusercontent.com/u/60880076?v=4" width="50;" alt="adminsama"/></a>
-<a href="https://github.com/railzen" title="Chra"><img src="https://avatars.githubusercontent.com/u/48409318?v=4" width="50;" alt="Chra"/></a>
-<a href="https://github.com/Mubelotix" title="Mubelotix"><img src="https://avatars.githubusercontent.com/u/42696684?v=4" width="50;" alt="Mubelotix"/></a>
-<a href="https://github.com/ryrenz" title="Ryrenz"><img src="https://avatars.githubusercontent.com/u/163799701?v=4" width="50;" alt="Ryrenz"/></a>
-<a href="https://github.com/Sam5440" title="Sam5440"><img src="https://avatars.githubusercontent.com/u/47051833?v=4" width="50;" alt="Sam5440"/></a>
-<a href="https://github.com/zhdsmy" title="zhdsmy"><img src="https://avatars.githubusercontent.com/u/8348149?v=4" width="50;" alt="zhdsmy"/></a><!--GAMFC_DELIMITER_END-->
+初始化后检查 `data-v2/config.yaml`，保留自动生成的密钥，然后在同一工作目录启动：
 
-## Special Thanks
-- [IPInfo](https://ipinfo.io/) for providing an accurate GeoIP Database.
+```sh
+wushang-dashboard
+```
 
-## Star History
+默认监听 `127.0.0.1:8008`：
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=nezhahq/nezha&type=Timeline)](https://star-history.dera.page/#nezhahq/nezha&Timeline)
+- 管理后台：`http://127.0.0.1:8008/dashboard/`
+- 展示首页：`http://127.0.0.1:8008/`
+
+生产环境必须配置直接 TLS 或同源 TLS 反向代理，并仅向客户端开放 HTTPS/WSS 入口。`force_auth: true` 可要求展示首页也先登录。证书、Nginx WebSocket 透传、真实 IP 请求头及排障说明见[部署文档](docs/deployment.md)。
+
+### 3. 配对设备
+
+1. 登录管理后台，在服务器列表选择「添加服务器」并填写名称。
+2. 复制十分钟有效的一次性配对码。
+3. 在被监控设备上配置 Agent 的 `host`、`port` 和受信 CA，然后在设备本地完成配对。
+4. 刷新服务器列表，按需设置分组、监控目标和告警。
+
+不要在 URL、脚本或日志中保存配对码。删除服务器会同时撤销该设备凭据。Panel 不提供通用 Agent 密钥，也不会远程安装或升级 Agent。
+
+## 从源码构建
+
+### 环境要求
+
+- Go 1.26.6（以 [go.mod](go.mod) 为准）
+- CGO C 编译器
+- Node.js 24 与 npm
+- pnpm 11.5.1
+- Windows 构建还需要在 `PATH` 中提供 GCC、`tar.exe` 和 PowerShell
+
+### 构建命令
+
+```cmd
+:: Windows
+build.cmd
+```
+
+```sh
+# Linux amd64 / arm64
+sh build.sh
+```
+
+脚本会构建两套前端，将产物复制到 `cmd/dashboard/`，再编译 Dashboard 并生成 `dist/` 下的软件包与 SHA-256 摘要。不要在空的 `dist` 目录上直接执行 `go build` 来制作发布包。
+
+### Docker
+
+```sh
+docker build -t wushang-panel .
+```
+
+Dockerfile 使用多阶段构建。容器以 UID 10001 运行，数据目录为 `/app/data-v2`；挂载卷必须允许该 UID 写入。首次正常运行前仍需初始化管理员，并配置监听地址与 TLS，只发布 TLS 端口。
+
+## 测试
+
+```sh
+go test ./...
+go vet ./...
+npm --prefix admin-frontend test
+pnpm --dir user-frontend test
+```
+
+前端可单独执行完整检查：
+
+```sh
+npm --prefix admin-frontend run lint
+pnpm --dir user-frontend run check
+pnpm --dir user-frontend run build
+```
+
+测试覆盖不代表已经完成生产验收。OpenWrt 与其他平台的实测范围以 Agent 仓库中的验证记录为准。
+
+## 数据、备份与升级
+
+默认数据位于：
+
+- 配置：`data-v2/config.yaml`
+- SQLite：`data-v2/sqlite.db`
+- TSDB：`data-v2/metrics-v2/`，默认保留 30 天
+
+备份前应停止写入，并同时保存配置、SQLite（含 WAL/SHM）和 TSDB。旧版数据不能直接交给 v2 打开；迁移工具默认只读预览，只有明确指定管理员、目标新目录和 `-apply` 后才执行迁移。节点、设备凭据、旧会话和历史不会被自动继承，迁移后需要逐台重新配对。
+
+完整的预览、应用与回滚步骤见[离线升级与回滚](docs/migration.md)。
+
+## 安全说明
+
+- 只向受信人员开放管理后台，使用单管理员、强密码和最小化 OAuth 回调配置。
+- 必须使用 TLS，并隔离内部 HTTP、调试端口与数据目录。
+- 配置中的会话、通知、DDNS 和 OAuth 密钥均属于机密；备份和日志也应限制访问。
+- 反向代理不得记录 `Authorization`、`X-Pairing-Code`、Cookie 或私有接口请求体。
+- Agent 的操作权限由设备本地策略最终约束，Panel 不能绕过该限制。
+
+更多信息见 [SECURITY.md](SECURITY.md)。
+
+## 许可与来源
+
+本项目是基于 Nezha Monitoring、Nezha Admin Frontend 和 nezha-dash 的二次开发版本，不是上游项目的官方发布版。各组件许可与修改说明见 [LICENSE](LICENSE)、[NOTICE](NOTICE)、[admin-frontend/LICENSE](admin-frontend/LICENSE) 和 [user-frontend/LICENSE](user-frontend/LICENSE)。
