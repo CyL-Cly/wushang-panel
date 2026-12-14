@@ -42,6 +42,5 @@ type Pagination struct {
 }
 
 type LoginResponse struct {
-	Token  string `json:"token,omitempty"`
 	Expire string `json:"expire,omitempty"`
 }

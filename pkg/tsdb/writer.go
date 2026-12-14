@@ -94,6 +94,8 @@ type MetricType string
 
 const (
 	// 服务器指标
+	MetricServerDiskRead       MetricType = "wushang_disk_read"
+	MetricServerDiskWrite      MetricType = "wushang_disk_write"
 	MetricServerCPU            MetricType = "nezha_server_cpu"
 	MetricServerMemory         MetricType = "nezha_server_memory"
 	MetricServerSwap           MetricType = "nezha_server_swap"
@@ -119,25 +121,27 @@ const (
 
 // ServerMetrics 服务器指标数据
 type ServerMetrics struct {
-	ServerID       uint64
-	Timestamp      time.Time
-	CPU            float64
-	MemUsed        uint64
-	SwapUsed       uint64
-	DiskUsed       uint64
-	NetInSpeed     uint64
-	NetOutSpeed    uint64
-	NetInTransfer  uint64
-	NetOutTransfer uint64
-	Load1          float64
-	Load5          float64
-	Load15         float64
-	TCPConnCount   uint64
-	UDPConnCount   uint64
-	ProcessCount   uint64
-	Temperature    float64
-	Uptime         uint64
-	GPU            float64
+	DiskRead, DiskWrite  *float64
+	NoGPU, NoTemperature bool
+	ServerID             uint64
+	Timestamp            time.Time
+	CPU                  float64
+	MemUsed              uint64
+	SwapUsed             uint64
+	DiskUsed             uint64
+	NetInSpeed           uint64
+	NetOutSpeed          uint64
+	NetInTransfer        uint64
+	NetOutTransfer       uint64
+	Load1                float64
+	Load5                float64
+	Load15               float64
+	TCPConnCount         uint64
+	UDPConnCount         uint64
+	ProcessCount         uint64
+	Temperature          float64
+	Uptime               uint64
+	GPU                  float64
 }
 
 // ServiceMetrics 服务监控指标数据
@@ -174,9 +178,20 @@ func (db *TSDB) WriteServerMetrics(m *ServerMetrics) error {
 		makeServerMetricRow(MetricServerTCPConn, serverIDStr, ts, float64(m.TCPConnCount)),
 		makeServerMetricRow(MetricServerUDPConn, serverIDStr, ts, float64(m.UDPConnCount)),
 		makeServerMetricRow(MetricServerProcessCount, serverIDStr, ts, float64(m.ProcessCount)),
-		makeServerMetricRow(MetricServerTemperature, serverIDStr, ts, m.Temperature),
+
 		makeServerMetricRow(MetricServerUptime, serverIDStr, ts, float64(m.Uptime)),
-		makeServerMetricRow(MetricServerGPU, serverIDStr, ts, m.GPU),
+	}
+	if !m.NoGPU {
+		rows = append(rows, makeServerMetricRow(MetricServerGPU, serverIDStr, ts, m.GPU))
+	}
+	if !m.NoTemperature {
+		rows = append(rows, makeServerMetricRow(MetricServerTemperature, serverIDStr, ts, m.Temperature))
+	}
+	if m.DiskRead != nil {
+		rows = append(rows, makeServerMetricRow(MetricServerDiskRead, serverIDStr, ts, *m.DiskRead))
+	}
+	if m.DiskWrite != nil {
+		rows = append(rows, makeServerMetricRow(MetricServerDiskWrite, serverIDStr, ts, *m.DiskWrite))
 	}
 
 	if db.writer != nil {

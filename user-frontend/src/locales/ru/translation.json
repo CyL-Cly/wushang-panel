@@ -1,4 +1,5 @@
 {
+	"taskManager": "Диспетчер задач",
 	"map": {
 		"Servers": "сервера",
 		"Distributions": "Серверы распределены в",

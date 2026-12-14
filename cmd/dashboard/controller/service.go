@@ -72,17 +72,7 @@ func serviceResponseCacheKey(c *gin.Context) string {
 		return "list-service::guest"
 	}
 	base := fmt.Sprintf("list-service::%t::%d", user.Role.IsAdmin(), user.ID)
-	tok := APITokenFromContext(c)
-	if tok == nil {
-		return base + "::jwt"
-	}
-	ids := tok.ServerIDs()
-	slices.Sort(ids)
-	parts := make([]string, 0, len(ids))
-	for _, id := range ids {
-		parts = append(parts, strconv.FormatUint(id, 10))
-	}
-	return fmt.Sprintf("%s::pat:%d::servers:%s", base, tok.ID, strings.Join(parts, ","))
+	return base
 }
 
 func filterCycleTransferStatsForViewer(c *gin.Context, stats map[uint64]model.CycleTransferStats) map[uint64]model.CycleTransferStats {
@@ -616,19 +606,6 @@ func batchDeleteService(c *gin.Context) (any, error) {
 		return nil, singleton.Localizer.ErrorT("permission denied")
 	}
 
-	// 与 batchDeleteCron 对称：DispatchTask 没有 PAT 上下文，这里是阻止
-	// 受限 PAT 通过删除 ServiceCoverAll + 不充分 SkipServers 间接影响
-	// 白名单外 owner servers 探测状态的唯一同步入口。
-	for _, id := range ids {
-		existing, ok := singleton.ServiceSentinelShared.Get(id)
-		if !ok || existing == nil {
-			continue
-		}
-		if err := enforcePATServiceDispatchScope(c, existing); err != nil {
-			return nil, err
-		}
-	}
-
 	err := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		return tx.Unscoped().Delete(&model.Service{}, "id in (?)", ids).Error
 	})
@@ -642,10 +619,6 @@ func batchDeleteService(c *gin.Context) (any, error) {
 
 func validateServers(c *gin.Context, ss *model.Service) error {
 	if err := checkServiceSkipServerPermission(c, ss.Cover, ss.SkipServers, ss.GetUserID()); err != nil {
-		return err
-	}
-
-	if err := rejectImplicitServiceCoverForLimitedPAT(c, ss.Cover, ss.SkipServers, ss.GetUserID()); err != nil {
 		return err
 	}
 

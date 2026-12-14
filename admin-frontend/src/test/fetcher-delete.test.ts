@@ -27,9 +27,9 @@ test("fetcher uses HTTP DELETE for FetcherMethod.DELETE", async () => {
         })
     }) as unknown as typeof fetch
 
-    await fetcher(FetcherMethod.DELETE, "/api/v1/api-tokens/42")
+    await fetcher(FetcherMethod.DELETE, "/api/v2/pairing-codes/42")
 
     expect(seen).toHaveLength(1)
     expect(seen[0].init?.method).toBe("DELETE")
-    expect(seen[0].url).toContain("/api/v1/api-tokens/42")
+    expect(seen[0].url).toContain("/api/v2/pairing-codes/42")
 })

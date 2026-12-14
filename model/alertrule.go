@@ -4,7 +4,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-json"
 	"gorm.io/gorm"
 )
@@ -189,62 +188,6 @@ func (r *AlertRule) IsSafeToEvaluate() bool {
 		}
 		duration, ok := rule.DurationInt()
 		if !ok || duration < 3 {
-			return false
-		}
-	}
-	return true
-}
-
-// HasPermission extends the default owner/admin check with PAT
-// server_ids whitelist enforcement. AlertRule.Snapshot fans out across
-// every owner-visible server filtered only by Rule.Ignore semantics
-// (RuleCoverAll: deny-list; RuleCoverIgnoreAll: allow-list). A
-// server-limited PAT must therefore satisfy the same cover-fanout rule
-// the cron / service paths use — otherwise it can create or update a
-// rule that monitors servers outside its whitelist (admin owner: any
-// server in the system).
-//
-// Unknown Rule.Cover is fail-closed: Snapshot's switch defaults to
-// "monitor everything", so persisting it would defeat the PAT cover
-// guard. createAlertRule / updateAlertRule should also reject unknown
-// covers at write time; this method is the runtime safety net.
-func (r *AlertRule) HasPermission(ctx *gin.Context) bool {
-	if !r.Common.HasPermission(ctx) {
-		return false
-	}
-	v, ok := ctx.Get(CtxKeyAPIToken)
-	if !ok {
-		return true
-	}
-	tok, _ := v.(APITokenAccessor)
-	if tok == nil {
-		return true
-	}
-	if wl, ok := tok.(APITokenWhitelistView); ok && len(wl.ServerIDs()) == 0 {
-		return true
-	}
-	for _, rule := range r.Rules {
-		if rule == nil {
-			continue
-		}
-		switch rule.Cover {
-		case RuleCoverAll:
-			denyIDs := make([]uint64, 0, len(rule.Ignore))
-			for id, ignored := range rule.Ignore {
-				if ignored {
-					denyIDs = append(denyIDs, id)
-				}
-			}
-			if !DenyListSafeForLimitedPAT(tok, r.GetUserID(), denyIDs) {
-				return false
-			}
-		case RuleCoverIgnoreAll:
-			for id, monitored := range rule.Ignore {
-				if monitored && !tok.CanAccessServer(id) {
-					return false
-				}
-			}
-		default:
 			return false
 		}
 	}

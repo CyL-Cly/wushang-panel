@@ -42,17 +42,6 @@ type ConfigForGuests struct {
 }
 
 type ConfigDashboard struct {
-	InstallHost string `koanf:"install_host" json:"install_host,omitempty"`
-	// AgentTLS controls the transport emitted by Agent installation commands.
-	// false intentionally supports trusted private networks and does not provide
-	// Dashboard peer authentication; Internet-facing control planes must use
-	// verified TLS. Changing this compatibility default belongs in the installer
-	// migration path, not in the gRPC task authorization model.
-	AgentTLS bool `koanf:"tls" json:"tls,omitempty"`
-
-	// DashboardHost 是 dashboard 对外访问的主机名，专用于 OAuth2 回调地址。
-	// 它与 InstallHost（agent 连接用主机名）解耦：两者可以是不同域名。
-	// 为空时，OAuth2 回调放行请求 Host（信任请求头），不做强制重写。
 	DashboardHost string `koanf:"dashboard_host" json:"dashboard_host,omitempty"`
 
 	WebRealIPHeader   string `koanf:"web_real_ip_header" json:"web_real_ip_header,omitempty"`     // 前端真实IP
@@ -65,11 +54,7 @@ type ConfigDashboard struct {
 	// Keep this disabled by default so a stolen JWT remains bound to its issuing IP.
 	AllowJWTIPChange bool `koanf:"allow_jwt_ip_change" json:"allow_jwt_ip_change,omitempty"`
 
-	EnableMCP bool `koanf:"enable_mcp" json:"enable_mcp,omitempty"` // 是否启用 MCP 入口（默认关闭；启用前请审视 PAT scope/whitelist）
-
-	// GHSA-x6fg-52vr-hj4w：反代部署下 dashboard 的对外域名进程自身看不到，
-	// InstallHost/ListenHost 无法覆盖。运维在此用逗号分隔声明这些对外 host，
-	// 成员便无法注册与之冲突的 NAT 域名抢占路由。
+	// Additional OAuth callback host names.
 	ReservedHosts string `koanf:"reserved_hosts" json:"reserved_hosts,omitempty"`
 
 	// IP变更提醒
@@ -91,11 +76,10 @@ type Config struct {
 
 	AvgPingCount int `koanf:"avg_ping_count" json:"avg_ping_count,omitempty"`
 
-	Debug          bool   `koanf:"debug" json:"debug,omitempty"`           // debug模式开关
-	Location       string `koanf:"location" json:"location,omitempty"`     // 时区，默认为 Asia/Shanghai
-	ForceAuth      bool   `koanf:"force_auth" json:"force_auth,omitempty"` // 强制要求认证
-	AgentSecretKey string `koanf:"agent_secret_key" json:"agent_secret_key,omitempty"`
-	JWTTimeout     int    `koanf:"jwt_timeout" json:"jwt_timeout,omitempty"` // JWT token过期时间（小时）
+	Debug      bool   `koanf:"debug" json:"debug,omitempty"`             // debug模式开关
+	Location   string `koanf:"location" json:"location,omitempty"`       // 时区，默认为 Asia/Shanghai
+	ForceAuth  bool   `koanf:"force_auth" json:"force_auth,omitempty"`   // 强制要求认证
+	JWTTimeout int    `koanf:"jwt_timeout" json:"jwt_timeout,omitempty"` // JWT token过期时间（小时）
 
 	JWTSecretKey                   string `koanf:"jwt_secret_key" json:"-" yaml:"-"`
 	JWTSecretKeyLastRotatedVersion string `koanf:"jwt_secret_key_last_rotated_version" json:"jwt_secret_key_last_rotated_version,omitempty"`
@@ -104,11 +88,6 @@ type Config struct {
 
 	jwtSecretFromEnv  bool `koanf:"-" json:"-" yaml:"-"`
 	jwtSecretFromYAML bool `koanf:"-" json:"-" yaml:"-"`
-
-	// mcpEnabled：EnableMCP 的并发安全镜像，kill switch 跨 goroutine 读写走
-	// MCPEnabled()/SetMCPEnabled()。放外层 Config 而非 ConfigDashboard，避免
-	// SettingResponse 按值拷贝 ConfigDashboard 触发 copylocks。
-	mcpEnabled atomic.Bool `koanf:"-" json:"-" yaml:"-"`
 
 	// jwtIPChangeAllowed mirrors AllowJWTIPChange for concurrent authentication
 	// and setting updates. Keep atomic fields outside ConfigDashboard.
@@ -177,6 +156,9 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 		return err
 	}
 
+	if c.ListenHost == "" {
+		c.ListenHost = "127.0.0.1"
+	}
 	if c.ListenPort == 0 {
 		c.ListenPort = 8008
 	}
@@ -245,31 +227,7 @@ func (c *Config) Read(path string, frontendTemplates []FrontendTemplate) error {
 
 	c.jwtIPChangeAllowed.Store(c.AllowJWTIPChange)
 
-	if c.AgentSecretKey == "" {
-		c.AgentSecretKey, err = utils.GenerateRandomString(32)
-		if err != nil {
-			return err
-		}
-		if err = c.Save(); err != nil {
-			return err
-		}
-	}
-
-	c.mcpEnabled.Store(c.EnableMCP)
-
 	return nil
-}
-
-// MCPEnabled 并发安全地读取 MCP kill switch 状态。
-func (c *Config) MCPEnabled() bool {
-	return c.mcpEnabled.Load()
-}
-
-// SetMCPEnabled 并发安全地更新 MCP kill switch 状态。只写 atomic 镜像，不直接
-// 写 EnableMCP 明文字段——后者会与 listConfig 的 *singleton.Conf 整体拷贝读发生
-// 数据竞争。持久化由 save() 在 marshal 前从 atomic 同步明文字段完成。
-func (c *Config) SetMCPEnabled(v bool) {
-	c.mcpEnabled.Store(v)
 }
 
 // JWTIPChangeAllowed reports whether JWT sessions may change IP concurrently.
@@ -350,7 +308,6 @@ func (c *Config) patchYAMLField(key string, value any) error {
 }
 
 func (c *Config) save() error {
-	c.EnableMCP = c.mcpEnabled.Load()
 	c.AllowJWTIPChange = c.jwtIPChangeAllowed.Load()
 	data, err := yaml.Marshal(c)
 	if err != nil {

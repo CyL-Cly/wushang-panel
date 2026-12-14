@@ -173,14 +173,30 @@ func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days i
 	if db.closed {
 		return nil, fmt.Errorf("TSDB is closed")
 	}
+	if days <= 0 {
+		return []DailyServiceStats{}, nil
+	}
+
+	// Normalize to midnight in the panel location and use calendar-day bounds.
+	// Duration arithmetic mixes adjacent days and is invalid across DST changes.
+	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, today.Location())
+	dayStarts := make([]int64, days+1)
+	for i := range dayStarts {
+		dayStarts[i] = today.AddDate(0, 0, i-days+1).UnixMilli()
+	}
+	dayIndex := func(timestamp int64) int {
+		index := sort.Search(len(dayStarts), func(i int) bool { return dayStarts[i] > timestamp }) - 1
+		if index < 0 || index >= days {
+			return -1
+		}
+		return index
+	}
 
 	stats := make([]DailyServiceStats, days)
 	serviceIDStr := strconv.FormatUint(serviceID, 10)
-
-	start := today.AddDate(0, 0, -(days - 1))
 	tr := storage.TimeRange{
-		MinTimestamp: start.UnixMilli(),
-		MaxTimestamp: today.UnixMilli(),
+		MinTimestamp: dayStarts[0],
+		MaxTimestamp: dayStarts[days] - 1,
 	}
 
 	statusData, err := db.queryMetricByServiceID(MetricServiceStatus, serviceIDStr, tr)
@@ -194,15 +210,14 @@ func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days i
 
 	for _, points := range statusData {
 		for _, p := range points {
-			ts := time.UnixMilli(p.timestamp)
-			dayIndex := (days - 1) - int(today.Sub(ts).Hours())/24
-			if dayIndex < 0 || dayIndex >= days {
+			index := dayIndex(p.timestamp)
+			if index < 0 {
 				continue
 			}
 			if p.value >= 0.5 {
-				stats[dayIndex].Up++
+				stats[index].Up++
 			} else {
-				stats[dayIndex].Down++
+				stats[index].Down++
 			}
 		}
 	}
@@ -210,13 +225,12 @@ func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days i
 	delayCount := make([]int, days)
 	for _, points := range delayData {
 		for _, p := range points {
-			ts := time.UnixMilli(p.timestamp)
-			dayIndex := (days - 1) - int(today.Sub(ts).Hours())/24
-			if dayIndex < 0 || dayIndex >= days {
+			index := dayIndex(p.timestamp)
+			if index < 0 {
 				continue
 			}
-			stats[dayIndex].Delay = (stats[dayIndex].Delay*float64(delayCount[dayIndex]) + p.value) / float64(delayCount[dayIndex]+1)
-			delayCount[dayIndex]++
+			stats[index].Delay = (stats[index].Delay*float64(delayCount[index]) + p.value) / float64(delayCount[index]+1)
+			delayCount[index]++
 		}
 	}
 

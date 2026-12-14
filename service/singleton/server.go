@@ -43,37 +43,7 @@ func NewServerClass() *ServerClass {
 	}
 	sc.sortList()
 
-	model.OwnerServerIDsLookup = sc.ownerServerIDs
-	model.AllServerIDsLookup = sc.allServerIDs
-	model.OwnerIsAdminLookup = ownerIsAdmin
-
 	return sc
-}
-
-func (c *ServerClass) ownerServerIDs(ownerUID uint64) []uint64 {
-	var ids []uint64
-	c.Range(func(id uint64, s *model.Server) bool {
-		if s != nil && s.GetUserID() == ownerUID {
-			ids = append(ids, id)
-		}
-		return true
-	})
-	return ids
-}
-
-func (c *ServerClass) allServerIDs() []uint64 {
-	var ids []uint64
-	c.Range(func(id uint64, s *model.Server) bool {
-		if s != nil {
-			ids = append(ids, id)
-		}
-		return true
-	})
-	return ids
-}
-
-func ownerIsAdmin(ownerUID uint64) bool {
-	return userIsAdmin(ownerUID)
 }
 
 func (c *ServerClass) lockLifecycleRead() {
@@ -135,17 +105,6 @@ func (c *ServerClass) Delete(idList []uint64) {
 	c.sortList()
 }
 
-// setUserID updates in-memory ownership under the server lifecycle lock so a
-// transfer cannot change authorization during synchronous report processing.
-func (c *ServerClass) setUserID(id, userID uint64) {
-	c.lockLifecycleWrite()
-	defer c.unlockLifecycleWrite()
-
-	if s, ok := c.Get(id); ok && s != nil {
-		s.SetUserID(userID)
-	}
-}
-
 func (c *ServerClass) GetSortedListForGuest() []*model.Server {
 	c.sortedListMu.RLock()
 	defer c.sortedListMu.RUnlock()
@@ -153,14 +112,23 @@ func (c *ServerClass) GetSortedListForGuest() []*model.Server {
 	return slices.Clone(c.sortedListForGuest)
 }
 
-func (c *ServerClass) UUIDToID(uuid string) (id uint64, ok bool) {
-	c.listMu.RLock()
-	defer c.listMu.RUnlock()
-
-	id, ok = c.uuidToID[uuid]
-	return
+// Publish new metadata without racing readers of the previous inventory.
+func (c *ServerClass) SetAddress(id uint64, addr model.GeoIP) {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+	c.listMu.Lock()
+	old := c.list[id]
+	if old == nil {
+		c.listMu.Unlock()
+		return
+	}
+	next := old.RuntimeCopy(old.RuntimeSnapshot())
+	next.CopyFromRunningServer(old)
+	next.GeoIP = &addr
+	c.list[id] = next
+	c.listMu.Unlock()
+	c.sortList()
 }
-
 func (c *ServerClass) UpdateDDNS(server *model.Server, ip *model.IP) error {
 	confServers := strings.Split(Conf.DNSServers, ",")
 	ctx := context.WithValue(context.Background(), ddns.DNSServerKey{}, utils.IfOr(confServers[0] != "", confServers, utils.DNSServers))

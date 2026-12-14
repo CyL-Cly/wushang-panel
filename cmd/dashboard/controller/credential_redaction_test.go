@@ -49,22 +49,18 @@ func TestUpdateProfile_UsesStoredPasswordHashAfterRedaction(t *testing.T) {
 	require.NoError(t, singleton.DB.AutoMigrate(&model.Oauth2Bind{}, &model.JWTSession{}))
 
 	originalUserInfoMap := singleton.UserInfoMap
-	originalAgentSecretToUserID := singleton.AgentSecretToUserId
 	singleton.UserInfoMap = make(map[uint64]model.UserInfo)
-	singleton.AgentSecretToUserId = make(map[string]uint64)
 	defer func() {
 		singleton.UserInfoMap = originalUserInfoMap
-		singleton.AgentSecretToUserId = originalAgentSecretToUserID
 	}()
 
 	oldHash, err := bcrypt.GenerateFromPassword([]byte("old-password"), bcrypt.MinCost)
 	require.NoError(t, err)
 	user := model.User{
-		Common:      model.Common{ID: 10},
-		Username:    "alice",
-		Password:    string(oldHash),
-		Role:        model.RoleMember,
-		AgentSecret: "profile-update-agent-secret",
+		Common:   model.Common{ID: 10},
+		Username: "alice",
+		Password: string(oldHash),
+		Role:     model.RoleMember,
 	}
 	require.NoError(t, singleton.DB.Create(&user).Error)
 

@@ -26,11 +26,6 @@ export interface GithubComNezhahqNezhaModelCommonResponseArrayModelDDNSProfile {
     success: boolean
 }
 
-export interface GithubComNezhahqNezhaModelCommonResponseArrayModelNAT {
-    data: ModelNAT[]
-    error: string
-    success: boolean
-}
 
 export interface GithubComNezhahqNezhaModelCommonResponseArrayModelNotification {
     data: ModelNotification[]
@@ -98,11 +93,6 @@ export interface GithubComNezhahqNezhaModelCommonResponseModelProfile {
     success: boolean
 }
 
-export interface GithubComNezhahqNezhaModelCommonResponseModelServerTaskResponse {
-    data: ModelServerTaskResponse
-    error: string
-    success: boolean
-}
 
 export interface GithubComNezhahqNezhaModelCommonResponseModelServiceResponse {
     data: ModelServiceResponse
@@ -171,61 +161,6 @@ export interface ModelAlertRuleForm {
     rules: ModelRule[]
     /** @default 0 */
     trigger_mode: number
-}
-
-export interface ModelBatchMoveServerForm {
-    ids: number[]
-    to_user: number
-}
-
-// ModelServerTransferStatus mirrors model.ServerTransferStatus in nezha. The
-// values are stable iota numbers; do NOT renumber without coordinating with
-// the backend or every existing transfer row will be misread.
-export const ModelServerTransferStatusPending = 0
-export const ModelServerTransferStatusVerified = 1
-export const ModelServerTransferStatusFailed = 2
-export const ModelServerTransferStatusTimeout = 3
-export const ModelServerTransferStatusCancelled = 4
-export type ModelServerTransferStatus = 0 | 1 | 2 | 3 | 4
-
-// ModelBatchMoveServerResultStatus enumerates the per-server outcomes of
-// /batch-move/server. Mirrors model.BatchMoveServerResultStatus.
-export type ModelBatchMoveServerResultStatus =
-    | "pending"
-    | "permission_denied"
-    | "already_transferring"
-    | "server_not_found"
-    | "same_owner"
-    | "agent_too_old"
-
-export interface ModelBatchMoveServerResult {
-    server_id: number
-    status: ModelBatchMoveServerResultStatus
-    transfer_id?: number
-    error?: string
-}
-
-export interface ModelServerTransfer {
-    id: number
-    created_at: string
-    updated_at: string
-    server_id: number
-    from_user_id: number
-    to_user_id: number
-    initiator_id: number
-    status: ModelServerTransferStatus
-    last_error?: string
-    acked_at?: string
-}
-
-export interface ModelCreateFMResponse {
-    session_id: string
-}
-
-export interface ModelCreateTerminalResponse {
-    server_id: number
-    server_name: string
-    session_id: string
 }
 
 export interface ModelCycleTransferStats {
@@ -339,28 +274,9 @@ export interface ModelLoginRequest {
 
 export interface ModelLoginResponse {
     expire: string
-    token: string
 }
 
-export interface ModelNAT {
-    created_at: string
-    domain: string
-    enabled: boolean
-    host: string
-    id: number
-    name: string
-    server_id: number
-    updated_at: string
-}
 
-export interface ModelNATForm {
-    domain: string
-    enabled: boolean
-    host: string
-    /** @minLength 1 */
-    name: string
-    server_id: number
-}
 
 export interface ModelNotification {
     channel: number
@@ -440,7 +356,6 @@ export interface ModelPagination {
 }
 
 export interface ModelProfile {
-    agent_secret: string
     created_at: string
     id: number
     login_ip: string
@@ -492,13 +407,6 @@ export interface ModelSensorTemperature {
     temperature?: number
 }
 
-// ModelServerOwner mirrors model.ServerOwnerInfo from the backend. Server.id
-// is always present; username is omitted for the legacy uid=0 pseudo-owner
-// and for users that no longer exist in the User table.
-export interface ModelServerOwner {
-    id: number
-    username?: string
-}
 
 export interface ModelServer {
     created_at: string
@@ -518,10 +426,6 @@ export interface ModelServer {
     /** 管理员可见备注 */
     note: string
     override_ddns_domains?: Record<string, string[]>
-    /** Owner identity from model.Server.MarshalJSON. Always present for
-     *  current backends; optional here for compatibility with older
-     *  dashboards that pre-date the owner field. */
-    owner?: ModelServerOwner
     /** 公开备注 */
     public_note: string
     state: ModelHostState
@@ -529,10 +433,6 @@ export interface ModelServer {
     uuid: string
 }
 
-export interface ModelServerConfigForm {
-    config: string
-    servers: number[]
-}
 
 export interface ModelServerForm {
     /** DDNS配置 */
@@ -572,11 +472,6 @@ export interface ModelServerGroupResponseItem {
     servers: number[]
 }
 
-export interface ModelServerTaskResponse {
-    failure?: number[]
-    offline?: number[]
-    success?: number[]
-}
 
 export interface ModelService {
     cover: number
@@ -658,24 +553,19 @@ export interface ModelSetting {
     enable_ip_change_notification: boolean
     /** 通知信息IP不打码 */
     enable_plain_ip_in_notification: boolean
-    /** 是否启用 MCP 入口（默认关闭） */
-    enable_mcp: boolean
     /** 特定服务器IP（多个服务器用逗号分隔） */
     ignored_ip_notification: string
     ignored_ip_notification_server_ids: Record<string, boolean>
-    install_host: string
     dashboard_host: string
     ip_change_notification_group_id: number
     /** 系统语言，默认 zh_CN */
     language: string
     oauth2_providers: string[]
-    /** 反代部署下声明对外域名（逗号分隔），防止成员注册冲突 NAT 域名抢占路由 */
     reserved_hosts: string
     /** 设备在线时间段统计范围（天），最小 7，最大 3650 */
     online_stats_days: number
     site_name: string
     /** 用于前端判断生成的安装命令是否启用 TLS */
-    tls: boolean
     user_template: string
     /** 前端真实IP */
     web_real_ip_header: string
@@ -690,9 +580,7 @@ export interface ModelSettingForm {
     dns_servers?: string
     enable_ip_change_notification?: boolean
     enable_plain_ip_in_notification?: boolean
-    enable_mcp?: boolean
     ignored_ip_notification?: string
-    install_host?: string
     dashboard_host?: string
     reserved_hosts?: string
     /** IP变更提醒的通知组 */
@@ -703,7 +591,6 @@ export interface ModelSettingForm {
     online_stats_days?: number
     /** @minLength 1 */
     site_name: string
-    tls?: boolean
     user_template?: string
     /** 前端真实IP */
     web_real_ip_header?: string
@@ -736,13 +623,8 @@ export interface ModelStreamServerData {
     servers: ModelStreamServer[]
 }
 
-export interface ModelTerminalForm {
-    protocol: string
-    server_id: number
-}
 
 export interface ModelUser {
-    agent_secret: string
     created_at: string
     id: number
     password: string
@@ -752,11 +634,6 @@ export interface ModelUser {
     username: string
 }
 
-export interface ModelUserForm {
-    password: string
-    role: number
-    username: string
-}
 
 export interface ModelWAFApiMock {
     block_identifier: number

@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { BackIcon } from "@/components/Icon";
 import { ServerDetailLoading } from "@/components/loading/ServerDetailLoading";
 import ServerFlag from "@/components/ServerFlag";
+import TaskManagerLink from "@/components/TaskManagerLink";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
@@ -109,12 +110,15 @@ export default function ServerDetailOverview({
 				"bg-card/70 p-4 rounded-[10px]": customBackgroundImage,
 			})}
 		>
-			<div
-				onClick={linkClick}
-				className="flex flex-none cursor-pointer font-semibold leading-none items-center break-all tracking-tight gap-1 text-xl server-name"
-			>
-				<BackIcon />
-				{name}
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div
+					onClick={linkClick}
+					className="flex cursor-pointer font-semibold leading-none items-center break-all tracking-tight gap-1 text-xl server-name"
+				>
+					<BackIcon />
+					{name}
+				</div>
+				<TaskManagerLink serverId={server.id} />
 			</div>
 			<section className="flex flex-wrap gap-2 mt-3">
 				<Card className="rounded-[10px] bg-transparent border-none shadow-none ring-0">

@@ -3,12 +3,9 @@ package controller
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/CyL-Cly/wushang-panel/model"
 )
 
 // H6 regression: cookie-JWT unsafe-method routes need a real CSRF gate.
@@ -16,8 +13,7 @@ import (
 // same-site siblings, sub-domain XSS pivots, header method override quirks,
 // or the various legacy edge cases. The middleware below is the double
 // -submit cookie pattern: require X-CSRF-Token whose value matches the
-// `nz-csrf` cookie. PAT bearer requests bypass the gate (they don't carry
-// the cookie at all and are already authenticated stateless).
+// `nz-csrf` cookie.
 func TestCSRFMiddleware_AllowsSafeMethodsWithoutToken(t *testing.T) {
 	mw := csrfMiddleware()
 	for _, m := range []string{"GET", "HEAD", "OPTIONS"} {
@@ -123,25 +119,13 @@ func TestCSRFMiddleware_RejectsMismatchedHeader(t *testing.T) {
 	}
 }
 
-func TestCSRFMiddleware_AuthenticatedPATBypassesCheck(t *testing.T) {
-	mw := csrfMiddleware()
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest("POST", "/mcp", strings.NewReader("{}"))
-	c.Set(apiTokenCtxKey, &model.APIToken{ID: 1})
-	mw(c)
-	if c.IsAborted() {
-		t.Fatal("authenticated PAT must bypass CSRF — stateless auth")
-	}
-}
-
 func TestCSRFMiddleware_ForgedBearerHeaderDoesNotBypass(t *testing.T) {
 	mw := csrfMiddleware()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest("POST", "/api/v1/profile", nil)
 	c.Request.AddCookie(&http.Cookie{Name: "nz-jwt", Value: "session"})
-	c.Request.Header.Set("Authorization", "Bearer "+model.APITokenPrefix+"never-authenticated")
+	c.Request.Header.Set("Authorization", "Bearer "+"nzp_"+"never-authenticated")
 	mw(c)
 	if !c.IsAborted() || w.Code != http.StatusForbidden {
 		t.Fatalf("a Bearer nzp_* header that never authenticated must not skip CSRF, got aborted=%v code=%d", c.IsAborted(), w.Code)

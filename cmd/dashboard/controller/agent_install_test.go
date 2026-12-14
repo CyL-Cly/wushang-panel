@@ -1,0 +1,45 @@
+package controller
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/CyL-Cly/wushang-panel/service/singleton"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAgentInstallScriptsArePublicStaticResources(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	singleton.Conf.JWTSecretKey = jwtSessionTestMasterKey
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	routers(r, fstest.MapFS{})
+	for _, tc := range []struct {
+		path        string
+		contentType string
+		asset       string
+	}{
+		{"/install.sh", "text/x-shellscript; charset=utf-8", "wushang-agent-linux-amd64.tar.gz"},
+		{"/install.ps1", "text/plain; charset=utf-8", "wushang-agent-windows-amd64.zip"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodGet, tc.path, nil)
+			r.ServeHTTP(w, c.Request)
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, tc.contentType, w.Header().Get("Content-Type"))
+			require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+			require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+			body := w.Body.String()
+			require.Contains(t, body, "https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download")
+			require.Contains(t, body, tc.asset)
+			require.NotContains(t, body, "0123456789abcdef0123456789abcdef")
+			require.True(t, strings.HasPrefix(body, "#!") || strings.HasPrefix(body, "param("))
+		})
+	}
+}

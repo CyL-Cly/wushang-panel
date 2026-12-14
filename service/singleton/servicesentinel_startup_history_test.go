@@ -54,7 +54,7 @@ func TestServiceSentinelStartupWithRetainedHistory(t *testing.T) {
 				require.EqualValues(t, 1, result.RowsAffected)
 			case "quarantined":
 				// Legacy invalid service types are deliberately excluded at startup.
-				result := DB.Model(historicalService).UpdateColumn("type", model.TaskTypeCommand)
+				result := DB.Model(historicalService).UpdateColumn("type", 4)
 				require.NoError(t, result.Error)
 				require.EqualValues(t, 1, result.RowsAffected)
 			}

@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -63,6 +62,9 @@ func updateProfile(c *gin.Context) (any, error) {
 		return nil, singleton.Localizer.ErrorT("unauthorized")
 	}
 
+	if len(pf.NewUsername) < 1 || len(pf.NewUsername) > 96 || len(pf.NewPassword) < 12 || len(pf.NewPassword) > 72 {
+		return nil, singleton.Localizer.ErrorT("invalid username or password")
+	}
 	user := *auth.(*model.User)
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(pf.OriginalPassword)); err != nil {
 		return nil, singleton.Localizer.ErrorT("incorrect password")
@@ -95,93 +97,6 @@ func updateProfile(c *gin.Context) (any, error) {
 		return nil, newGormError("%v", err)
 	}
 	return nil, nil
-}
-
-// List user
-// @Summary List user
-// @Security BearerAuth
-// @Schemes
-// @Description List user
-// @Tags admin required
-// @Produce json
-// @Success 200 {object} model.CommonResponse[[]model.User]
-// @Router /user [get]
-func listUser(c *gin.Context) ([]model.User, error) {
-	var users []model.User
-	if err := singleton.DB.Omit("password").Find(&users).Error; err != nil {
-		return nil, err
-	}
-	return users, nil
-}
-
-// Create user
-// @Summary Create user
-// @Security BearerAuth
-// @Schemes
-// @Description Create user
-// @Tags admin required
-// @Accept json
-// @param request body model.UserForm true "User Request"
-// @Produce json
-// @Success 200 {object} model.CommonResponse[uint64]
-// @Router /user [post]
-func createUser(c *gin.Context) (uint64, error) {
-	var uf model.UserForm
-	if err := c.ShouldBindJSON(&uf); err != nil {
-		return 0, err
-	}
-
-	if len(uf.Password) < 6 {
-		return 0, singleton.Localizer.ErrorT("password length must be greater than 6")
-	}
-	if uf.Username == "" {
-		return 0, singleton.Localizer.ErrorT("username can't be empty")
-	}
-	if uf.Role > model.RoleMember {
-		return 0, singleton.Localizer.ErrorT("invalid role")
-	}
-
-	var u model.User
-	u.Username = uf.Username
-	u.Role = uf.Role
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(uf.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return 0, err
-	}
-	u.Password = string(hash)
-
-	if err := singleton.DB.Create(&u).Error; err != nil {
-		return 0, err
-	}
-
-	singleton.OnUserUpdate(&u)
-	return u.ID, nil
-}
-
-// Batch delete users
-// @Summary Batch delete users
-// @Security BearerAuth
-// @Schemes
-// @Description Batch delete users
-// @Tags admin required
-// @Accept json
-// @param request body []uint true "id list"
-// @Produce json
-// @Success 200 {object} model.CommonResponse[any]
-// @Router /batch-delete/user [post]
-func batchDeleteUser(c *gin.Context) (any, error) {
-	var ids []uint64
-	if err := c.ShouldBindJSON(&ids); err != nil {
-		return nil, err
-	}
-	auth := c.MustGet(model.CtxKeyAuthorizedUser).(*model.User)
-	if slices.Contains(ids, auth.ID) {
-		return nil, singleton.Localizer.ErrorT("can't delete yourself")
-	}
-
-	err := singleton.OnUserDelete(ids, newGormError)
-	return nil, err
 }
 
 // List online users

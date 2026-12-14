@@ -14,8 +14,7 @@ const (
 	MaxOnlineStatsDays     = 3650
 )
 
-// OnlineActiveWindow 服务器状态上报距该窗口内视为在线。与 MCP server.list
-// 的 onlineWindow 口径保持一致；超过该窗口未上报的进行中会话由定时清扫关闭。
+// OnlineActiveWindow bounds the lifetime of an unrefreshed session.
 const OnlineActiveWindow = 30 * time.Second
 
 // OnlineSession 记录一台服务器的一段连续在线时间。Ongoing=true 表示会话

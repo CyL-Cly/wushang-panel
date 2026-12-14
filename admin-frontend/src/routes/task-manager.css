@@ -1,0 +1,397 @@
+.tm {
+    --bg: #f2f5f9;
+    --box: #fff;
+    --line: #dce2ea;
+    --sub: #58667a;
+    --on: #d5eaf7;
+    --accent: #1086ba;
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    color: #192937;
+    padding: 12px 16px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font:
+        14px/1.45 system-ui,
+        sans-serif;
+    font-variant-numeric: tabular-nums;
+    overflow: auto;
+}
+.dark .tm {
+    --bg: #1d2126;
+    --box: #24292f;
+    --line: #363b42;
+    --sub: #a5afbf;
+    --on: #29424e;
+    --accent: #49c4f4;
+    color: #eff3f8;
+    color-scheme: dark;
+}
+.tm header,
+.tm footer,
+.tm nav,
+.tm-columns {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+.tm button,
+.tm a,
+.tm select,
+.tm input[type="search"] {
+    border-radius: 6px;
+    padding: 6px 11px;
+    background: var(--box);
+    border: 1px solid var(--line);
+    cursor: pointer;
+}
+.tm input[type="search"] {
+    margin: auto;
+    max-width: 100%;
+    width: 32vw;
+    cursor: text;
+}
+.tm-title b {
+    font-size: 17px;
+}
+.tm-title select {
+    margin-left: auto;
+}
+.tm .tm-right {
+    margin-left: auto;
+}
+.tm button:hover,
+.tm button[data-on="true"],
+.tm a:hover {
+    background: var(--on);
+}
+.tm nav button {
+    background: none;
+    border: none;
+    color: var(--sub);
+    position: relative;
+    font-size: 15px;
+}
+.tm nav button[data-on="true"] {
+    color: inherit;
+    background: none;
+}
+.tm nav button[data-on="true"]:after {
+    content: "";
+    position: absolute;
+    bottom: -3px;
+    left: 30%;
+    width: 40%;
+    height: 3px;
+    background: var(--accent);
+    border-radius: 3px;
+}
+.tm footer,
+.tm small,
+.tm p {
+    color: var(--sub);
+    font-size: 13px;
+}
+.tm footer select,
+.tm footer button {
+    padding: 3px 8px;
+}
+.tm-list,
+.tm-devices,
+.tm-performance section,
+.tm-system {
+    background: var(--box);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+}
+.tm-devices {
+    display: flex;
+    flex-shrink: 0;
+    overflow: auto;
+}
+.tm-devices button {
+    position: relative;
+    text-align: left;
+    min-width: 165px;
+    flex: 1;
+    height: 126px;
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    overflow: hidden;
+    padding: 8px 15px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.tm-devices strong,
+.tm-facts strong {
+    display: block;
+    font-weight: 350;
+    font-size: 29px;
+}
+.tm-mini {
+    height: 44px;
+}
+.tm-devices .tm-mini {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+}
+.tm svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+.tm-list {
+    min-height: 230px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+.tm-list header,
+.tm-columns {
+    padding: 7px 12px;
+}
+.tm-list button,
+.tm-list select {
+    padding: 3px 7px;
+}
+.tm-scroll {
+    overflow: auto;
+    flex: 1;
+}
+.tm-line {
+    display: grid;
+    align-items: center;
+    height: 34px;
+    width: 100%;
+}
+.tm-line > div {
+    position: relative;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 34px;
+    padding: 0 10px;
+}
+.tm-line i {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 100%;
+    width: 6px;
+    border-right: 1px solid var(--line);
+    cursor: col-resize;
+}
+.tm-head {
+    position: sticky;
+    top: 0;
+    background: var(--box);
+    z-index: 1;
+    color: var(--sub);
+    cursor: pointer;
+    border-bottom: 1px solid var(--line);
+}
+.tm-row {
+    position: absolute;
+    left: 0;
+    cursor: pointer;
+}
+.tm-row:hover {
+    background: var(--on);
+}
+.tm-row button {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--accent);
+}
+.tm-performance {
+    display: flex;
+    gap: 14px;
+    min-height: 400px;
+    flex: 1;
+}
+.tm-performance .tm-devices {
+    width: 240px;
+    flex-direction: column;
+    background: none;
+    border: 0;
+    gap: 6px;
+}
+.tm-performance .tm-devices button {
+    flex: none;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    height: 85px;
+    min-width: 0;
+}
+.tm-performance .tm-mini {
+    left: 58%;
+    bottom: 12px;
+    right: 8px;
+}
+.tm-performance strong {
+    font-size: 18px;
+}
+.tm-performance section,
+.tm-system {
+    flex: 1;
+    overflow: auto;
+    padding: 20px;
+}
+.tm h2 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-right: auto;
+    overflow-wrap: anywhere;
+}
+.tm-chart {
+    position: relative;
+    height: clamp(155px, 28vh, 460px);
+    flex-shrink: 0;
+    margin: 15px 0 32px;
+    border: 1px solid var(--line);
+    background-image:
+        linear-gradient(var(--line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 10% 20%;
+}
+.tm section .tm-chart {
+    height: 46vh;
+}
+.tm-key {
+    position: absolute;
+    top: 12px;
+    background: var(--box);
+    padding: 6px;
+    display: grid;
+    pointer-events: none;
+}
+.tm-axis {
+    position: absolute;
+    top: 102%;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--sub);
+}
+.tm-facts,
+.tm-cores {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+    gap: 18px;
+    margin-top: 20px;
+}
+.tm-facts div {
+    color: var(--sub);
+}
+.tm-facts strong {
+    overflow-wrap: anywhere;
+    color: var(--accent);
+}
+.tm progress,
+.tm input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+}
+.tm aside {
+    position: fixed;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    overflow: auto;
+    width: min(440px, 100%);
+    background: var(--box);
+    border-left: 1px solid var(--line);
+    box-shadow: -12px 0 40px #0003;
+    padding: 18px;
+}
+.tm-pair {
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+}
+.tm-pair small {
+    flex-shrink: 0;
+}
+.tm aside p,
+.tm aside button {
+    margin-top: 14px;
+}
+@media (max-width: 740px) {
+    .tm {
+        padding: 7px;
+        font-size: 13px;
+        gap: 6px;
+    }
+    .tm header,
+    .tm nav,
+    .tm footer {
+        gap: 4px;
+    }
+    .tm-title input[type="search"] {
+        order: 2;
+        width: 100%;
+    }
+    .tm nav button {
+        font-size: 13px;
+        padding: 6px;
+    }
+    .tm-devices button {
+        height: 87px;
+        min-width: 137px;
+        padding: 4px 10px;
+    }
+    .tm-devices strong {
+        font-size: 20px;
+    }
+    .tm .tm-performance {
+        flex-direction: column;
+    }
+    .tm-performance .tm-devices {
+        width: 100%;
+        flex-direction: row;
+    }
+    .tm-performance .tm-devices button {
+        width: 155px;
+    }
+    .tm-performance section,
+    .tm-system {
+        padding: 12px;
+    }
+    .tm section .tm-chart {
+        height: 30vh;
+    }
+    .tm .tm-mini {
+        height: 26px;
+    }
+    .tm-title small {
+        display: none;
+    }
+}
+.tm-row button[role="switch"]::before {
+    display: inline-block;
+    content: "";
+    width: 28px;
+    height: 16px;
+    border-radius: 20px;
+    vertical-align: middle;
+    margin-right: 6px;
+    background: radial-gradient(circle at 8px center, var(--bg) 5px, transparent 6px), var(--sub);
+}
+.tm-row button[aria-checked="true"]::before {
+    background:
+        radial-gradient(circle at 20px center, var(--bg) 5px, transparent 6px), var(--accent);
+}

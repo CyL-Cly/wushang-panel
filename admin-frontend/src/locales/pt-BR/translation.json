@@ -8,5 +8,16 @@
     "DingtalkSecret": "DingTalk Signing Secret (optional)",
     "ServerchanSendKey": "ServerChan SendKey",
     "DingtalkClearSecret": "Clear saved signing secret",
-    "DingtalkKeywordHint": "Note: set the DingTalk robot custom keyword to #NEZHA#, or enable signing and fill in the secret"
+    "DingtalkKeywordHint": "Note: set the DingTalk robot custom keyword to #NEZHA#, or enable signing and fill in the secret",
+    "ReservedHosts": "Additional OAuth callback hosts",
+    "ReservedHostsHint": "Use commas to separate trusted hosts.",
+    "TaskManager": {
+        "processes": "Processes",
+        "performance": "Performance",
+        "services": "Services",
+        "startup": "Startup",
+        "connections": "Connections",
+        "history": "History"
+    },
+    "DeviceAuthFailed": "Device authentication failed"
 }

@@ -2,6 +2,7 @@ package singleton
 
 import (
 	_ "embed"
+	"fmt"
 	"iter"
 	"log"
 	"maps"
@@ -18,7 +19,7 @@ import (
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 )
 
-var Version = "debug"
+var Version = "2.0.0-dev"
 
 // BuildFlavor identifies this as the wushang second-party build. It is
 // surfaced through the settings API so the admin UI can label itself honestly
@@ -36,12 +37,7 @@ var (
 	ServiceSentinelShared *ServiceSentinel
 	DDNSShared            *DDNSClass
 	NotificationShared    *NotificationClass
-	NATShared             *NATClass
 	CronShared            *CronClass
-	// ServerTransferShared is initialized in LoadSingleton AFTER ServerShared
-	// (so the in-memory pending index can write back into ServerShared.UserID
-	// on transitions) and AFTER initUser (so PushIfOnline can read secrets
-	// from UserInfoMap).
 )
 
 //go:embed frontend-templates.yaml
@@ -62,12 +58,10 @@ func InitTimezoneAndCache() error {
 func LoadSingleton(bus chan<- *model.Service) (err error) {
 	initI18n() // 加载本地化服务
 	initUser() // 加载用户ID绑定表
-	NATShared = NewNATClass()
 	DDNSShared = NewDDNSClass()
 	NotificationShared = NewNotificationClass()
 	ServerShared = NewServerClass()
 	CronShared = NewCronClass()
-	ServerTransferShared = NewServerTransferClass()
 	OnlineHistoryShared = NewOnlineHistoryRecorder()
 	// 最后初始化 ServiceSentinel
 	ServiceSentinelShared, err = NewServiceSentinel(bus)
@@ -95,23 +89,20 @@ func InitDBFromPath(path string) error {
 	if Conf.Debug {
 		DB = DB.Debug()
 	}
-	err = DB.AutoMigrate(model.Server{}, model.User{}, model.ServerGroup{}, model.NotificationGroup{},
+	if DB.Migrator().HasTable("servers") && !DB.Migrator().HasTable(&model.Device{}) {
+		return fmt.Errorf("legacy database: migrate to a separate v2 directory first")
+	}
+	err = DB.AutoMigrate(model.Device{}, model.Pairing{}, model.Operation{}, model.Server{}, model.User{}, model.ServerGroup{}, model.NotificationGroup{},
 		model.Notification{}, model.AlertRule{}, model.Service{}, model.NotificationGroupNotification{},
 		model.Transfer{}, model.ServerGroupServer{},
-		model.NAT{}, model.DDNSProfile{}, model.NotificationGroupNotification{},
-		model.WAF{}, model.Oauth2Bind{}, model.ServerTransfer{}, model.JWTSession{},
-		model.APIToken{}, model.MCPAuditLog{}, model.OnlineSession{})
+		model.DDNSProfile{}, model.NotificationGroupNotification{},
+		model.WAF{}, model.Oauth2Bind{}, model.JWTSession{},
+		model.OnlineSession{})
 	if err != nil {
 		return err
 	}
-
-	// 旧 mcp:* scope 与 nezha:* 并行了一段时间，HasScope 通过别名让 mcp:fs:write
-	// 静默扩到 REST nezha:server:write。统一命名后这里把残留旧 scope 一次性
-	// 归一化（或在仅剩危险旧 scope 时整张 PAT 删除），保证运行时不再依赖别名。
-	if rewritten, deleted, mErr := model.MigrateLegacyMCPScopes(DB); mErr != nil {
-		log.Printf("NEZHA>> MigrateLegacyMCPScopes failed: %v", mErr)
-	} else if rewritten > 0 || deleted > 0 {
-		log.Printf("NEZHA>> Migrated legacy mcp:* api token scopes: rewritten=%d deleted=%d", rewritten, deleted)
+	if err := DB.Unscoped().Delete(&model.Oauth2Bind{}, "open_id IS NULL OR TRIM(open_id) = ''").Error; err != nil {
+		return fmt.Errorf("remove invalid empty OAuth2 bindings: %w", err)
 	}
 
 	return nil
@@ -159,12 +150,28 @@ func PersistTransfer(transfer model.Transfer) error {
 
 // CleanMonitorHistory 清理流量记录（TSDB 有自己的保留策略）
 func CleanMonitorHistory() {
+	if DB.Migrator().HasTable(&model.Operation{}) {
+		DB.Where("created_at < ?", time.Now().AddDate(0, 0, -90)).Delete(&model.Operation{})
+	}
+	if DB.Migrator().HasTable(&model.Pairing{}) {
+		DB.Where("expires_at <= ?", time.Now()).Delete(&model.Pairing{})
+	}
 	// 清理已被删除的服务器的流量记录
 	DB.Unscoped().Delete(&model.Transfer{}, "server_id NOT IN (SELECT `id` FROM servers)")
-	// 计算可清理流量记录的时长
-	var allServerKeep time.Time
-	specialServerKeep := make(map[uint64]time.Time)
-	var specialServerIDs []uint64
+	// Merge every rule covering a server before deleting anything. A shorter
+	// server-specific cycle must not discard samples still needed by a longer
+	// global cycle, and each global rule has its own exclusion set.
+	var serverIDs []uint64
+	if err := DB.Model(&model.Server{}).Pluck("id", &serverIDs).Error; err != nil {
+		log.Printf("NEZHA>> Failed to load servers while cleaning transfer history: %v", err)
+		return
+	}
+	serverKeep := make(map[uint64]time.Time)
+	keepBefore := func(id uint64, boundary time.Time) {
+		if current, ok := serverKeep[id]; !ok || current.After(boundary) {
+			serverKeep[id] = boundary
+		}
+	}
 	var alerts []model.AlertRule
 	if err := DB.Find(&alerts).Error; err != nil {
 		log.Printf("NEZHA>> Failed to load alert rules while cleaning transfer history: %v", err)
@@ -172,43 +179,32 @@ func CleanMonitorHistory() {
 	}
 	for _, alert := range alerts {
 		for _, rule := range alert.Rules {
-			// 是不是流量记录规则
 			if !rule.HasSafeCycleConfiguration() {
 				continue
 			}
-			dataCouldRemoveBefore := rule.GetTransferDurationStart().UTC()
-			// 判断规则影响的机器范围
-			if rule.Cover == model.RuleCoverAll {
-				// 更新全局可以清理的数据点
-				if allServerKeep.IsZero() || allServerKeep.After(dataCouldRemoveBefore) {
-					allServerKeep = dataCouldRemoveBefore
+			boundary := rule.GetTransferDurationStart().UTC()
+			switch rule.Cover {
+			case model.RuleCoverAll:
+				for _, id := range serverIDs {
+					if !rule.Ignore[id] {
+						keepBefore(id, boundary)
+					}
 				}
-			} else {
-				// 更新特定机器可以清理数据点
-				for id := range rule.Ignore {
-					if specialServerKeep[id].IsZero() || specialServerKeep[id].After(dataCouldRemoveBefore) {
-						specialServerKeep[id] = dataCouldRemoveBefore
-						specialServerIDs = append(specialServerIDs, id)
+			case model.RuleCoverIgnoreAll:
+				for id, included := range rule.Ignore {
+					if included {
+						keepBefore(id, boundary)
 					}
 				}
 			}
 		}
 	}
-	for id, couldRemove := range specialServerKeep {
-		DB.Unscoped().Delete(&model.Transfer{}, "server_id = ? AND datetime(`created_at`) < datetime(?)", id, couldRemove)
-	}
-	if len(specialServerIDs) == 0 {
-		if allServerKeep.IsZero() {
-			DB.Unscoped().Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&model.Transfer{})
+	for _, id := range serverIDs {
+		if boundary, ok := serverKeep[id]; ok {
+			DB.Unscoped().Delete(&model.Transfer{}, "server_id = ? AND datetime(`created_at`) < datetime(?)", id, boundary)
 		} else {
-			DB.Unscoped().Delete(&model.Transfer{}, "datetime(`created_at`) < datetime(?)", allServerKeep)
+			DB.Unscoped().Delete(&model.Transfer{}, "server_id = ?", id)
 		}
-		return
-	}
-	if allServerKeep.IsZero() {
-		DB.Unscoped().Delete(&model.Transfer{}, "server_id NOT IN (?)", specialServerIDs)
-	} else {
-		DB.Unscoped().Delete(&model.Transfer{}, "server_id NOT IN (?) AND datetime(`created_at`) < datetime(?)", specialServerIDs, allServerKeep)
 	}
 }
 

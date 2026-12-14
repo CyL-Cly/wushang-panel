@@ -45,7 +45,6 @@ const settingFormSchema = z.object({
     site_name: z.string().min(1),
     language: z.string().min(2),
     user_template: z.string().min(1),
-    install_host: asOptionalField(z.string()),
     dashboard_host: asOptionalField(z.string()),
     reserved_hosts: asOptionalField(z.string()),
     custom_code: asOptionalField(z.string()),
@@ -53,10 +52,8 @@ const settingFormSchema = z.object({
     web_real_ip_header: asOptionalField(z.string()),
     agent_real_ip_header: asOptionalField(z.string()),
 
-    tls: asOptionalField(z.boolean()),
     enable_ip_change_notification: asOptionalField(z.boolean()),
     enable_plain_ip_in_notification: asOptionalField(z.boolean()),
-    enable_mcp: asOptionalField(z.boolean()),
 })
 
 export default function SettingsPage() {
@@ -113,7 +110,7 @@ export default function SettingsPage() {
         return null
     }
     if (!isAdmin) {
-        return <Navigate to="/dashboard/settings/api-tokens" replace />
+        return <Navigate to="/dashboard" replace />
     }
 
     const onSubmit = async (values: any) => {
@@ -301,19 +298,6 @@ export default function SettingsPage() {
                         />
                         <FormField
                             control={form.control}
-                            name="install_host"
-                            render={({ field }) => (
-                                <FormItem>
-                                    <FormLabel>{t("DashboardOriginalHost")}</FormLabel>
-                                    <FormControl>
-                                        <Input {...field} />
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <FormField
-                            control={form.control}
                             name="dashboard_host"
                             render={({ field }) => (
                                 <FormItem>
@@ -336,24 +320,6 @@ export default function SettingsPage() {
                                         <Input {...field} />
                                     </FormControl>
                                     <FormDescription>{t("ReservedHostsHint")}</FormDescription>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <FormField
-                            control={form.control}
-                            name="tls"
-                            render={({ field }) => (
-                                <FormItem className="flex items-center space-x-2">
-                                    <FormControl>
-                                        <div className="flex items-center gap-2">
-                                            <Checkbox
-                                                checked={field.value}
-                                                onCheckedChange={field.onChange}
-                                            />
-                                            <Label className="text-sm">{t("ConfigTLS")}</Label>
-                                        </div>
-                                    </FormControl>
                                     <FormMessage />
                                 </FormItem>
                             )}
@@ -548,24 +514,6 @@ export default function SettingsPage() {
                                             <Label className="text-sm">
                                                 {t("FullIPNotification")}
                                             </Label>
-                                        </div>
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <FormField
-                            control={form.control}
-                            name="enable_mcp"
-                            render={({ field }) => (
-                                <FormItem className="flex items-center space-x-2">
-                                    <FormControl>
-                                        <div className="flex items-center gap-2">
-                                            <Checkbox
-                                                checked={field.value}
-                                                onCheckedChange={field.onChange}
-                                            />
-                                            <Label className="text-sm">{t("EnableMCP")}</Label>
                                         </div>
                                     </FormControl>
                                     <FormMessage />

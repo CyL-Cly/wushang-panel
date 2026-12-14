@@ -34,14 +34,3 @@ type ServerForm struct {
 	DDNSProfiles        []uint64            `json:"ddns_profiles,omitempty" validate:"optional"`  // DDNS配置
 	OverrideDDNSDomains map[uint64][]string `json:"override_ddns_domains,omitempty" validate:"optional"`
 }
-
-type ServerConfigForm struct {
-	Servers []uint64 `json:"servers,omitempty"`
-	Config  string   `json:"config,omitempty"`
-}
-
-type ServerTaskResponse struct {
-	Success []uint64 `json:"success,omitempty" validate:"optional"`
-	Failure []uint64 `json:"failure,omitempty" validate:"optional"`
-	Offline []uint64 `json:"offline,omitempty" validate:"optional"`
-}

@@ -1,0 +1,358 @@
+package controller
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/CyL-Cly/wushang-panel/model"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
+	"github.com/CyL-Cly/wushang-panel/service/singleton"
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+	"google.golang.org/protobuf/proto"
+	"gorm.io/gorm"
+)
+
+func token() string            { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func digest(key string) string { h := sha256.Sum256([]byte(key)); return hex.EncodeToString(h[:]) }
+func secured(c *gin.Context) bool {
+	return c.Request.TLS != nil || (c.Request.Header.Get("X-Forwarded-Proto") == "https" && (c.RemoteIP() == "127.0.0.1" || c.RemoteIP() == "::1"))
+}
+func newPairing(c *gin.Context) {
+	if !secured(c) {
+		c.AbortWithStatus(403)
+		return
+	}
+	var q struct {
+		Name string `json:"name"`
+	}
+	if c.ShouldBindJSON(&q) != nil || strings.TrimSpace(q.Name) == "" || len(q.Name) > 128 {
+		c.AbortWithStatus(400)
+		return
+	}
+	key := token()
+	row := model.Pairing{ID: token()[:20], Name: q.Name, Digest: digest(key), ExpiresAt: time.Now().Add(10 * time.Minute)}
+	db := singleton.DB
+	db.Where("expires_at <= ?", time.Now()).Delete(&model.Pairing{})
+	if db.Create(&row).Error != nil {
+		c.AbortWithStatus(500)
+		return
+	}
+	c.JSON(201, gin.H{"code": key, "id": row.ID, "expires_at": row.ExpiresAt})
+}
+func pair(c *gin.Context) {
+	if !secured(c) {
+		c.AbortWithStatus(403)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	code := c.GetHeader("X-Pairing-Code")
+	if len(code) != 64 {
+		c.AbortWithStatus(401)
+		return
+	}
+	key := token()
+	node := model.Server{UUID: token()[:32]}
+	e := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		var p model.Pairing
+		if tx.Where("digest = ? AND expires_at > ?", digest(code), time.Now()).Take(&p).Error != nil || tx.Delete(&p).RowsAffected != 1 {
+			return errors.New("invalid pairing")
+		}
+		var admin model.User
+		if err := tx.Where("role = ?", model.RoleAdmin).Take(&admin).Error; err != nil {
+			return err
+		}
+		node.UserID = admin.ID
+		node.Name = p.Name
+		if err := tx.Create(&node).Error; err != nil {
+			return err
+		}
+		return tx.Create(&model.Device{ServerID: node.ID, Digest: digest(key)}).Error
+	})
+	if e != nil {
+		c.AbortWithStatus(401)
+		return
+	}
+	model.InitServer(&node)
+	singleton.ServerShared.Update(&node, node.UUID)
+	c.String(201, "%s", key)
+}
+
+type registry struct {
+	sync.Mutex
+	nodes map[uint64]*deviceSession
+}
+
+var gateway = registry{nodes: make(map[uint64]*deviceSession)}
+
+func (g *registry) get(id uint64) *deviceSession { g.Lock(); defer g.Unlock(); return g.nodes[id] }
+func (g *registry) revoke(id uint64) {
+	g.Lock()
+	defer g.Unlock()
+	if s := g.nodes[id]; s != nil {
+		delete(g.nodes, id)
+		s.conn.Close()
+	}
+}
+func CloseGateway() {
+	gateway.Lock()
+	defer gateway.Unlock()
+	for _, s := range gateway.nodes {
+		s.conn.Close()
+	}
+}
+
+type deviceSession struct {
+	sync.Mutex
+	id      uint64
+	session string
+	hello   *pb.Hello
+	conn    *websocket.Conn
+	writeMu sync.Mutex
+	viewers map[string]viewRequest
+	wanted  map[string]bool
+	clock   uint32
+	tables  map[string]*table
+	partial map[string]*pb.Snapshot
+	pending map[string]bool
+	probes  map[uint64]probeLease
+}
+
+func (s *deviceSession) send(f *pb.Frame) error {
+	b, e := proto.Marshal(f)
+	if e != nil {
+		return e
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.conn.SetWriteDeadline(time.Now().Add(4 * time.Second))
+	err := s.conn.WriteMessage(websocket.BinaryMessage, b)
+	if err != nil {
+		s.conn.Close()
+	}
+	return err
+}
+func readFrame(conn *websocket.Conn) (*pb.Frame, error) {
+	conn.SetReadDeadline(time.Now().Add(22 * time.Second))
+	t, b, e := conn.ReadMessage()
+	if e != nil {
+		return nil, e
+	}
+	f := new(pb.Frame)
+	if t != websocket.BinaryMessage || proto.Unmarshal(b, f) != nil {
+		return nil, errors.New("invalid protocol")
+	}
+	return f, nil
+}
+func connect(c *gin.Context) {
+	key := strings.TrimPrefix(c.GetHeader("Authorization"), "Device ")
+	if !secured(c) || !strings.HasPrefix(c.GetHeader("Authorization"), "Device ") || len(key) != 64 {
+		c.AbortWithStatus(401)
+		return
+	}
+	var dev model.Device
+	if singleton.DB.Where("digest = ?", digest(key)).First(&dev).Error != nil {
+		c.AbortWithStatus(401)
+		return
+	}
+	up := websocket.Upgrader{Subprotocols: []string{"wushang-v2"}, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" || checkSameOrigin(r) }}
+	conn, e := up.Upgrade(c.Writer, c.Request, nil)
+	if e != nil {
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(2 << 20)
+	first, e := readFrame(conn)
+	if e != nil || conn.Subprotocol() != "wushang-v2" || first.GetHello().GetVersion() != 2 || len(first.GetHello().Capabilities) > 32 || !slices.Contains([]string{"windows", "linux", "openwrt"}, first.GetHello().Platform) {
+		return
+	}
+	id := dev.ServerID
+	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]bool{}, probes: map[uint64]probeLease{}}
+	gateway.Lock()
+	node, ok := singleton.ServerShared.Get(id)
+	if !ok || singleton.DB.First(&dev, "digest = ?", digest(key)).Error != nil {
+		gateway.Unlock()
+		return
+	}
+	if old := gateway.nodes[id]; old != nil {
+		old.conn.Close()
+	}
+	lease := node.AttachStateStream(s)
+	gateway.nodes[id] = s
+	gateway.Unlock()
+	defer func() {
+		gateway.Lock()
+		if gateway.nodes[id] == s {
+			delete(gateway.nodes, id)
+		}
+		gateway.Unlock()
+		lease.ClearWithSideEffect(func() {
+			if singleton.OnlineHistoryShared != nil {
+				singleton.OnlineHistoryShared.RecordOffline(id, time.Now())
+			}
+		})
+		s.Lock()
+		defer s.Unlock()
+		for k := range s.pending {
+			finish(id, k, "unknown")
+		}
+	}()
+	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: 2, Session: s.session}}}) != nil {
+		return
+	}
+	_ = recordAddress(id, c.GetString(model.CtxKeyRealIPStr))
+	for {
+		f, e := readFrame(conn)
+		if e != nil || gateway.get(id) != s {
+			return
+		}
+		switch p := f.Body.(type) {
+		case *pb.Frame_Host:
+			h := model.PB2Host(p.Host)
+			if _, e = node.RuntimeHandle().ApplyHostReport(&h, time.Now(), singleton.PersistTransfer); e != nil {
+				return
+			}
+		case *pb.Frame_State:
+			if !recordState(lease, id, model.PB2State(p.State)) {
+				return
+			}
+		case *pb.Frame_Snapshot:
+			if !s.merge(p.Snapshot) {
+				return
+			}
+		case *pb.Frame_Heartbeat:
+			if s.send(f) != nil {
+				return
+			}
+		case *pb.Frame_Result:
+			s.Lock()
+			if s.pending[p.Result.Id] {
+				delete(s.pending, p.Result.Id)
+				finish(id, p.Result.Id, p.Result.Status)
+			}
+			s.Unlock()
+		case *pb.Frame_Report:
+			if s.acceptProbe(p.Report) {
+				singleton.ServiceSentinelShared.Dispatch(singleton.ReportData{Data: p.Report, Reporter: id})
+			}
+		default:
+			return
+		}
+	}
+}
+func DispatchProbes(bus <-chan *model.Service) {
+	for svc := range bus {
+		p := svc.PB()
+		if p == nil {
+			continue
+		}
+		for id := range singleton.ServerShared.GetList() {
+			if svc.Cover == model.ServiceCoverAll && !svc.SkipServers[id] || svc.Cover == model.ServiceCoverIgnoreAll && svc.SkipServers[id] {
+				if s := gateway.get(id); s != nil {
+					s.requestProbe(p)
+				}
+			}
+		}
+	}
+}
+func nodeID(c *gin.Context) uint64 { id, _ := strconv.ParseUint(c.Param("id"), 10, 64); return id }
+func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
+	r.POST("/api/v2/agent/pair", pair)
+	r.GET("/api/v2/agent/connect", connect)
+	api := r.Group("/api/v2", jwt, csrfMiddleware(), func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		if !callerIsAdmin(c) || (!secured(c) && c.Request.URL.Path != "/api/v2/logout") {
+			c.AbortWithStatus(403)
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	})
+	api.POST("/logout", func(c *gin.Context) {
+		k := c.GetString(jwtClaimKeyID)
+		if singleton.DB.Model(&model.JWTSession{}).Where("key_id = ?", k).Update("revoked_at", time.Now()).Error != nil {
+			c.AbortWithStatus(500)
+			return
+		}
+		c.SetCookie("nz-jwt", "", -1, "/", "", secured(c), true)
+		c.Status(204)
+	})
+	api.POST("/pairing-codes", newPairing)
+	api.DELETE("/pairing-codes/:code", func(c *gin.Context) {
+		if singleton.DB.Where("id = ?", c.Param("code")).Delete(&model.Pairing{}).Error != nil {
+			c.AbortWithStatus(500)
+			return
+		}
+		c.Status(204)
+	})
+	api.GET("/audit", func(c *gin.Context) {
+		var a []model.Operation
+		singleton.DB.Order("created_at desc").Limit(200).Find(&a)
+		c.JSON(200, a)
+	})
+	nodes := api.Group("/servers/:id")
+	nodes.GET("/history", commonHandler(getServerMetrics))
+	nodes.GET("/task-manager", watch)
+	nodes.GET("/capabilities", func(c *gin.Context) {
+		s := gateway.get(nodeID(c))
+		if s == nil {
+			c.AbortWithStatus(503)
+			return
+		}
+		c.JSON(200, s.hello)
+	})
+	nodes.GET("/operations/:requestId", func(c *gin.Context) {
+		var op model.Operation
+		if singleton.DB.Where("id=? AND server_id=?", c.Param("requestId"), nodeID(c)).First(&op).Error != nil {
+			c.AbortWithStatus(404)
+			return
+		}
+		c.JSON(200, op)
+	})
+	for _, topic := range topics {
+		nodes.GET("/"+topic, func(c *gin.Context) { snapshot(c, topic) })
+	}
+	nodes.POST("/processes/terminate", manage("processes"))
+	nodes.POST("/services/action", manage("services"))
+	nodes.POST("/startup/toggle", manage("startup"))
+}
+
+// Results are only meaningful for a probe sent to this particular session.
+type probeLease struct {
+	kind    uint64
+	expires time.Time
+}
+
+func (s *deviceSession) requestProbe(p *pb.Probe) {
+	s.Lock()
+	now := time.Now()
+	for id, q := range s.probes {
+		if !now.Before(q.expires) {
+			delete(s.probes, id)
+		}
+	}
+	if _, busy := s.probes[p.Id]; busy || len(s.probes) >= 128 {
+		s.Unlock()
+		return
+	}
+	s.probes[p.Id] = probeLease{p.Type, now.Add(20 * time.Second)}
+	s.Unlock()
+	s.send(&pb.Frame{Body: &pb.Frame_Probe{Probe: p}})
+}
+func (s *deviceSession) acceptProbe(r *pb.ProbeResult) bool {
+	s.Lock()
+	defer s.Unlock()
+	q, ok := s.probes[r.Id]
+	if !ok || q.kind != r.Type || !time.Now().Before(q.expires) || !model.IsServiceMonitorType(r.Type) || len(r.Data) >= 1024 || !(r.Delay >= 0 && r.Delay <= 20000) {
+		return false
+	}
+	delete(s.probes, r.Id)
+	return true
+}

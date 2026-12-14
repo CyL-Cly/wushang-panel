@@ -247,12 +247,12 @@ func TestLoadMonthlyStatusFromTSDB(t *testing.T) {
 	ss.loadMonthlyStatusFromTSDB(services, today)
 
 	ms := ss.monthlyStatus[serviceID]
-	// day -1: dayIndex 28
-	assert.Equal(t, uint64(5), ms.Up[28])
-	assert.Equal(t, uint64(3), ms.Down[28])
+	// 25 hours before UTC midnight belongs to day -2: index 27.
+	assert.Equal(t, uint64(5), ms.Up[27])
+	assert.Equal(t, uint64(3), ms.Down[27])
 	assert.Equal(t, uint64(5), ms.TotalUp)
 	assert.Equal(t, uint64(3), ms.TotalDown)
-	assert.Greater(t, ms.Delay[28], float64(0))
+	assert.Greater(t, ms.Delay[27], float64(0))
 
 	// today (index 29) should be untouched
 	assert.Equal(t, uint64(0), ms.Up[29])

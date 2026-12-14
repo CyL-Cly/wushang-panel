@@ -19,7 +19,7 @@ const (
 )
 
 const (
-	BlockIDgRPC = -127 + iota
+	_ = -127 + iota
 	BlockIDToken
 	BlockIDUnknownUser
 	BlockIDManual

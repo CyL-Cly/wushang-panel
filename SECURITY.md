@@ -1,9 +1,5 @@
-# Security Policy
+﻿# 安全说明
 
-## Supported Versions
+只在管理的设备上运行，仅向可信人员开放管理界面。必须使用 TLS；所有代理应覆盖客户端的转发头，隔离内部 HTTP 和调试端口。不要开启公网 debug。使用单管理员、强密码、最小化 OAuth 回调和受信站点配置。配置中的通知、DDNS、OAuth 和会话密钥均为机密。备份与日志请限制访问，勿分享真实节点明细。
 
-Code in `master` branch.
-
-## Reporting a Vulnerability
-
-Thank you for your contribution to open source security. Please report vulnerabilities privately at https://github.com/CyL-Cly/wushang-panel/security.
+Agent 凭据按设备撤销。面板不能授予本地策略未允许的操作。浏览器只用登录会话和签名 CSRF，任务管理器接口不接受外部 API 密钥。不应在公共缓存、Service Worker、反代访问日志中记录私有接口响应、请求体、授权头或 Cookie。生产环境不要安装未经验证的前端覆盖文件或脚本。请通过私密渠道反馈安全问题。

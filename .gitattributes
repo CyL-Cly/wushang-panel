@@ -1,3 +1,8 @@
 resource/** linguist-vendored
 resource/static/* !linguist-vendored
 resource/template/dashboard/* !linguist-vendored
+*.sh text eol=lf
+*.proto text eol=lf
+*.service text eol=lf
+*.init text eol=lf
+*.cmd text eol=crlf

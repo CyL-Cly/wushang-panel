@@ -6,11 +6,12 @@ export type LoginContext = {
 }
 
 export const defaultAdmin: LoginContext = {
-    username: process.env.E2E_ADMIN_USER || "admin",
-    password: process.env.E2E_ADMIN_PASS || "admin",
+    username: process.env.E2E_ADMIN_USER || "",
+    password: process.env.E2E_ADMIN_PASS || "",
 }
 
 export async function loginAs(page: Page, creds: LoginContext) {
+    if (!creds.username || !creds.password) throw new Error("Set E2E_ADMIN_USER and E2E_ADMIN_PASS")
     await page.goto("/dashboard/login")
     await page.locator('input[autocomplete="username"]').fill(creds.username)
     await page.locator('input[autocomplete="current-password"]').fill(creds.password)

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ServerCard from "@/components/ServerCard";
 import ServerCardInline from "@/components/ServerCardInline";
 import { createServer } from "@/test/fixtures";
-import { renderWithProviders } from "@/test/utils";
+import { createTestQueryClient, renderWithProviders } from "@/test/utils";
 
 const publicNote = JSON.stringify({
 	billingDataMod: {
@@ -29,6 +29,48 @@ function LocationProbe() {
 	const location = useLocation();
 	return <p>{location.pathname}</p>;
 }
+
+describe("Task manager links", () => {
+	it.each([
+		["card", ServerCard],
+		["inline", ServerCardInline],
+	] as const)("opens the selected server from the %s view without triggering detail navigation", (_, Card) => {
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(["login-user"], { data: { id: 1 } });
+		Object.defineProperty(document, "cookie", {
+			configurable: true,
+			value: "session=1",
+		});
+		const now = Date.parse("2025-01-01T00:00:20.000Z");
+		renderWithProviders(
+			<>
+				<Card now={now} serverInfo={createServer({ id: 7 })} />
+				<Card
+					now={now}
+					serverInfo={createServer({
+						id: 8,
+						last_active: "2024-12-31T23:00:00.000Z",
+					})}
+				/>
+				<LocationProbe />
+			</>,
+			{ queryClient },
+		);
+
+		const links = screen.getAllByRole("link", { name: "taskManager" });
+		expect(links).toHaveLength(2);
+		for (const [index, link] of links.entries()) {
+			expect(link).toHaveAttribute(
+				"href",
+				`/dashboard/server/${index + 7}/task-manager`,
+			);
+			link.addEventListener("click", (event) => event.preventDefault());
+			fireEvent.click(link);
+			expect(screen.getByText("/")).toBeInTheDocument();
+			expect(sessionStorage.getItem("fromMainPage")).toBeNull();
+		}
+	});
+});
 
 describe("ServerCard", () => {
 	beforeEach(() => {
@@ -60,6 +102,7 @@ describe("ServerCard", () => {
 		);
 
 		expect(screen.getByText("edge-online")).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "taskManager" })).toBeNull();
 		expect(screen.getByText("Windows")).toBeInTheDocument();
 		expect(screen.getByText("12.00%")).toBeInTheDocument();
 		expect(screen.getAllByText("25.00%")).toHaveLength(2);

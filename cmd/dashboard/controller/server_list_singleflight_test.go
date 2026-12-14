@@ -26,22 +26,16 @@ func TestListServerSingleflightConcurrentFilterDoesNotRace(t *testing.T) {
 	owner := &model.User{Common: model.Common{ID: 42}, Role: model.RoleMember}
 	for id := uint64(1); id <= 8; id++ {
 		sc.InsertForTest(&model.Server{
-			Common: model.Common{ID: id, UserID: owner.ID},
+			Common: model.Common{ID: id, UserID: owner.ID + id%2},
 			Name:   fmt.Sprintf("srv-%d", id),
 			UUID:   fmt.Sprintf("uuid-%d", id),
 		})
 	}
 
-	// PAT whitelist keeps only half the inventory so filter must DeleteFunc.
-	tok := &model.APIToken{ID: 99, UserID: owner.ID}
-	tok.SetServerIDs([]uint64{1, 2, 3, 4})
-
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/server", func(c *gin.Context) {
 		c.Set(model.CtxKeyAuthorizedUser, owner)
-		c.Set(model.CtxKeyAPIToken, tok)
-		c.Set(apiTokenCtxKey, tok)
 		listHandlerWithETag(listServer)(c)
 	})
 

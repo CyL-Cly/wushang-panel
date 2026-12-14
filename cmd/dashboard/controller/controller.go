@@ -18,11 +18,8 @@ import (
 	jwt "github.com/appleboy/gin-jwt/v2"
 	"github.com/gin-contrib/pprof"
 	"github.com/gin-gonic/gin"
-	swaggerfiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
-	docs "github.com/CyL-Cly/wushang-panel/cmd/dashboard/docs"
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
@@ -47,18 +44,12 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 		gin.SetMode(gin.DebugMode)
 		pprof.Register(r)
 	}
-	if singleton.Conf.Debug {
-		log.Printf("NEZHA>> Swagger(%s) UI available at http://localhost:%d/swagger/index.html", docs.SwaggerInfo.Version, singleton.Conf.ListenPort)
-		r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerfiles.Handler))
-	}
 
 	r.Use(waf.RealIp)
 	r.Use(waf.Waf)
 	r.Use(recordPath)
 
 	routers(r, frontendDist)
-
-	kickoffTransferGC()
 
 	return r
 }
@@ -71,23 +62,6 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	if err := authMiddleware.MiddlewareInit(); err != nil {
 		log.Fatal("authMiddleware.MiddlewareInit Error:" + err.Error())
 	}
-	// Signature-only view of the auth middleware for IsDashboardCredential:
-	// same key and pinned algorithm, claims validation deliberately skipped.
-	dashboardCredentialJWTParser = newDashboardCredentialJWTParser(authMiddleware)
-	// /mcp — Model Context Protocol endpoint, authenticated by PAT only (闸 1 + 闸 2)。
-	// 不放在 /api/v1 下：MCP client 配置 URL 更短，且 MCP transport 协议演进与 REST API
-	// 解耦。鉴权一律走 apiTokenAuthMiddleware；不接受 JWT 以避免浏览器误触。
-	// mcpOriginGuard 防止 DNS rebinding / 浏览器跨站调用。
-	r.POST("/mcp", mcpOriginGuard(), apiTokenAuthMiddleware(), mcpEndpoint)
-	// Streamable HTTP 规范要求：不实现 standalone SSE / session 时，GET / DELETE
-	// 必须显式返回 405，让客户端走 POST-only 路径并跳过 session 终止流程。
-	// 不显式注册时，Gin 会走 NoRoute → fallbackToFrontend，对 MCP 客户端是 HTML/404。
-	r.GET("/mcp", mcpOriginGuard(), mcpMethodNotAllowed)
-	r.DELETE("/mcp", mcpOriginGuard(), mcpMethodNotAllowed)
-	r.GET("/mcp/download/:token", mcpOriginGuard(), transferDownloadHandler)
-	r.POST("/mcp/upload/:token", mcpOriginGuard(), transferUploadHandler)
-	registerAgentcompatRoutes(r)
-
 	api := r.Group("api/v1")
 	api.POST("/login", authMiddleware.LoginHandler)
 	api.GET("/oauth2/:provider", commonHandler(oauth2redirect))
@@ -98,112 +72,77 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	fallbackAuth.GET("/oauth2/callback", commonHandler(oauth2callback(authMiddleware)))
 
 	jwtMw := authMiddleware.MiddlewareFunc()
-	patMw := apiTokenAuthMiddleware()
-	authMw := jwtOrPATAuthMiddleware(patMw, jwtMw)
-	// optional 路由：ForceAuth=true 走严格 PAT-or-JWT；ForceAuth=false 走
-	// PAT-or-FallbackJWT，保证两种模式下 PAT 都会被解析，restScopeMiddleware
-	// 才能按 scope 真实收口（否则匿名 PAT 请求会被当 guest，scope 失效）。
-	optionalAuthMw := utils.IfOr(singleton.Conf.ForceAuth, authMw, patOrFallbackAuthMiddleware(patMw, fallbackAuthMw))
 
+	authMw := jwtMw
+	optionalAuthMw := utils.IfOr(singleton.Conf.ForceAuth, authMw, fallbackAuthMw)
 	optionalAuth := api.Group("", optionalAuthMw)
-	optionalAuth.GET("/ws/server", restScopeMiddleware(model.ScopeInventoryRead), commonHandler(serverStream))
-	optionalAuth.GET("/server-group", restScopeMiddleware(model.ScopeInventoryRead), commonHandler(listServerGroup))
+	optionalAuth.GET("/ws/server", commonHandler(serverStream))
+	optionalAuth.GET("/server-group", commonHandler(listServerGroup))
 
-	optionalAuth.GET("/service", restScopeMiddleware(model.ScopeServiceRead), commonHandlerWithETag(showService))
-	optionalAuth.GET("/service/server", restScopeMiddleware(model.ScopeServiceRead), commonHandler(listServerWithServices))
-	optionalAuth.GET("/service/:id/history", restScopeMiddleware(model.ScopeServiceRead), commonHandler(getServiceHistory))
-	optionalAuth.GET("/server/:id/service", restScopeMiddleware(model.ScopeServiceRead), commonHandler(listServerServices))
-	optionalAuth.GET("/server/:id/metrics", restScopeMiddleware(model.ScopeServerRead), commonHandler(getServerMetrics))
-	optionalAuth.GET("/server/:id/online-history", restScopeMiddleware(model.ScopeServerRead), commonHandler(getServerOnlineHistory))
+	optionalAuth.GET("/service", commonHandlerWithETag(showService))
+	optionalAuth.GET("/service/server", commonHandler(listServerWithServices))
+	optionalAuth.GET("/service/:id/history", commonHandler(getServiceHistory))
+	optionalAuth.GET("/server/:id/service", commonHandler(listServerServices))
+	optionalAuth.GET("/server/:id/metrics", commonHandler(getServerMetrics))
+	optionalAuth.GET("/server/:id/online-history", commonHandler(getServerOnlineHistory))
 
-	// CSRF middleware applies group-wide. Safe methods short-circuit and
-	// PAT bearer requests bypass — so the only callers gated are
-	// cookie-JWT POST/PATCH/PUT/DELETE, which is exactly the H6 surface.
-	auth := api.Group("", authMw, csrfMiddleware())
-
-	// 「自我管理」类端点 — 显式禁止 PAT 访问（避免 PAT 自我提权链）。
-	patForbidden := restPATForbiddenMiddleware()
-	auth.POST("/refresh-token", patForbidden, authMiddleware.RefreshHandler)
-	auth.GET("/profile", patForbidden, commonHandler(getProfile))
-	auth.POST("/profile", patForbidden, commonHandler(updateProfile))
-	auth.POST("/oauth2/:provider/unbind", patForbidden, commonHandler(unbindOauth2))
-	auth.GET("/api-tokens", patForbidden, commonHandler(listAPITokens))
-	auth.POST("/api-tokens", patForbidden, commonHandler(createAPIToken))
-	auth.DELETE("/api-tokens/:id", patForbidden, commonHandler(deleteAPIToken))
-
-	// 资源族划分：
-	//   - nezha:inventory:* —— 对“服务器台账”的枚举与删除（列出 server / server-group、
-	//     删除 server / server-group）。这是管理后台清单管理动作。
-	//   - nezha:server:*    —— 对已知 server 的运行态操作（exec、文件读写、编辑配置、
-	//     force-update、batch-move）。
-	auth.POST("/terminal", restScopeMiddleware(model.ScopeServerExec), commonHandler(createTerminal))
-	auth.GET("/ws/terminal/:id", restScopeMiddleware(model.ScopeServerExec), commonHandler(terminalStream))
-	auth.POST("/file", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(createFM))
-	auth.GET("/ws/file/:id", restScopeAllOf(model.ScopeServerRead, model.ScopeServerWrite, model.ScopeServerDelete), commonHandler(fmStream))
-	auth.GET("/server", restScopeMiddleware(model.ScopeInventoryRead), listHandlerWithETag(listServer))
-	auth.PATCH("/server/:id", restScopeMiddleware(model.ScopeServerWrite), commonHandler(updateServer))
-	auth.GET("/server/config/:id", restScopeMiddleware(serverConfigSensitiveScope()), commonHandler(getServerConfig))
-	auth.POST("/server/config", restScopeMiddleware(model.ScopeServerWrite), commonHandler(setServerConfig))
-	auth.POST("/batch-delete/server", restScopeMiddleware(model.ScopeInventoryDelete), commonHandler(batchDeleteServer))
-	auth.POST("/batch-move/server", restScopeMiddleware(model.ScopeServerWrite), commonHandler(batchMoveServer))
-	auth.POST("/force-update/server", restScopeMiddleware(model.ScopeServerWrite), commonHandler(forceUpdateServer))
-	auth.POST("/server-group", restScopeMiddleware(model.ScopeServerWrite), commonHandler(createServerGroup))
-	auth.PATCH("/server-group/:id", restScopeMiddleware(model.ScopeServerWrite), commonHandler(updateServerGroup))
-	auth.POST("/batch-delete/server-group", restScopeMiddleware(model.ScopeInventoryDelete), commonHandler(batchDeleteServerGroup))
-
-	// transfer — 严格使用 nezha:transfer 资源族 scope（read/write/delete）。
-	// 注意：曾经计划让 nezha:server:read 兼听只读 transfer，但 restScopeMiddleware
-	// / APIToken.HasScope 不做 server↔transfer 别名展开，前端 SCOPE_OPTIONS 也已经
-	// 单独暴露 nezha:transfer:read，所以这里维持精确匹配语义。
-	auth.GET("/transfer", restScopeMiddleware(model.ScopeTransferRead), listHandler(listServerTransfer))
-	auth.POST("/transfer/:id/cancel", restScopeMiddleware(model.ScopeTransferWrite), commonHandler(cancelServerTransfer))
-	auth.POST("/transfer/:id/retry", restScopeMiddleware(model.ScopeTransferWrite), commonHandler(retryServerTransfer))
-	auth.GET("/ws/transfer", restScopeMiddleware(model.ScopeTransferRead), commonHandler(transferStream))
+	auth := api.Group("", jwtMw, csrfMiddleware())
+	auth.POST("/refresh-token", authMiddleware.RefreshHandler)
+	auth.GET("/profile", commonHandler(getProfile))
+	auth.POST("/profile", commonHandler(updateProfile))
+	auth.POST("/oauth2/:provider/unbind", commonHandler(unbindOauth2))
+	auth.GET("/server", listHandlerWithETag(listServer))
+	auth.PATCH("/server/:id", commonHandler(updateServer))
+	auth.POST("/batch-delete/server", commonHandler(batchDeleteServer))
+	auth.POST("/server-group", commonHandler(createServerGroup))
+	auth.PATCH("/server-group/:id", commonHandler(updateServerGroup))
+	auth.POST("/batch-delete/server-group", commonHandler(batchDeleteServerGroup))
 
 	// service monitor
-	auth.GET("/service/list", restScopeMiddleware(model.ScopeServiceRead), listHandler(listService))
-	auth.POST("/service", restScopeMiddleware(model.ScopeServiceWrite), commonHandler(createService))
-	auth.PATCH("/service/:id", restScopeMiddleware(model.ScopeServiceWrite), commonHandler(updateService))
-	auth.POST("/batch-delete/service", restScopeMiddleware(model.ScopeServiceDelete), commonHandler(batchDeleteService))
+	auth.GET("/service/list", listHandler(listService))
+	auth.POST("/service", commonHandler(createService))
+	auth.PATCH("/service/:id", commonHandler(updateService))
+	auth.POST("/batch-delete/service", commonHandler(batchDeleteService))
 
-	auth.GET("/notification-group", restScopeMiddleware(model.ScopeNotificationGroupRead), commonHandler(listNotificationGroup))
-	auth.POST("/notification-group", restScopeMiddleware(model.ScopeNotificationGroupWrite), commonHandler(createNotificationGroup))
-	auth.PATCH("/notification-group/:id", restScopeMiddleware(model.ScopeNotificationGroupWrite), commonHandler(updateNotificationGroup))
-	auth.POST("/batch-delete/notification-group", restScopeMiddleware(model.ScopeNotificationGroupDelete), commonHandler(batchDeleteNotificationGroup))
+	auth.GET("/notification-group", commonHandler(listNotificationGroup))
+	auth.POST("/notification-group", commonHandler(createNotificationGroup))
+	auth.PATCH("/notification-group/:id", commonHandler(updateNotificationGroup))
+	auth.POST("/batch-delete/notification-group", commonHandler(batchDeleteNotificationGroup))
 
-	auth.GET("/notification", restScopeMiddleware(model.ScopeNotificationRead), listHandler(listNotification))
-	auth.POST("/notification", restScopeMiddleware(model.ScopeNotificationWrite), commonHandler(createNotification))
-	auth.PATCH("/notification/:id", restScopeMiddleware(model.ScopeNotificationWrite), commonHandler(updateNotification))
-	auth.POST("/batch-delete/notification", restScopeMiddleware(model.ScopeNotificationDelete), commonHandler(batchDeleteNotification))
+	auth.GET("/notification", listHandler(listNotification))
+	auth.POST("/notification", commonHandler(createNotification))
+	auth.PATCH("/notification/:id", commonHandler(updateNotification))
+	auth.POST("/batch-delete/notification", commonHandler(batchDeleteNotification))
 
-	auth.GET("/alert-rule", restScopeMiddleware(model.ScopeAlertRuleRead), listHandler(listAlertRule))
-	auth.POST("/alert-rule", restScopeMiddleware(model.ScopeAlertRuleWrite), commonHandler(createAlertRule))
-	auth.PATCH("/alert-rule/:id", restScopeMiddleware(model.ScopeAlertRuleWrite), commonHandler(updateAlertRule))
-	auth.POST("/batch-delete/alert-rule", restScopeMiddleware(model.ScopeAlertRuleDelete), commonHandler(batchDeleteAlertRule))
+	auth.GET("/alert-rule", listHandler(listAlertRule))
+	auth.POST("/alert-rule", commonHandler(createAlertRule))
+	auth.PATCH("/alert-rule/:id", commonHandler(updateAlertRule))
+	auth.POST("/batch-delete/alert-rule", commonHandler(batchDeleteAlertRule))
 
-	auth.GET("/ddns", restScopeMiddleware(model.ScopeDDNSRead), listHandler(listDDNS))
-	auth.GET("/ddns/providers", restScopeMiddleware(model.ScopeDDNSRead), commonHandler(listProviders))
-	auth.POST("/ddns", restScopeMiddleware(model.ScopeDDNSWrite), commonHandler(createDDNS))
-	auth.PATCH("/ddns/:id", restScopeMiddleware(model.ScopeDDNSWrite), commonHandler(updateDDNS))
-	auth.POST("/batch-delete/ddns", restScopeMiddleware(model.ScopeDDNSDelete), commonHandler(batchDeleteDDNS))
+	auth.GET("/ddns", listHandler(listDDNS))
+	auth.GET("/ddns/providers", commonHandler(listProviders))
+	auth.POST("/ddns", commonHandler(createDDNS))
+	auth.PATCH("/ddns/:id", commonHandler(updateDDNS))
+	auth.POST("/batch-delete/ddns", commonHandler(batchDeleteDDNS))
 
-	auth.GET("/nat", restScopeMiddleware(model.ScopeNATRead), listHandler(listNAT))
-	auth.POST("/nat", restScopeMiddleware(model.ScopeNATWrite), commonHandler(createNAT))
-	auth.PATCH("/nat/:id", restScopeMiddleware(model.ScopeNATWrite), commonHandler(updateNAT))
-	auth.POST("/batch-delete/nat", restScopeMiddleware(model.ScopeNATDelete), commonHandler(batchDeleteNAT))
+	auth.GET("/waf", pAdminHandler(listBlockedAddress))
+	auth.POST("/batch-delete/waf", adminHandler(batchDeleteBlockedAddress))
+	auth.GET("/online-user", pAdminHandler(listOnlineUser))
+	auth.POST("/online-user/batch-block", adminHandler(batchBlockOnlineUser))
+	auth.PATCH("/setting", adminHandler(updateConfig))
+	auth.POST("/maintenance", adminHandler(runMaintenance))
 
-	// 管理员资源 — 仅 nezha:* / nezha:admin:* 持有者可调（adminHandler 进一步校验 user.Role）。
-	auth.GET("/user", restScopeMiddleware(model.ScopeAdminAll), adminHandler(listUser))
-	auth.POST("/user", restScopeMiddleware(model.ScopeAdminAll), adminHandler(createUser))
-	auth.POST("/batch-delete/user", restScopeMiddleware(model.ScopeAdminAll), adminHandler(batchDeleteUser))
-	auth.GET("/waf", restScopeMiddleware(model.ScopeAdminAll), pAdminHandler(listBlockedAddress))
-	auth.POST("/batch-delete/waf", restScopeMiddleware(model.ScopeAdminAll), adminHandler(batchDeleteBlockedAddress))
-	auth.GET("/online-user", restScopeMiddleware(model.ScopeAdminAll), pAdminHandler(listOnlineUser))
-	auth.POST("/online-user/batch-block", restScopeMiddleware(model.ScopeAdminAll), adminHandler(batchBlockOnlineUser))
-	auth.PATCH("/setting", restScopeMiddleware(model.ScopeAdminAll), adminHandler(updateConfig))
-	auth.POST("/maintenance", restScopeMiddleware(model.ScopeAdminAll), adminHandler(runMaintenance))
-
-	r.NoRoute(fallbackToFrontend(frontendDist))
+	registerV2(r, jwtMw)
+	registerAgentInstall(r)
+	fallback := fallbackToFrontend(frontendDist)
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/mcp") || strings.HasPrefix(p, "/proto.") {
+			c.AbortWithStatus(404)
+			return
+		}
+		fallback(c)
+	})
 }
 
 // isStaticAssetPath reports whether p addresses a build artifact rather than a
@@ -535,20 +474,16 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		regexp.MustCompile(`^/dashboard/notification$`),
 		regexp.MustCompile(`^/dashboard/alert-rule$`),
 		regexp.MustCompile(`^/dashboard/ddns$`),
-		regexp.MustCompile(`^/dashboard/nat$`),
 		regexp.MustCompile(`^/dashboard/server-group$`),
 		regexp.MustCompile(`^/dashboard/notification-group$`),
 		regexp.MustCompile(`^/dashboard/profile$`),
-		regexp.MustCompile(`^/dashboard/settings$`),
-		regexp.MustCompile(`^/dashboard/settings/user$`),
+		regexp.MustCompile(`^/dashboard/settings$`), regexp.MustCompile(`^/dashboard/server/\d+/task-manager$`),
 		regexp.MustCompile(`^/dashboard/settings/online-user$`),
 		regexp.MustCompile(`^/dashboard/settings/waf$`),
-		regexp.MustCompile(`^/dashboard/settings/api-tokens$`),
 		// 注意：这里的白名单决定哪些 URL 走 index.html fallback；漏一条就会把
 		// 直接刷新该页面变成 404（HTTP 状态码层面，body 仍是 index.html，所以
 		// 浏览器内 SPA 看起来正常，但 monitoring / 链接预览会以为站点挂了）。
 		// 新增前端路由时必须在 admin-frontend/src/main.tsx 与这里同步加。
-		regexp.MustCompile(`^/dashboard/transfer$`),
 	}
 
 	getFallbackStatusCode := func(path string) int {

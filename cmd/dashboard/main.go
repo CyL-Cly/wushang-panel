@@ -1,30 +1,29 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"embed"
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/crypto/bcrypt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	_ "time/tzdata"
 
-	"github.com/gin-gonic/gin"
 	"github.com/ory/graceful"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller"
-	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
-	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/rpc"
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/idcodec"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
-	"github.com/CyL-Cly/wushang-panel/proto"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
@@ -36,7 +35,7 @@ type DashboardCliParam struct {
 
 var (
 	dashboardCliParam DashboardCliParam
-	//go:embed *-dist
+	//go:embed all:admin-dist all:user-dist
 	frontendDist embed.FS
 )
 
@@ -45,26 +44,16 @@ func initSystem(bus chan<- *model.Service) error {
 	if err := singleton.DB.Model(&model.User{}).Count(&usersCount).Error; err != nil {
 		return err
 	}
-	// Backward-compatible bootstrap state: existing installers and recovery
-	// procedures expect the first login on an empty database to be admin/admin.
-	// This is not a permanent credential or an authentication-bypass fallback;
-	// operators must complete initialization and change it before exposing the
-	// Dashboard. Replacing it requires a coordinated installer/migration flow so
-	// existing unattended installations are not locked out.
-	if usersCount == 0 {
-		hash, err := bcrypt.GenerateFromPassword([]byte("admin"), bcrypt.DefaultCost)
-		if err != nil {
-			return err
-		}
-		admin := model.User{
-			Username: "admin",
-			Password: string(hash),
-		}
-		if err := singleton.DB.Create(&admin).Error; err != nil {
-			return err
-		}
+	if usersCount != 1 {
+		return errors.New("expected exactly one administrator; run -init first")
 	}
-
+	var admin model.User
+	if err := singleton.DB.First(&admin).Error; err != nil || !admin.Role.IsAdmin() {
+		return errors.New("missing administrator")
+	}
+	if err := singleton.DB.Model(&model.Operation{}).Where("status=?", "pending").Update("status", "unknown").Error; err != nil {
+		return err
+	}
 	if err := singleton.LoadSingleton(bus); err != nil {
 		return err
 	}
@@ -97,39 +86,22 @@ func initIDCodec() error {
 	return idcodec.Init([]byte(singleton.Conf.JWTSecretKey))
 }
 
-// @title           Nezha Monitoring API
-// @version         1.0
-// @description     Nezha Monitoring API
-// @termsOfService  http://nezhahq.github.io
-
-// @contact.name   API Support
-// @contact.url    http://nezhahq.github.io
-// @contact.email  hi@nai.ba
-
-// @license.name  Apache 2.0
-// @license.url   http://www.apache.org/licenses/LICENSE-2.0.html
-
-// @host      localhost:8008
-// @BasePath  /api/v1
-
-// @securityDefinitions.apikey  BearerAuth
-// @in header
-// @name Authorization
-// @description JWT session token. Browser/UI flow. Format: `Bearer <jwt>` or cookie `nz-jwt`.
-
-// @securityDefinitions.apikey  APITokenAuth
-// @in header
-// @name Authorization
-// @description Personal Access Token (PAT). Programmatic/CI/LLM flow. Format: `Bearer nzp_<secret>`.
-// @description Each endpoint enforces a specific scope; see the `controller` package godoc for the authoritative scope table.
-
-// @externalDocs.description  OpenAPI
-// @externalDocs.url          https://swagger.io/resources/open-api/
 func main() {
 	flag.BoolVar(&dashboardCliParam.Version, "v", false, "查看当前版本号")
-	flag.StringVar(&dashboardCliParam.ConfigFile, "c", "data/config.yaml", "配置文件路径")
-	flag.StringVar(&dashboardCliParam.DatabaseLocation, "db", "data/sqlite.db", "Sqlite3数据库文件路径")
+	flag.StringVar(&dashboardCliParam.ConfigFile, "c", "data-v2/config.yaml", "配置文件路径")
+	flag.StringVar(&dashboardCliParam.DatabaseLocation, "db", "data-v2/sqlite.db", "Sqlite3数据库文件路径")
+	initName := flag.String("init", "", "initialize administrator using password from stdin")
+	source := flag.String("migrate-from", "", "offline legacy data directory (preview by default)")
+	destination := flag.String("migrate-to", "data-v2", "new, non-existent data directory")
+	apply := flag.Bool("apply", false, "apply reviewed offline migration")
+	adminID := flag.Uint64("admin-id", 0, "administrator to retain")
 	flag.Parse()
+	if *source != "" {
+		if err := migrate(*source, *destination, *adminID, *apply); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	if dashboardCliParam.Version {
 		fmt.Println(singleton.Version)
@@ -149,52 +121,61 @@ func main() {
 			return nil
 		},
 		func() error { return singleton.InitDBFromPath(dashboardCliParam.DatabaseLocation) },
-		singleton.InitTSDB,
+		func() error {
+			if *initName != "" {
+				if len(*initName) > 96 || strings.TrimSpace(*initName) == "" {
+					return errors.New("invalid administrator name")
+				}
+				var n int64
+				if err := singleton.DB.Model(&model.User{}).Count(&n).Error; err != nil || n != 0 {
+					return errors.New("database is not empty")
+				}
+				fmt.Fprintln(os.Stderr, "New password (12-72 bytes):")
+				r := bufio.NewScanner(os.Stdin)
+				if !r.Scan() || len(r.Bytes()) < 12 {
+					return errors.New("password too short")
+				}
+				hash, e := bcrypt.GenerateFromPassword(r.Bytes(), bcrypt.DefaultCost)
+				if e != nil {
+					return e
+				}
+				if e = singleton.DB.Create(&model.User{Username: *initName, Password: string(hash), Role: model.RoleAdmin}).Error; e != nil {
+					return e
+				}
+				os.Exit(0)
+			}
+			if singleton.Conf.TSDB.DataPath == "" {
+				singleton.Conf.TSDB.DataPath = filepath.Join(filepath.Dir(dashboardCliParam.DatabaseLocation), "metrics-v2")
+			}
+			return singleton.InitTSDB()
+		},
 		func() error { return initSystem(serviceSentinelDispatchBus) }); err != nil {
 		log.Fatal(err)
 	}
 
-	l, err := openDashboardListener("tcp", dashboardListenerAddress(singleton.Conf.ListenHost, singleton.Conf.ListenPort), dashboardHTTPListener)
+	l, err := net.Listen("tcp", dashboardListenerAddress(singleton.Conf.ListenHost, singleton.Conf.ListenPort))
 	if err != nil {
 		log.Fatal(err)
 	}
-	receiptListener, err := openReceiptGateListener()
-	if err != nil {
-		log.Fatal(err)
-	}
-	if receiptListener != nil {
-		defer receiptListener.Close()
-		rpc.SetReceiptGateListener(receiptListener)
-	}
-
 	singleton.CleanMonitorHistory()
-	rpc.DispatchKeepalive()
-	rpc.SetMCPKillSwitchObserver(func() bool {
-		return singleton.Conf == nil || !singleton.Conf.MCPEnabled()
-	})
-	go rpc.DispatchTask(serviceSentinelDispatchBus)
+	go controller.DispatchProbes(serviceSentinelDispatchBus)
 	go singleton.AlertSentinelStart()
 
-	grpcHandler := rpc.ServeRPC()
-	httpHandler := controller.ServeWeb(frontendDist)
+	muxHandler := controller.ServeWeb(frontendDist)
 	controller.InitUpgrader()
-	wireNATDashboardCredentialGate()
-
-	muxHandler := newHTTPandGRPCMux(httpHandler, grpcHandler)
 	muxServerHTTP := newDashboardHTTPServer(muxHandler)
 
 	muxServerHTTP.Protocols = new(http.Protocols)
 	muxServerHTTP.Protocols.SetHTTP1(true)
-	muxServerHTTP.Protocols.SetUnencryptedHTTP2(true)
 
 	var muxServerHTTPS *http.Server
 	if singleton.Conf.HTTPS.ListenPort != 0 {
 		muxServerHTTPS = &http.Server{
 			ReadHeaderTimeout: dashboardReadHeaderTimeout,
-			Addr:              fmt.Sprintf("%s:%d", singleton.Conf.ListenHost, singleton.Conf.HTTPS.ListenPort),
+			Addr:              dashboardListenerAddress(singleton.Conf.ListenHost, singleton.Conf.HTTPS.ListenPort),
 			Handler:           muxHandler,
 			TLSConfig: &tls.Config{
-				InsecureSkipVerify: singleton.Conf.HTTPS.InsecureTLS,
+				MinVersion: tls.VersionTLS12,
 			},
 		}
 	}
@@ -206,7 +187,7 @@ func main() {
 		log.Printf("NEZHA>> Dashboard::START ON %s:%d", singleton.Conf.ListenHost, singleton.Conf.ListenPort)
 		if singleton.Conf.HTTPS.ListenPort != 0 {
 			go func() {
-				errChan <- serveDashboardHTTPS(muxServerHTTPS, singleton.Conf.HTTPS.TLSCertPath, singleton.Conf.HTTPS.TLSKeyPath)
+				errChan <- muxServerHTTPS.ListenAndServeTLS(singleton.Conf.HTTPS.TLSCertPath, singleton.Conf.HTTPS.TLSKeyPath)
 			}()
 			log.Printf("NEZHA>> Dashboard::START ON %s:%d", singleton.Conf.ListenHost, singleton.Conf.HTTPS.ListenPort)
 		}
@@ -216,7 +197,7 @@ func main() {
 		return <-errChan
 	}, func(c context.Context) error {
 		log.Println("NEZHA>> Graceful::START")
-		rpc.CloseReceiptGate()
+		controller.CloseGateway()
 		singleton.RecordTransferHourlyUsage()
 		singleton.CloseTSDB()
 		log.Println("NEZHA>> Graceful::END")
@@ -233,38 +214,4 @@ func main() {
 		}
 	}
 
-	close(errChan)
-}
-
-// wireNATDashboardCredentialGate connects the NAT ingress to the real
-// dashboard-credential classifiers. The NAT ingress strips dashboard-issued
-// credentials (panel JWT / panel PAT) from every channel the panel's own
-// TokenLookup accepts — the Authorization header, the ?token= query parameter
-// and the nz-jwt cookie — before tunneling a request to the agent, and
-// forwards foreign values untouched. ServeWeb built the JWT parser the
-// classifier reuses, so the gate is wired right after it and before any
-// listener starts serving.
-func wireNATDashboardCredentialGate() {
-	rpc.SetNATDashboardCredentialGate(controller.ClassifyDashboardCredentialValues)
-}
-
-func newHTTPandGRPCMux(httpHandler http.Handler, grpcHandler http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		natConfig := singleton.NATShared.GetNATConfigByDomain(r.Host)
-		if natConfig != nil {
-			if !natConfig.Enabled {
-				c, _ := gin.CreateTestContext(w)
-				waf.ShowBlockPage(c, fmt.Errorf("nat host %s is disabled", natConfig.Domain))
-				return
-			}
-			rpc.ServeNAT(w, r, natConfig)
-			return
-		}
-		if r.ProtoMajor == 2 && r.Header.Get("Content-Type") == "application/grpc" &&
-			strings.HasPrefix(r.URL.Path, "/"+proto.NezhaService_ServiceDesc.ServiceName) {
-			grpcHandler.ServeHTTP(w, r)
-			return
-		}
-		httpHandler.ServeHTTP(w, r)
-	})
 }

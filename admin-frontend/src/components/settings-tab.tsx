@@ -8,7 +8,7 @@ export const SettingsTab = ({ className }: { className?: string }) => {
     const { profile } = useAuth()
 
     const isAdmin = profile?.role === 0
-    const colsClass = isAdmin ? "grid-cols-5" : "grid-cols-1"
+    const colsClass = isAdmin ? "grid-cols-3" : "grid-cols-1"
 
     return (
         <Tabs defaultValue={window.location.pathname} className={className}>
@@ -18,9 +18,6 @@ export const SettingsTab = ({ className }: { className?: string }) => {
                         <TabsTrigger value="/dashboard/settings" asChild>
                             <Link to="/dashboard/settings">{t("Settings")}</Link>
                         </TabsTrigger>
-                        <TabsTrigger value="/dashboard/settings/user" asChild>
-                            <Link to="/dashboard/settings/user">{t("User")}</Link>
-                        </TabsTrigger>
                         <TabsTrigger value="/dashboard/settings/online-user" asChild>
                             <Link to="/dashboard/settings/online-user">{t("OnlineUser")}</Link>
                         </TabsTrigger>
@@ -29,9 +26,6 @@ export const SettingsTab = ({ className }: { className?: string }) => {
                         </TabsTrigger>
                     </>
                 )}
-                <TabsTrigger value="/dashboard/settings/api-tokens" asChild>
-                    <Link to="/dashboard/settings/api-tokens">{t("ApiTokens")}</Link>
-                </TabsTrigger>
             </TabsList>
         </Tabs>
     )

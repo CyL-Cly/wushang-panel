@@ -3,7 +3,7 @@ package model
 import (
 	"fmt"
 
-	pb "github.com/CyL-Cly/wushang-panel/proto"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
 )
 
 const (
@@ -18,14 +18,16 @@ type SensorTemperature struct {
 }
 
 type HostState struct {
-	CPU            float64             `json:"cpu,omitempty"`
+	DiskRead       *float64            `json:"disk_read,omitempty"`
+	DiskWrite      *float64            `json:"disk_write,omitempty"`
+	CPU            float64             `json:"cpu"`
 	MemUsed        uint64              `json:"mem_used,omitempty"`
 	SwapUsed       uint64              `json:"swap_used,omitempty"`
 	DiskUsed       uint64              `json:"disk_used,omitempty"`
 	NetInTransfer  uint64              `json:"net_in_transfer,omitempty"`
 	NetOutTransfer uint64              `json:"net_out_transfer,omitempty"`
-	NetInSpeed     uint64              `json:"net_in_speed,omitempty"`
-	NetOutSpeed    uint64              `json:"net_out_speed,omitempty"`
+	NetInSpeed     uint64              `json:"net_in_speed"`
+	NetOutSpeed    uint64              `json:"net_out_speed"`
 	Uptime         uint64              `json:"uptime,omitempty"`
 	Load1          float64             `json:"load_1,omitempty"`
 	Load5          float64             `json:"load_5,omitempty"`
@@ -66,6 +68,7 @@ func (s *HostState) PB() *pb.State {
 	}
 
 	return &pb.State{
+		DiskRead: s.DiskRead, DiskWrite: s.DiskWrite,
 		Cpu:            s.CPU,
 		MemUsed:        s.MemUsed,
 		SwapUsed:       s.SwapUsed,
@@ -106,6 +109,7 @@ func PB2State(s *pb.State) HostState {
 	}
 
 	return HostState{
+		DiskRead: s.DiskRead, DiskWrite: s.DiskWrite,
 		CPU:            s.GetCpu(),
 		MemUsed:        s.GetMemUsed(),
 		SwapUsed:       s.GetSwapUsed(),
@@ -128,9 +132,10 @@ func PB2State(s *pb.State) HostState {
 }
 
 type Host struct {
+	Hostname        string   `json:"hostname,omitempty"`
 	Platform        string   `json:"platform,omitempty"`
 	PlatformVersion string   `json:"platform_version,omitempty"`
-	CPU             []string `json:"cpu,omitempty"`
+	CPU             []string `json:"cpu"`
 	MemTotal        uint64   `json:"mem_total,omitempty"`
 	DiskTotal       uint64   `json:"disk_total,omitempty"`
 	SwapTotal       uint64   `json:"swap_total,omitempty"`
@@ -143,6 +148,7 @@ type Host struct {
 
 func (h *Host) PB() *pb.Host {
 	return &pb.Host{
+		Hostname:        h.Hostname,
 		Platform:        h.Platform,
 		PlatformVersion: h.PlatformVersion,
 		Cpu:             h.CPU,
@@ -174,6 +180,7 @@ func (h *Host) Filter() *Host {
 
 func PB2Host(h *pb.Host) Host {
 	return Host{
+		Hostname:        h.GetHostname(),
 		Platform:        h.GetPlatform(),
 		PlatformVersion: h.GetPlatformVersion(),
 		CPU:             h.GetCpu(),
@@ -205,14 +212,4 @@ func (p *IP) Join() string {
 type GeoIP struct {
 	IP          IP     `json:"ip,omitempty"`
 	CountryCode string `json:"country_code,omitempty"`
-}
-
-func PB2GeoIP(p *pb.GeoIP) GeoIP {
-	pbIP := p.GetIp()
-	return GeoIP{
-		IP: IP{
-			IPv4Addr: pbIP.GetIpv4(),
-			IPv6Addr: pbIP.GetIpv6(),
-		},
-	}
 }

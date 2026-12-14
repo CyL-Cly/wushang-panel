@@ -11,9 +11,6 @@ func NewEmptyServerClassForTest() *ServerClass {
 		},
 		uuidToID: make(map[string]uint64),
 	}
-	model.OwnerServerIDsLookup = sc.ownerServerIDs
-	model.AllServerIDsLookup = sc.allServerIDs
-	model.OwnerIsAdminLookup = ownerIsAdmin
 	return sc
 }
 

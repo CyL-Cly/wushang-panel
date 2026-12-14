@@ -1,22 +1,11 @@
 import { swrFetcher } from "@/api/api"
-import { deleteServer, forceUpdateServer } from "@/api/server"
+import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
-import { BatchMoveServerIcon } from "@/components/batch-move-server-icon"
-import { CopyButton } from "@/components/copy-button"
 import { HeaderButtonGroup } from "@/components/header-button-group"
-import { InstallCommandsMenu } from "@/components/install-commands"
 import { NoteMenu } from "@/components/note-menu"
+import PairDevice from "@/components/pair-device"
 import { ServerCard } from "@/components/server"
-import { ServerConfigCard } from "@/components/server-config"
-import { ServerConfigCardBatch } from "@/components/server-config-batch"
-import { TerminalButton } from "@/components/terminal"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
     Table,
     TableBody,
@@ -25,11 +14,11 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
-import { IconButton } from "@/components/xui/icon-button"
 import { useServer } from "@/hooks/useServer"
 import { selectableTableFeatures } from "@/lib/table"
+import { format } from "@/lib/task"
 import { joinIP } from "@/lib/utils"
-import { ModelServerTaskResponse, ModelServer as Server } from "@/types"
+import { ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, useTable } from "@tanstack/react-table"
 import { useEffect, useMemo } from "react"
 import { useTranslation } from "react-i18next"
@@ -39,7 +28,7 @@ import useSWR from "swr"
 export default function ServerPage() {
     const { t } = useTranslation()
     const { data, mutate, error, isLoading } = useSWR<Server[]>("/api/v1/server", swrFetcher, {
-        revalidateOnFocus: false,
+        refreshInterval: 3000,
         revalidateOnReconnect: false,
     })
     const { serverGroups } = useServer()
@@ -100,38 +89,6 @@ export default function ServerPage() {
             },
         },
         {
-            id: "owner",
-            header: t("Owner"),
-            // Backend Server.MarshalJSON always emits owner.id; username is
-            // omitted for uid=0 (legacy global agent secret) and for users
-            // that no longer exist. Render uid=0 as "Global Agent" and a
-            // missing username as "Unknown user (#id)" so deleted-user rows
-            // stay debuggable instead of silently appearing ownerless.
-            accessorFn: (row) => {
-                if (!row.owner) return ""
-                if (row.owner.id === 0) return t("GlobalAgent")
-                return row.owner.username || t("UnknownUser", { id: row.owner.id })
-            },
-            cell: ({ row }) => {
-                const owner = row.original.owner
-                if (!owner) {
-                    return <span className="text-muted-foreground">-</span>
-                }
-                if (owner.id === 0) {
-                    return <span>{t("GlobalAgent")}</span>
-                }
-                const label = owner.username || t("UnknownUser", { id: owner.id })
-                return (
-                    <div
-                        className="max-w-32 whitespace-normal break-words"
-                        title={`uid=${owner.id}`}
-                    >
-                        {label}
-                    </div>
-                )
-            },
-        },
-        {
             id: "ip",
             header: "IP",
             cell: ({ row }) => {
@@ -144,9 +101,17 @@ export default function ServerPage() {
             },
         },
         {
+            header: "状态",
+            id: "health",
+            accessorFn: (r) => (Date.now() - Date.parse(r.last_active) < 20000 ? "在线" : "离线"),
+        },
+        { header: "CPU", id: "cpu", accessorFn: (r) => format("cpu", r.state?.cpu) },
+        { header: "内存", id: "memory", accessorFn: (r) => format("memory", r.state?.mem_used) },
+        { header: "网络", id: "network", accessorFn: (r) => format("rx", r.state?.net_in_speed) },
+        {
             header: t("Version"),
             accessorKey: "host.version",
-            accessorFn: (row) => row.host.version || t("Unknown"),
+            accessorFn: (row) => row.host?.version || t("Unknown"),
         },
         {
             header: t("EnableDDNS"),
@@ -166,14 +131,7 @@ export default function ServerPage() {
                 return <NoteMenu note={{ private: s.note, public: s.public_note }} />
             },
         },
-        {
-            id: "uuid",
-            header: "UUID",
-            cell: ({ row }) => {
-                const s = row.original
-                return <CopyButton text={s.uuid} />
-            },
-        },
+
         {
             id: "actions",
             header: t("Actions"),
@@ -186,26 +144,12 @@ export default function ServerPage() {
                     >
                         <>
                             <ServerCard mutate={mutate} data={s} />
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <IconButton
-                                        icon="more"
-                                        variant="outline"
-                                        aria-label="More actions"
-                                    />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                    <DropdownMenuItem asChild>
-                                        <TerminalButton id={s.id} menuItem />
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem asChild>
-                                        <ServerConfigCard sid={s.id} variant="ghost" menuItem />
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem asChild>
-                                        <InstallCommandsMenu uuid={s.uuid} menuItem />
-                                    </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
+                            <a
+                                className="whitespace-nowrap text-sky-500 self-center"
+                                href={`/dashboard/server/${s.id}/task-manager`}
+                            >
+                                任务管理器
+                            </a>
                         </>
                     </ActionButtonGroup>
                 )
@@ -237,48 +181,7 @@ export default function ServerPage() {
                         mutate: mutate,
                     }}
                 >
-                    <IconButton
-                        icon="update"
-                        onClick={async () => {
-                            const id = selectedRows.map((r) => r.original.id)
-                            if (id.length < 1) {
-                                toast(t("Error"), {
-                                    description: t("Results.SelectAtLeastOneServer"),
-                                })
-                                return
-                            }
-
-                            let resp: ModelServerTaskResponse = {}
-                            try {
-                                resp = await forceUpdateServer(id)
-                            } catch (e) {
-                                console.error(e)
-                                toast(t("Error"), {
-                                    description: t("Results.UnExpectedError"),
-                                })
-                                return
-                            }
-                            toast(t("Done"), {
-                                description:
-                                    t("Results.ForceUpdate") +
-                                    (resp.success?.length
-                                        ? t(`Success`) + ` [${resp.success.join(",")}]`
-                                        : "") +
-                                    (resp.failure?.length
-                                        ? t(`Failure`) + ` [${resp.failure.join(",")}]`
-                                        : "") +
-                                    (resp.offline?.length
-                                        ? t(`Offline`) + ` [${resp.offline.join(",")}]`
-                                        : ""),
-                            })
-                        }}
-                    />
-                    <BatchMoveServerIcon serverIds={selectedRows.map((r) => r.original.id)} />
-                    <ServerConfigCardBatch
-                        sid={selectedRows.map((r) => r.original.id)}
-                        className="shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] bg-yellow-600 text-white hover:bg-yellow-500 dark:hover:bg-yellow-700 rounded-lg"
-                    />
-                    <InstallCommandsMenu className="shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] bg-blue-700 text-white hover:bg-blue-600 dark:hover:bg-blue-800 rounded-lg" />
+                    <PairDevice />
                 </HeaderButtonGroup>
             </div>
             <div className="rounded-md border overflow-x-auto">

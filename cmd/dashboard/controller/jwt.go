@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"time"
 
 	jwt "github.com/appleboy/gin-jwt/v2"
@@ -67,15 +68,12 @@ func initParams() *jwt.GinJWTMiddleware {
 		Realm:      singleton.Conf.SiteName,
 		Key:        []byte(singleton.Conf.JWTSecretKey),
 		CookieName: "nz-jwt",
-		SendCookie: true,
+		SendCookie: false,
 		// Pin the signing algorithm so a future library default change (or an
 		// `alg: none` confusion attempt) cannot weaken token validation.
 		SigningAlgorithm: "HS256",
 		// Lax keeps OAuth callback redirects (top-level GET navigations from
 		// the provider domain) working while blocking cross-site POST CSRF.
-		// HttpOnly/Secure are intentionally left default: the frontend reads
-		// `!!document.cookie` for login-state display and many deployments
-		// terminate TLS at a proxy upstream — both warrant a separate change.
 		CookieSameSite: http.SameSiteLaxMode,
 		Timeout:        time.Hour * time.Duration(singleton.Conf.JWTTimeout),
 		MaxRefresh:     time.Hour * time.Duration(singleton.Conf.JWTTimeout),
@@ -86,19 +84,16 @@ func initParams() *jwt.GinJWTMiddleware {
 		Authenticator:   authenticator(),
 		Authorizator:    authorizator(),
 		Unauthorized:    unauthorized(),
-		// query: token still accepted because the WebSocket browser API
-		// cannot set Authorization headers; removing it would break the
-		// /ws/* routes until the frontend migrates to cookie auth.
-		TokenLookup:   "header: Authorization, query: token, cookie: nz-jwt",
-		TokenHeadName: "Bearer",
-		TimeFunc:      time.Now,
+		TokenLookup:     "cookie: nz-jwt",
+		TokenHeadName:   "Bearer",
+		TimeFunc:        time.Now,
 
 		LoginResponse: func(c *gin.Context, code int, token string, expire time.Time) {
-			setCSRFCookie(c)
+			setSessionCookie(c, token, expire)
 			c.JSON(http.StatusOK, model.CommonResponse[model.LoginResponse]{
 				Success: true,
 				Data: model.LoginResponse{
-					Token:  token,
+
 					Expire: expire.Format(time.RFC3339),
 				},
 			})
@@ -107,6 +102,11 @@ func initParams() *jwt.GinJWTMiddleware {
 	}
 }
 
+func setSessionCookie(c *gin.Context, token string, expire time.Time) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie("nz-jwt", token, max(1, int(time.Until(expire).Seconds())), "/", "", secured(c), true)
+	setCSRFCookie(c)
+}
 func payloadFunc() func(data any) jwt.MapClaims {
 	return func(data any) jwt.MapClaims {
 		if v, ok := data.(map[string]interface{}); ok {
@@ -219,13 +219,17 @@ func authenticator() func(c *gin.Context) (any, error) {
 
 func authorizator() func(data any, c *gin.Context) bool {
 	return func(data any, c *gin.Context) bool {
-		_, ok := data.(*model.User)
-		return ok
+		u, ok := data.(*model.User)
+		return ok && u != nil && u.Role.IsAdmin()
 	}
 }
 
 func unauthorized() func(c *gin.Context, code int, message string) {
 	return func(c *gin.Context, code int, message string) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v2/") {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
 		c.JSON(http.StatusOK, model.CommonResponse[any]{
 			Success: false,
 			Error:   "ApiErrorUnauthorized",
@@ -251,11 +255,11 @@ func refreshResponse(c *gin.Context, code int, token string, expire time.Time) {
 				"last_used_at": time.Now(),
 			}).Error
 	}
-	setCSRFCookie(c)
+	setSessionCookie(c, token, expire)
 	c.JSON(http.StatusOK, model.CommonResponse[model.LoginResponse]{
 		Success: true,
 		Data: model.LoginResponse{
-			Token:  token,
+
 			Expire: expire.Format(time.RFC3339),
 		},
 	})

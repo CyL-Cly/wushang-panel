@@ -1,27 +1,15 @@
 package singleton
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/patrickmn/go-cache"
-	"google.golang.org/grpc/metadata"
 
 	"github.com/CyL-Cly/wushang-panel/model"
-	pb "github.com/CyL-Cly/wushang-panel/proto"
 )
 
 type alertTestStateStream struct{}
-
-func (alertTestStateStream) Send(*pb.Receipt) error       { return nil }
-func (alertTestStateStream) Recv() (*pb.State, error)     { return nil, context.Canceled }
-func (alertTestStateStream) SetHeader(metadata.MD) error  { return nil }
-func (alertTestStateStream) SendHeader(metadata.MD) error { return nil }
-func (alertTestStateStream) SetTrailer(metadata.MD)       {}
-func (alertTestStateStream) Context() context.Context     { return context.Background() }
-func (alertTestStateStream) SendMsg(any) error            { return nil }
-func (alertTestStateStream) RecvMsg(any) error            { return nil }
 
 func TestAlertSentinelCountsOnlyFreshDistinctMetricReports(t *testing.T) {
 	oldStore, oldPrev, oldLast, oldCycle := alertsStore, alertsPrevState, alertsLastMetricSeq, AlertsCycleTransferStatsStore

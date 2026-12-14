@@ -2,6 +2,7 @@ package singleton
 
 import (
 	"log"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,17 +51,26 @@ func (c *ConfigClass) Save() error {
 
 // updateIgnoredIPNotificationID 更新用于判断服务器ID是否属于特定服务器的map
 func (c *ConfigClass) updateIgnoredIPNotificationID() {
+	c.IgnoredIPNotificationServerIDs = make(map[uint64]bool)
 	if c.IgnoredIPNotification == "" {
 		return
 	}
 
-	c.IgnoredIPNotificationServerIDs = make(map[uint64]bool)
 	for splitedID := range strings.SplitSeq(c.IgnoredIPNotification, ",") {
 		id, _ := strconv.ParseUint(splitedID, 10, 64)
 		if id > 0 {
 			c.IgnoredIPNotificationServerIDs[id] = true
 		}
 	}
+}
+
+// IPChangeNotificationServerIncluded applies the configured coverage mode to
+// the current derived server set.
+func (c *ConfigClass) IPChangeNotificationServerIncluded(serverID uint64) bool {
+	if c.Cover == model.ConfigCoverAll {
+		return !c.IgnoredIPNotificationServerIDs[serverID]
+	}
+	return c.Cover == model.ConfigCoverIgnoreAll && c.IgnoredIPNotificationServerIDs[serverID]
 }
 
 // OnlineHistoryRetentionDays returns the retention policy visible to queries and pruning.
@@ -70,21 +80,37 @@ func (c *ConfigClass) OnlineHistoryRetentionDays() int {
 	return c.OnlineStatsDays
 }
 
-// CommitOnlineHistoryRetention applies a retention change with the settings save.
-func (c *ConfigClass) CommitOnlineHistoryRetention(days *int, persist func() error) error {
-	// Readers must not capture a shorter cutoff while Save can still fail.
-	// Serialize assignment, persistence and rollback with the policy snapshot.
+// CommitSettings applies a settings mutation and rolls every runtime mirror
+// back when persistence fails. ConfigForGuests and ConfigDashboard deliberately
+// contain no atomic fields, so they can be snapshotted without copying noCopy
+// state; the JWT atomic mirror is saved separately.
+func (c *ConfigClass) CommitSettings(update func(), persist func() error) error {
 	c.onlineHistoryRetentionMu.Lock()
 	defer c.onlineHistoryRetentionMu.Unlock()
-	previous := c.OnlineStatsDays
-	if days != nil {
-		c.OnlineStatsDays = *days
-	}
+	guests := c.ConfigForGuests
+	dashboard := c.ConfigDashboard
+	jwtIPChangeAllowed := c.JWTIPChangeAllowed()
+	ignoredServerIDs := maps.Clone(c.IgnoredIPNotificationServerIDs)
+
+	update()
 	if err := persist(); err != nil {
-		c.OnlineStatsDays = previous
+		c.ConfigForGuests = guests
+		c.ConfigDashboard = dashboard
+		c.SetJWTIPChangeAllowed(jwtIPChangeAllowed)
+		c.IgnoredIPNotificationServerIDs = ignoredServerIDs
 		return err
 	}
 	return nil
+}
+
+// CommitOnlineHistoryRetention applies a retention change with the settings save.
+func (c *ConfigClass) CommitOnlineHistoryRetention(days *int, persist func() error) error {
+	// Readers must not capture a shorter cutoff while Save can still fail.
+	return c.CommitSettings(func() {
+		if days != nil {
+			c.OnlineStatsDays = *days
+		}
+	}, persist)
 }
 
 // SettingsSnapshot copies response fields without copying the retention mutex.

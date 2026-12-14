@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import ServerFlag from "@/components/ServerFlag";
 import ServerUsageBar from "@/components/ServerUsageBar";
+import TaskManagerLink from "@/components/TaskManagerLink";
 import { formatBytes } from "@/lib/format";
 import {
 	GetFontLogoClass,
@@ -89,6 +90,7 @@ function ServerCardInline({
 						>
 							{name}
 						</p>
+						<TaskManagerLink serverId={serverInfo.id} />
 						{parsedData?.billingDataMod && (
 							<BillingInfo parsedData={parsedData} />
 						)}
@@ -230,6 +232,7 @@ function ServerCardInline({
 					>
 						{name}
 					</p>
+					<TaskManagerLink serverId={serverInfo.id} />
 					{parsedData?.billingDataMod && (
 						<BillingInfo parsedData={parsedData} />
 					)}

@@ -11,7 +11,7 @@ func TestDashboardListenerAddress_PreservesCurrentSemantics(t *testing.T) {
 	}{
 		{name: "empty host", host: "", port: 8008, want: ":8008"},
 		{name: "loopback IPv4", host: "127.0.0.1", port: 8008, want: "127.0.0.1:8008"},
-		{name: "loopback IPv6", host: "::1", port: 8008, want: "::1:8008"},
+		{name: "loopback IPv6", host: "::1", port: 8008, want: "[::1]:8008"},
 	}
 
 	for _, test := range tests {

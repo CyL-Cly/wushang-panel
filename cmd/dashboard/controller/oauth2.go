@@ -24,8 +24,7 @@ import (
 // raw Host header lets an attacker who can reach this handler with a forged
 // Host (or a provider with loose redirect-URI matching) divert a victim's
 // code to their own origin and bind the victim's identity. A request Host is
-// trusted only when it is an operator-declared dashboard host (the same
-// allowlist that guards NAT routing). Otherwise the redirect is pinned to the
+// trusted only when it is an operator-declared dashboard host. Otherwise the redirect is pinned to the
 // operator-declared DashboardHost. Empty DashboardHost intentionally retains
 // dynamic/multi-domain deployments by passing through request Host; those
 // deployments must validate Host at their trusted proxy and register exact
@@ -116,18 +115,33 @@ func unbindOauth2(c *gin.Context) (any, error) {
 	provider = strings.ToLower(provider)
 
 	u := c.MustGet(model.CtxKeyAuthorizedUser).(*model.User)
-	query := singleton.DB.Where("provider = ? AND user_id = ?", provider, u.ID)
+	operationNotPermitted := singleton.Localizer.ErrorT("operation not permitted")
+	err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		query := tx.Where("provider = ? AND user_id = ?", provider, u.ID)
+		if !u.RejectPassword {
+			return query.Delete(&model.Oauth2Bind{}).Error
+		}
 
-	var bindCount int64
-	if err := query.Model(&model.Oauth2Bind{}).Count(&bindCount).Error; err != nil {
-		return nil, newGormError("%v", err)
-	}
-
-	if bindCount < 2 && u.RejectPassword {
-		return nil, singleton.Localizer.ErrorT("operation not permitted")
-	}
-
-	if err := query.Delete(&model.Oauth2Bind{}).Error; err != nil {
+		// The delete and the check for another login method must be one atomic
+		// statement. Otherwise concurrent unbinds of two providers can both pass
+		// a separate count check and leave an OAuth-only account with no login.
+		otherProvider := tx.Model(&model.Oauth2Bind{}).
+			Select("1").
+			Where("user_id = ? AND provider <> ?", u.ID, provider).
+			Limit(1)
+		result := query.Where("EXISTS (?)", otherProvider).Delete(&model.Oauth2Bind{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return operationNotPermitted
+		}
+		return nil
+	})
+	if err != nil {
+		if err == operationNotPermitted {
+			return nil, err
+		}
 		return nil, newGormError("%v", err)
 	}
 
@@ -170,6 +184,10 @@ func oauth2callback(jwtConfig *jwt.GinJWTMiddleware) func(c *gin.Context) (any, 
 			model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeBruteForceOauth2, model.BlockIDToken)
 			return nil, err
 		}
+		if strings.TrimSpace(openId) == "" {
+			model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeBruteForceOauth2, model.BlockIDToken)
+			return nil, fmt.Errorf("oauth2 user info returned an empty user ID")
+		}
 
 		var bind model.Oauth2Bind
 		state.Provider = strings.ToLower(state.Provider)
@@ -207,17 +225,19 @@ func oauth2callback(jwtConfig *jwt.GinJWTMiddleware) func(c *gin.Context) (any, 
 		if err := singleton.DB.First(&bindUser, bind.UserID).Error; err != nil {
 			return nil, newGormError("%v", err)
 		}
+		if !bindUser.Role.IsAdmin() {
+			return nil, singleton.Localizer.ErrorT("unauthorized")
+		}
 		claims, err := issueJWTSession(c, &bindUser, singleton.Conf.JWTTimeout)
 		if err != nil {
 			return nil, err
 		}
-		tokenString, _, err := jwtConfig.TokenGenerator(claims)
+		tokenString, expire, err := jwtConfig.TokenGenerator(claims)
 		if err != nil {
 			return nil, err
 		}
 
-		jwtConfig.SetCookie(c, tokenString)
-		setCSRFCookie(c)
+		setSessionCookie(c, tokenString, expire)
 		c.Redirect(http.StatusFound, utils.IfOr(state.Action == model.RTypeBind, "/dashboard/profile?oauth2=true", "/dashboard/login?oauth2=true"))
 
 		return nil, errNoop
@@ -238,12 +258,26 @@ func exchangeOpenId(c *gin.Context, o2confRaw *model.Oauth2Config,
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return "", fmt.Errorf("oauth2 user info returned HTTP status %d", resp.StatusCode)
+	}
+	const maxUserInfoBodySize = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUserInfoBodySize+1))
 	if err != nil {
 		return "", err
 	}
+	if len(body) > maxUserInfoBodySize {
+		return "", fmt.Errorf("oauth2 user info response exceeds %d bytes", maxUserInfoBodySize)
+	}
+	if o2confRaw.UserIDPath == "" {
+		return "", fmt.Errorf("oauth2 user ID path is required")
+	}
+	userID := gjson.GetBytes(body, o2confRaw.UserIDPath)
+	if !userID.Exists() || strings.TrimSpace(userID.String()) == "" {
+		return "", fmt.Errorf("oauth2 user info did not contain a non-empty user ID")
+	}
 
-	return gjson.GetBytes(body, o2confRaw.UserIDPath).String(), nil
+	return userID.String(), nil
 }
 
 func verifyState(c *gin.Context, state string) (*model.Oauth2State, error) {

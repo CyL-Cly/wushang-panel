@@ -1,0 +1,17 @@
+.git
+**/.git
+**/.cert
+**/.signature
+**/node_modules
+**/dist
+**/*.key
+**/*.pem
+**/*.token
+**/.env*
+**/*.exe
+**/*.db*
+data*
+config.yaml
+cmd/dashboard/*-dist
+admin-frontend/test-results
+admin-frontend/playwright-report

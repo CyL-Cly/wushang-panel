@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -5,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ServerDetailOverview from "@/components/ServerDetailOverview";
 import ServerDetailSummary from "@/components/ServerDetailSummary";
 import { createServer } from "@/test/fixtures";
+import { createTestQueryClient } from "@/test/utils";
 
 const websocketMocks = vi.hoisted(() => ({
 	connected: true,
@@ -110,13 +112,25 @@ describe("ServerDetailOverview", () => {
 			}),
 		});
 
+		const queryClient = createTestQueryClient();
+		queryClient.setQueryData(["login-user"], { data: { id: 1 } });
+		Object.defineProperty(document, "cookie", {
+			configurable: true,
+			value: "session=1",
+		});
 		const { unmount } = render(
-			<MemoryRouter initialEntries={["/", "/server/7"]} initialIndex={1}>
-				<ServerDetailOverview server_id="7" />
-				<LocationProbe />
-			</MemoryRouter>,
+			<QueryClientProvider client={queryClient}>
+				<MemoryRouter initialEntries={["/", "/server/7"]} initialIndex={1}>
+					<ServerDetailOverview server_id="7" />
+					<LocationProbe />
+				</MemoryRouter>
+			</QueryClientProvider>,
 		);
 
+		expect(screen.getByRole("link", { name: "taskManager" })).toHaveAttribute(
+			"href",
+			"/dashboard/server/7/task-manager",
+		);
 		expect(screen.getByText("edge-detail")).toBeInTheDocument();
 		expect(screen.getByText("serverDetail.online")).toBeInTheDocument();
 		expect(screen.getByText("1.0.0")).toBeInTheDocument();

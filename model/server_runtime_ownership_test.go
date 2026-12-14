@@ -7,21 +7,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/metadata"
-
-	pb "github.com/CyL-Cly/wushang-panel/proto"
 )
 
 type runtimeOwnershipStream struct{}
-
-func (runtimeOwnershipStream) Send(*pb.Receipt) error       { return nil }
-func (runtimeOwnershipStream) Recv() (*pb.State, error)     { return nil, context.Canceled }
-func (runtimeOwnershipStream) SetHeader(metadata.MD) error  { return nil }
-func (runtimeOwnershipStream) SendHeader(metadata.MD) error { return nil }
-func (runtimeOwnershipStream) SetTrailer(metadata.MD)       {}
-func (runtimeOwnershipStream) Context() context.Context     { return context.Background() }
-func (runtimeOwnershipStream) SendMsg(any) error            { return nil }
-func (runtimeOwnershipStream) RecvMsg(any) error            { return nil }
 
 func TestServerRuntimeOwnership_replacementAdoptsHolderBeforeFirstAttach(t *testing.T) {
 	old := &Server{State: &HostState{Uptime: 1}, Host: &Host{BootTime: 10}}
@@ -145,6 +133,117 @@ func TestServerRuntimeSnapshot_isSafeDuringStateUpdates(t *testing.T) {
 		}
 	}()
 	waitGroup.Wait()
+}
+
+func TestServerRuntimeOwnership_transferBaselineWithZeroDirection(t *testing.T) {
+	tests := []struct {
+		name                        string
+		first, second, third        HostState
+		wantSecondIn, wantSecondOut uint64
+		wantThirdIn, wantThirdOut   uint64
+	}{
+		{
+			name:          "inbound advances while outbound remains zero",
+			first:         HostState{NetInTransfer: 100},
+			second:        HostState{NetInTransfer: 200},
+			third:         HostState{NetInTransfer: 250},
+			wantSecondIn:  100,
+			wantSecondOut: 0,
+			wantThirdIn:   50,
+			wantThirdOut:  0,
+		},
+		{
+			name:          "outbound advances while inbound remains zero",
+			first:         HostState{NetOutTransfer: 100},
+			second:        HostState{NetOutTransfer: 200},
+			third:         HostState{NetOutTransfer: 250},
+			wantSecondIn:  0,
+			wantSecondOut: 100,
+			wantThirdIn:   0,
+			wantThirdOut:  50,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := &Server{}
+			InitServer(server)
+			lease := server.AttachStateStream(runtimeOwnershipStream{})
+
+			_, _, deltaIn, deltaOut := server.TransferDeltaAndAdvance()
+			require.Zero(t, deltaIn)
+			require.Zero(t, deltaOut)
+			require.True(t, lease.UpdateState(&tt.first, time.Unix(1, 0)))
+			snapshot := server.RuntimeSnapshot()
+			require.Equal(t, tt.first.NetInTransfer, snapshot.PrevTransferInSnapshot)
+			require.Equal(t, tt.first.NetOutTransfer, snapshot.PrevTransferOutSnapshot)
+
+			require.True(t, lease.UpdateState(&tt.second, time.Unix(2, 0)))
+			inbound, outbound, deltaIn, deltaOut := server.TransferDeltaAndAdvance()
+			require.Equal(t, tt.second.NetInTransfer, inbound)
+			require.Equal(t, tt.second.NetOutTransfer, outbound)
+			require.Equal(t, tt.wantSecondIn, deltaIn)
+			require.Equal(t, tt.wantSecondOut, deltaOut)
+
+			require.True(t, lease.UpdateState(&tt.third, time.Unix(3, 0)))
+			_, _, deltaIn, deltaOut = server.TransferDeltaAndAdvance()
+			require.Equal(t, tt.wantThirdIn, deltaIn)
+			require.Equal(t, tt.wantThirdOut, deltaOut)
+		})
+	}
+}
+
+func TestServerRuntimeOwnership_transferBaselinePreservesLazySnapshots(t *testing.T) {
+	for _, tt := range []struct {
+		name                      string
+		prevIn, prevOut           uint64
+		wantDeltaIn, wantDeltaOut uint64
+	}{
+		{name: "non-zero snapshots", prevIn: 5, prevOut: 6, wantDeltaIn: 5, wantDeltaOut: 5},
+		{name: "initialized zero snapshots", wantDeltaIn: 10, wantDeltaOut: 11},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			old := &Server{
+				State:                   &HostState{NetInTransfer: 7, NetOutTransfer: 8},
+				LastActive:              time.Unix(1, 0),
+				PrevTransferInSnapshot:  tt.prevIn,
+				PrevTransferOutSnapshot: tt.prevOut,
+			}
+			canonical := &Server{}
+			canonical.CopyFromRunningServer(old)
+			lease := canonical.AttachStateStream(runtimeOwnershipStream{})
+			require.True(t, canonical.UpdateStateIfCurrent(lease, &HostState{NetInTransfer: 10, NetOutTransfer: 11}, time.Unix(2, 0)))
+			_, _, deltaIn, deltaOut := canonical.TransferDeltaAndAdvance()
+			require.Equal(t, tt.wantDeltaIn, deltaIn)
+			require.Equal(t, tt.wantDeltaOut, deltaOut)
+		})
+	}
+}
+
+func TestServerRuntimeOwnership_transferBaselineReinitializesAfterRestart(t *testing.T) {
+	server := &Server{}
+	InitServer(server)
+	lease := server.AttachStateStream(runtimeOwnershipStream{})
+	require.True(t, lease.UpdateState(&HostState{NetInTransfer: 100}, time.Unix(1, 0)))
+	require.True(t, lease.UpdateState(&HostState{NetInTransfer: 200}, time.Unix(2, 0)))
+
+	result, err := server.RuntimeHandle().ApplyHostReport(&Host{BootTime: 20}, time.Unix(3, 0), nil)
+	require.NoError(t, err)
+	require.True(t, result.Restart)
+	require.Equal(t, uint64(100), result.Transfer.In)
+	require.Zero(t, result.Transfer.Out)
+
+	_, _, deltaIn, deltaOut := server.TransferDeltaAndAdvance()
+	require.Zero(t, deltaIn)
+	require.Zero(t, deltaOut)
+	require.True(t, lease.UpdateState(&HostState{NetInTransfer: 5}, time.Unix(4, 0)))
+	_, _, deltaIn, deltaOut = server.TransferDeltaAndAdvance()
+	require.Zero(t, deltaIn)
+	require.Zero(t, deltaOut)
+
+	require.True(t, lease.UpdateState(&HostState{NetInTransfer: 15}, time.Unix(5, 0)))
+	_, _, deltaIn, deltaOut = server.TransferDeltaAndAdvance()
+	require.Equal(t, uint64(10), deltaIn)
+	require.Zero(t, deltaOut)
 }
 
 func TestServerRuntimeOwnership_restartHostReportUsesCurrentCanonicalOnce(t *testing.T) {

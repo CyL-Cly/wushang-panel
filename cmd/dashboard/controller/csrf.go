@@ -76,7 +76,7 @@ func setCSRFCookie(c *gin.Context) {
 	// writeOauth2StateCookie. On plain HTTP (e.g. intranet deployments) a
 	// Secure cookie would be dropped by the browser, breaking the
 	// double-submit pair, so we must not force it unconditionally.
-	secure := c.Request.URL.Scheme == "https" || c.Request.TLS != nil
+	secure := secured(c)
 	c.SetSameSite(http.SameSiteStrictMode)
 	c.SetCookie(csrfCookieName, token, 0, "/", "", secure, false)
 }
@@ -98,9 +98,6 @@ const (
 //
 // Bypass conditions:
 //   - Safe methods (GET/HEAD/OPTIONS): no state mutation, no CSRF risk.
-//   - Bearer-token PAT requests (`Authorization: Bearer nzp_*`): stateless,
-//     no ambient cookie, so a CSRF attack cannot induce them.
-//
 // Reject conditions:
 //   - Missing or empty X-CSRF-Token header.
 //   - Missing or empty nz-csrf cookie.
@@ -122,13 +119,6 @@ func csrfMiddleware() gin.HandlerFunc {
 			if cookie, err := c.Cookie(csrfCookieName); err != nil || cookie == "" {
 				setCSRFCookie(c)
 			}
-			c.Next()
-			return
-		}
-		// A PAT request carries no ambient cookie, so CSRF cannot induce it.
-		// The exemption must check the authenticated PAT identity resolved by
-		// apiTokenAuthMiddleware, not a forgeable Authorization header value.
-		if APITokenFromContext(c) != nil {
 			c.Next()
 			return
 		}

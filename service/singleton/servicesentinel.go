@@ -20,7 +20,7 @@ import (
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/tsdb"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
-	pb "github.com/CyL-Cly/wushang-panel/proto"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
 )
 
 const (
@@ -36,7 +36,7 @@ type serviceResponseItem struct {
 }
 
 type ReportData struct {
-	Data     *pb.TaskResult
+	Data     *pb.ProbeResult
 	Reporter uint64
 }
 
@@ -69,7 +69,7 @@ type serviceWindowBucket struct {
 	reporters map[uint64]serviceProbeSample
 }
 
-func (status *serviceTaskStatus) appendResult(now time.Time, reporter uint64, result *pb.TaskResult) {
+func (status *serviceTaskStatus) appendResult(now time.Time, reporter uint64, result *pb.ProbeResult) {
 	bucketAt := now.Truncate(30 * time.Second)
 	if len(status.result) > 0 && bucketAt.Before(status.result[len(status.result)-1].at) {
 		status.result = nil // wall-clock moved backwards; old buckets are not comparable
@@ -375,10 +375,18 @@ func (ss *ServiceSentinel) loadMonthlyStatusFromTSDB(services []*model.Service, 
 
 func (ss *ServiceSentinel) loadMonthlyStatusFromDB(today time.Time) {
 	var mhs []model.ServiceHistory
-	DB.Where("created_at > ? AND created_at < ? AND server_id = 0", today.AddDate(0, 0, -29), today).Find(&mhs)
+	DB.Where("created_at >= ? AND created_at < ? AND server_id = 0", today.AddDate(0, 0, -29), today).Find(&mhs)
 	delayCount := make(map[uint64]map[int]int)
 	for _, mh := range mhs {
-		dayIndex := 28 - int(today.Sub(mh.CreatedAt).Hours())/24
+		dayIndex := -1
+		createdAt := mh.CreatedAt.In(today.Location())
+		for i := 0; i < 29; i++ {
+			dayStart := today.AddDate(0, 0, i-29)
+			if !createdAt.Before(dayStart) && createdAt.Before(dayStart.AddDate(0, 0, 1)) {
+				dayIndex = i
+				break
+			}
+		}
 		if dayIndex < 0 {
 			continue
 		}
@@ -401,33 +409,21 @@ func (ss *ServiceSentinel) loadMonthlyStatusFromDB(today time.Time) {
 func (ss *ServiceSentinel) loadTodayStats(today time.Time) {
 	if TSDBEnabled() {
 		for serviceID, ms := range ss.monthlyStatus {
-			result, err := TSDBShared.QueryServiceHistory(serviceID, tsdb.Period1Day)
+			dailyStats, err := TSDBShared.QueryServiceDailyStats(serviceID, today, 1)
 			if err != nil {
 				log.Printf("NEZHA>> Failed to load TSDB today stats for service %d: %v", serviceID, err)
 				continue
 			}
-			var totalUp, totalDown uint64
-			var totalDelay float64
-			var delayCount int
-			for _, serverStats := range result.Servers {
-				totalUp += serverStats.Stats.TotalUp
-				totalDown += serverStats.Stats.TotalDown
-				if serverStats.Stats.AvgDelay > 0 {
-					totalDelay += serverStats.Stats.AvgDelay
-					delayCount++
-				}
-			}
-			ss.serviceStatusToday[serviceID].Up = totalUp
-			ss.serviceStatusToday[serviceID].Down = totalDown
-			if delayCount > 0 {
-				ss.serviceStatusToday[serviceID].Delay = totalDelay / float64(delayCount)
-			}
-			ms.TotalUp += totalUp
-			ms.TotalDown += totalDown
+			stats := dailyStats[0]
+			ss.serviceStatusToday[serviceID].Up = stats.Up
+			ss.serviceStatusToday[serviceID].Down = stats.Down
+			ss.serviceStatusToday[serviceID].Delay = stats.Delay
+			ms.TotalUp += stats.Up
+			ms.TotalDown += stats.Down
 		}
 	} else {
 		var mhs []model.ServiceHistory
-		DB.Where("created_at >= ? AND server_id = 0", today).Find(&mhs)
+		DB.Where("created_at >= ? AND created_at < ? AND server_id = 0", today, today.AddDate(0, 0, 1)).Find(&mhs)
 		totalDelay := make(map[uint64]float64)
 		totalDelayCount := make(map[uint64]int)
 		for _, mh := range mhs {
@@ -913,7 +909,7 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 	}
 }
 
-func delayCheck(r *ReportData, m map[uint64]*model.Server, ss *model.Service, mh *pb.TaskResult) {
+func delayCheck(r *ReportData, m map[uint64]*model.Server, ss *model.Service, mh *pb.ProbeResult) {
 	if !ss.LatencyNotify {
 		return
 	}
@@ -947,7 +943,7 @@ func delayCheck(r *ReportData, m map[uint64]*model.Server, ss *model.Service, mh
 }
 
 func notifyCheck(r *ReportData, m map[uint64]*model.Server,
-	ss *model.Service, mh *pb.TaskResult, lastStatus, stateCode uint8, stateEpoch uint64) {
+	ss *model.Service, mh *pb.ProbeResult, lastStatus, stateCode uint8, stateEpoch uint64) {
 	// GHSA-jx78-55p5-rwv5: guard against concurrent server deletion (same TOCTOU
 	// class as the 2026-07-21 fix, a few dozen lines lower in the same worker).
 	// ServerShared has its own lock; m is a snapshot taken outside

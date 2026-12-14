@@ -3,9 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 	"github.com/gorilla/websocket"
-	"gorm.io/gorm"
 )
 
 type Role uint8
@@ -19,36 +17,18 @@ const (
 	RoleMember
 )
 
-const DefaultAgentSecretLength = 32
-
 type User struct {
 	Common
 	Username       string `json:"username,omitempty" gorm:"uniqueIndex"`
 	Password       string `json:"-" gorm:"type:char(72)"`
 	Role           Role   `json:"role"`
-	AgentSecret    string `json:"agent_secret,omitempty" gorm:"type:char(32)"`
 	RejectPassword bool   `json:"reject_password,omitempty"`
 	TokenVersion   uint64 `json:"-" gorm:"not null;default:0"`
 }
 
 type UserInfo struct {
-	Role        Role
-	Username    string
-	AgentSecret string
-}
-
-func (u *User) BeforeSave(tx *gorm.DB) error {
-	if u.AgentSecret != "" {
-		return nil
-	}
-
-	key, err := utils.GenerateRandomString(DefaultAgentSecretLength)
-	if err != nil {
-		return err
-	}
-
-	u.AgentSecret = key
-	return nil
+	Role     Role
+	Username string
 }
 
 type Profile struct {

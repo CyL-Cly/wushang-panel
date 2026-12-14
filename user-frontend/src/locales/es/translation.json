@@ -1,4 +1,5 @@
 {
+	"taskManager": "Administrador de tareas",
 	"serviceTracker": {
 		"delay": "Latencia",
 		"noService": "No hay datos de servicio",

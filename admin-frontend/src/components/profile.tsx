@@ -1,4 +1,4 @@
-import { getProfile, updateProfile } from "@/api/user"
+import { updateProfile } from "@/api/user"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -33,14 +33,14 @@ import { z } from "zod"
 
 const profileFormSchema = z.object({
     original_password: z.string().min(5).max(72),
-    new_password: z.string().min(8).max(72),
+    new_password: z.string().min(12).max(72),
     new_username: z.string().min(1).max(32),
     reject_password: asOptionalField(z.boolean()),
 })
 
 export const ProfileCard = ({ className }: { className: string }) => {
     const { t } = useTranslation()
-    const { profile, setProfile } = useMainStore()
+    const { profile } = useMainStore()
 
     const form = useForm({
         resolver: zodResolver(profileFormSchema) as any,
@@ -67,8 +67,7 @@ export const ProfileCard = ({ className }: { className: string }) => {
             })
             return
         }
-        const profile = await getProfile()
-        setProfile(profile)
+        window.location.replace("/dashboard/login")
         setOpen(false)
         form.reset()
     }

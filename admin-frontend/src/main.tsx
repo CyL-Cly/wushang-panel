@@ -26,7 +26,6 @@ const LoginPage = lazy(() => import("./routes/login"))
 const ServerPage = lazy(() => import("./routes/server"))
 const ServicePage = lazy(() => import("./routes/service"))
 const DDNSPage = lazy(() => import("./routes/ddns"))
-const NATPage = lazy(() => import("./routes/nat"))
 const NotificationGroupPage = lazy(() => import("./routes/notification-group"))
 const ServerGroupPage = lazy(() => import("./routes/server-group"))
 const AlertRulePage = lazy(() => import("./routes/alert-rule"))
@@ -34,13 +33,8 @@ const NotificationPage = lazy(() => import("./routes/notification"))
 const OnlineUserPage = lazy(() => import("./routes/online-user"))
 const ProfilePage = lazy(() => import("./routes/profile"))
 const SettingsPage = lazy(() => import("./routes/settings"))
-const TransferPage = lazy(() => import("./routes/transfer"))
-const UserPage = lazy(() => import("./routes/user"))
 const WAFPage = lazy(() => import("./routes/waf"))
-const ApiTokensPage = lazy(() => import("./routes/api-tokens"))
-const TerminalPage = lazy(() =>
-    import("./components/terminal").then((m) => ({ default: m.TerminalPage })),
-)
+const TaskManager = lazy(() => import("./routes/task-manager"))
 
 function PageFallback() {
     return (
@@ -99,10 +93,6 @@ const router = createBrowserRouter([
                 element: <DDNSPage />,
             },
             {
-                path: "/dashboard/nat",
-                element: <NATPage />,
-            },
-            {
                 path: "/dashboard/server-group",
                 element: (
                     <ServerProvider withServer>
@@ -119,8 +109,8 @@ const router = createBrowserRouter([
                 ),
             },
             {
-                path: "/dashboard/terminal/:id",
-                element: <TerminalPage />,
+                path: "/dashboard/server/:id/task-manager",
+                element: <TaskManager />,
             },
             {
                 path: "/dashboard/notification",
@@ -147,24 +137,12 @@ const router = createBrowserRouter([
                 ),
             },
             {
-                path: "/dashboard/settings/user",
-                element: <UserPage />,
-            },
-            {
                 path: "/dashboard/settings/waf",
                 element: <WAFPage />,
             },
             {
                 path: "/dashboard/settings/online-user",
                 element: <OnlineUserPage />,
-            },
-            {
-                path: "/dashboard/settings/api-tokens",
-                element: <ApiTokensPage />,
-            },
-            {
-                path: "/dashboard/transfer",
-                element: <TransferPage />,
             },
         ],
     },

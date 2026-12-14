@@ -114,18 +114,17 @@ func TestOAuth2_VerifyState_HappyPath(t *testing.T) {
 
 // GHSA-9rc6-8cjv-rcvx: getRedirectURL must not echo an attacker-controlled
 // Host header into the OAuth2 callback URL. When DashboardHost is set, only a
-// Host the operator declared (DashboardHost / InstallHost / ListenHost /
+// Host the operator declared (DashboardHost / ListenHost /
 // ReservedHosts) is trusted and any other Host is pinned to DashboardHost. When
 // DashboardHost is empty the operator has not pinned a dashboard origin, so the
 // request Host is passed through.
 
-func setRedirectHostConf(t *testing.T, dashboardHost, installHost, reservedHosts string) {
+func setRedirectHostConf(t *testing.T, dashboardHost, _, reservedHosts string) {
 	t.Helper()
 	prev := singleton.Conf
 	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{
 		ConfigDashboard: model.ConfigDashboard{
 			DashboardHost: dashboardHost,
-			InstallHost:   installHost,
 			ReservedHosts: reservedHosts,
 		},
 	}}

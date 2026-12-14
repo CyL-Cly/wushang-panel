@@ -46,9 +46,7 @@ const pages = [
     { href: "/dashboard/service", label: i18next.t("Service") },
     { href: "/dashboard/notification", label: i18next.t("Notification") },
     { href: "/dashboard/ddns", label: i18next.t("DDNS") },
-    { href: "/dashboard/nat", label: i18next.t("NATT") },
     { href: "/dashboard/server-group", label: i18next.t("Group") },
-    { href: "/dashboard/transfer", label: i18next.t("Transfer.Title") },
 ]
 
 export default function Header() {
@@ -221,15 +219,6 @@ export default function Header() {
                             <NavigationMenuItem>
                                 <NzNavigationMenuLink
                                     asChild
-                                    active={location.pathname === "/dashboard/nat"}
-                                    className={navigationMenuTriggerStyle()}
-                                >
-                                    <Link to="/dashboard/nat">{t("NATT")}</Link>
-                                </NzNavigationMenuLink>
-                            </NavigationMenuItem>
-                            <NavigationMenuItem>
-                                <NzNavigationMenuLink
-                                    asChild
                                     active={
                                         location.pathname === "/dashboard/server-group" ||
                                         location.pathname === "/dashboard/notification-group"
@@ -237,15 +226,6 @@ export default function Header() {
                                     className={navigationMenuTriggerStyle()}
                                 >
                                     <Link to="/dashboard/server-group">{t("Group")}</Link>
-                                </NzNavigationMenuLink>
-                            </NavigationMenuItem>
-                            <NavigationMenuItem>
-                                <NzNavigationMenuLink
-                                    asChild
-                                    active={location.pathname === "/dashboard/transfer"}
-                                    className={navigationMenuTriggerStyle()}
-                                >
-                                    <Link to="/dashboard/transfer">{t("Transfer.Title")}</Link>
                                 </NzNavigationMenuLink>
                             </NavigationMenuItem>
                         </>

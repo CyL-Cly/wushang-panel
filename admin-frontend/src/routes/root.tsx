@@ -6,9 +6,10 @@ import i18n from "@/lib/i18n"
 import { InjectContext } from "@/lib/inject"
 import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
-import { Outlet } from "react-router-dom"
+import { useLocation, Outlet } from "react-router-dom"
 
 export default function Root() {
+    const location = useLocation()
     const { t } = useTranslation()
     const { data: settingData, error } = useSetting()
 
@@ -38,7 +39,7 @@ export default function Root() {
 
     return (
         <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
-            <section className="text-sm mx-auto h-full flex flex-col justify-between">
+            {location.pathname.endsWith("/task-manager") ? <Outlet/> : <section className="text-sm mx-auto h-full flex flex-col justify-between">
                 <div>
                     <Header />
                     <div className="max-w-5xl mx-auto">
@@ -53,7 +54,7 @@ export default function Root() {
                         </span>
                     )}
                 </footer>
-            </section>
+            </section>}
             <Toaster />
         </ThemeProvider>
     )

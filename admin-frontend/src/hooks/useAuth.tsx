@@ -1,3 +1,4 @@
+import { FetcherMethod, csrfHeaders } from "@/api/api"
 import { getProfile, login as loginRequest } from "@/api/user"
 import { AuthContextProps } from "@/types"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
@@ -19,6 +20,7 @@ const AuthContext = createContext<AuthContextProps>({
 // collapse to 0, or a malformed profile response would be treated as admin
 // client-side; default unknown roles to a non-admin value instead.
 const NON_ADMIN_ROLE = 1
+const LOGOUT_TIMEOUT_MS = 10_000
 function normalizeRole(role: unknown): number {
     return typeof role === "number" && Number.isFinite(role) ? role : NON_ADMIN_ROLE
 }
@@ -93,17 +95,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
     }, [navigate, setProfile])
 
-    const logout = useCallback(() => {
+    const logout = useCallback(async () => {
+        const controller = new AbortController()
+        const timeout = window.setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS)
+        try {
+            const response = await fetch("/api/v2/logout", {
+                method: "POST",
+                headers: csrfHeaders(FetcherMethod.POST, "/api/v2/logout"),
+                keepalive: true,
+                signal: controller.signal,
+            })
+            if (!response.ok) throw new Error(`Logout failed (${response.status})`)
+        } catch {
+            toast(t("LogoutFailed", { defaultValue: "注销失败，请稍后重试" }))
+            return
+        } finally {
+            window.clearTimeout(timeout)
+        }
         authEpoch.current++
-        document.cookie.split(";").forEach(function (c) {
-            document.cookie = c
-                .replace(/^ +/, "")
-                .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/")
-        })
+        document.cookie = "nz-csrf=; Max-Age=0; Path=/"
         setProfile(undefined)
         setLoading(false)
         navigate("/dashboard/login", { replace: true })
-    }, [navigate, setProfile])
+    }, [navigate, setProfile, t])
 
     const value = useMemo(
         () => ({

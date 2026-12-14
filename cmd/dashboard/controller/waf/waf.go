@@ -16,18 +16,17 @@ import (
 var errorPageTemplate string
 
 func RealIp(c *gin.Context) {
-	if singleton.Conf.WebRealIPHeader == "" {
-		c.Next()
-		return
+	header := singleton.Conf.WebRealIPHeader
+	if strings.HasPrefix(c.Request.URL.Path, "/api/v2/agent/") && singleton.Conf.AgentRealIPHeader != "" {
+		header = singleton.Conf.AgentRealIPHeader
 	}
-
-	if singleton.Conf.WebRealIPHeader == model.ConfigUsePeerIP {
+	if header == "" || header == model.ConfigUsePeerIP {
 		c.Set(model.CtxKeyRealIPStr, c.RemoteIP())
 		c.Next()
 		return
 	}
 
-	vals := c.Request.Header.Get(singleton.Conf.WebRealIPHeader)
+	vals := c.Request.Header.Get(header)
 	if vals == "" {
 		c.AbortWithStatusJSON(http.StatusOK, model.CommonResponse[any]{Success: false, Error: "real ip header not found"})
 		return

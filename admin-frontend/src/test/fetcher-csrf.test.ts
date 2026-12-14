@@ -45,7 +45,7 @@ test("POST sends X-CSRF-Token mirrored from nz-csrf cookie", async () => {
         return jsonOk()
     }) as unknown as typeof fetch
 
-    await fetcher(FetcherMethod.POST, "/api/v1/api-tokens", { name: "x" })
+    await fetcher(FetcherMethod.POST, "/api/v2/pairing-codes", { name: "x" })
 
     expect(headerOf(seen[0].init, "X-CSRF-Token")).toBe("abc123")
 })
@@ -58,7 +58,7 @@ test("DELETE sends X-CSRF-Token mirrored from nz-csrf cookie", async () => {
         return jsonOk()
     }) as unknown as typeof fetch
 
-    await fetcher(FetcherMethod.DELETE, "/api/v1/api-tokens/7")
+    await fetcher(FetcherMethod.DELETE, "/api/v2/pairing-codes/7")
 
     expect(headerOf(seen[0].init, "X-CSRF-Token")).toBe("del-token")
 })
@@ -87,7 +87,7 @@ test("DELETE tolerates an empty 204 response body", async () => {
         async () => new Response(null, { status: 204 }),
     ) as unknown as typeof fetch
 
-    await expect(fetcher(FetcherMethod.DELETE, "/api/v1/api-tokens/9")).resolves.toBeUndefined()
+    await expect(fetcher(FetcherMethod.DELETE, "/api/v2/pairing-codes/9")).resolves.toBeUndefined()
 })
 
 test("empty 200 body does not throw", async () => {
@@ -95,5 +95,5 @@ test("empty 200 body does not throw", async () => {
         async () => new Response("", { status: 200 }),
     ) as unknown as typeof fetch
 
-    await expect(fetcher(FetcherMethod.DELETE, "/api/v1/api-tokens/9")).resolves.toBeUndefined()
+    await expect(fetcher(FetcherMethod.DELETE, "/api/v2/pairing-codes/9")).resolves.toBeUndefined()
 })

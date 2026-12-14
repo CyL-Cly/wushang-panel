@@ -15,11 +15,11 @@ func TestServiceMonitorTypeAllowlist(t *testing.T) {
 
 	for _, taskType := range []uint64{
 		0,
-		TaskTypeCommand,
-		TaskTypeApplyConfig,
-		TaskTypeServerTransferApply,
-		TaskTypeExec,
-		TaskTypeFsTransfer,
+		4,
+		13,
+		14,
+		15,
+		20,
 		255,
 	} {
 		require.False(t, IsServiceMonitorType(taskType), "privileged/unknown type %d must be rejected", taskType)
@@ -29,7 +29,7 @@ func TestServiceMonitorTypeAllowlist(t *testing.T) {
 }
 
 func TestServicePersistenceAndPBRejectPrivilegedTaskTypes(t *testing.T) {
-	for _, taskType := range []uint8{0, TaskTypeCommand, TaskTypeApplyConfig, TaskTypeExec, 255} {
+	for _, taskType := range []uint8{0, 4, 13, 15, 255} {
 		service := &Service{Type: taskType}
 		require.Error(t, service.BeforeSave(nil), "type %d must not be persisted", taskType)
 		require.Nil(t, service.PB(), "type %d must not become an Agent task", taskType)
@@ -41,5 +41,5 @@ func TestServicePersistenceAndPBRejectPrivilegedTaskTypes(t *testing.T) {
 	require.NotNil(t, task)
 	require.Equal(t, uint64(7), task.GetId())
 	require.Equal(t, uint64(TaskTypeTCPPing), task.GetType())
-	require.Equal(t, service.Target, task.GetData())
+	require.Equal(t, service.Target, task.GetTarget())
 }

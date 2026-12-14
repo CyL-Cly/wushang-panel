@@ -1,21 +1,24 @@
-FROM alpine AS depend
-RUN apk add --update --no-cache ca-certificates tzdata
+FROM node:24-bookworm AS web
+WORKDIR /src
+RUN npm install -g pnpm@11.5.1
+COPY admin-frontend/ admin-frontend/
+COPY user-frontend/ user-frontend/
+COPY script/build-frontends.sh script/
+RUN bash script/build-frontends.sh
 
-FROM busybox:stable-musl
+FROM golang:1.26.6-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=web /src/cmd/dashboard/ cmd/dashboard/
+RUN sha256sum -c protocol/SHA256SUMS && CGO_ENABLED=1 go build -trimpath -o /dashboard ./cmd/dashboard
 
-ARG TARGETOS
-ARG TARGETARCH
-
-COPY --from=depend /etc/ssl/certs /etc/ssl/certs
-COPY --from=depend /usr/share/zoneinfo /usr/share/zoneinfo
-COPY ./script/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-WORKDIR /dashboard
-COPY dist/dashboard-${TARGETOS}-${TARGETARCH} ./app
-
-VOLUME ["/dashboard/data"]
-EXPOSE 8008
-ARG TZ=Asia/Shanghai
-ENV TZ=$TZ
-ENTRYPOINT ["/entrypoint.sh"]
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/* && mkdir -p /app/data-v2 && chown 10001:10001 /app/data-v2
+COPY --from=build /dashboard /usr/local/bin/wushang-dashboard
+WORKDIR /app
+USER 10001:10001
+VOLUME ["/app/data-v2"]
+EXPOSE 8008 8443
+ENTRYPOINT ["/usr/local/bin/wushang-dashboard"]

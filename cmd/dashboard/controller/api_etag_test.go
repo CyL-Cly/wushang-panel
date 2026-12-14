@@ -120,38 +120,3 @@ func TestETagMatches(t *testing.T) {
 		}
 	}
 }
-
-func TestServerListRequestKeyIsolatesViewers(t *testing.T) {
-	admin := &model.User{Common: model.Common{ID: 1}, Role: model.RoleAdmin}
-	member := &model.User{Common: model.Common{ID: 2}, Role: model.RoleMember}
-
-	tokA := &model.APIToken{ID: 10, UserID: 2}
-	tokA.SetServerIDs([]uint64{7})
-	tokB := &model.APIToken{ID: 11, UserID: 2}
-	tokB.SetServerIDs([]uint64{8})
-
-	jwtMember := serverListRequestKey(newCacheKeyCtx(t, member, nil))
-	patMemberA := serverListRequestKey(newCacheKeyCtx(t, member, tokA))
-	patMemberB := serverListRequestKey(newCacheKeyCtx(t, member, tokB))
-	adminJWT := serverListRequestKey(newCacheKeyCtx(t, admin, nil))
-
-	keys := map[string]string{
-		"jwtMember":  jwtMember,
-		"patMemberA": patMemberA,
-		"patMemberB": patMemberB,
-		"adminJWT":   adminJWT,
-	}
-	seen := map[string]string{}
-	for name, key := range keys {
-		if prev, ok := seen[key]; ok {
-			t.Fatalf("%s and %s share a singleflight key %q", prev, name, key)
-		}
-		seen[key] = name
-	}
-
-	// Same viewer + same whitelist must dedupe.
-	again := serverListRequestKey(newCacheKeyCtx(t, member, tokA))
-	if again != patMemberA {
-		t.Fatalf("same viewer produced different keys: %q vs %q", again, patMemberA)
-	}
-}

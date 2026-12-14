@@ -1,0 +1,7 @@
+﻿# 架构与任务管理器
+
+- 设备使用一次性配对码通过 HTTPS POST `/api/v2/agent/pair` 换取独立凭据，面板存摘要。`/api/v2/agent/connect` 为二进制 WSS，子协议 `wushang-v2`。首包 `Hello(version=2)`，随后 `Welcome` 提供连接实例 ID。新会话取代旧会话，不接收 v1 的注册、心跳或通用任务。协议以 Agent 的 `protocol/wushang.proto` 为准，同步本仓库副本，运行 `protoc -I. --go_out=. --go_opt=paths=source_relative protocol/wushang.proto` 后更新两端摘要。双方都测试 `0a020802`。
+- `cmd/dashboard/controller/agent_v2.go` 管理配对与连接；`metrics_v2.go` 和 `geo_v2.go` 连接原有监控、流量、地址变动与历史逻辑。`task_manager.go` 合并订阅、组装分块和增量、管理操作请求与审计。详情由已登录同源管理员通过 WebSocket 订阅。公开首页只使用现有展示模型，不订阅这些表。整机数据写 TSDB，服务探测分 HTTP/TCP/ICMP。外网 IP 来自当前设备连接，不保证双栈地址同时可见。
+- Alt+1 至 Alt+6 切换页面，Ctrl+F 搜索，表头排序，列偏好保留在当前浏览器，右键复制字段。进程页支持平铺、父子关系、应用分组、详情和关联跳转；性能页选择设备和 CPU 核心；服务及启动页按本地授权显示可用按钮；连接页筛选 TCP/UDP、地址族或状态，双击定位进程。历史页分别查看系统历史与进程观察。只有打开进程或进程观察时才收集进程明细。每个标签页按设备会话及实例键在内存最多保留 1500 个实例、每个不超过 740 点；窗口 30 分钟，前 10 分钟精度较高，刷新页面即丢失。系统历史的长周期粒度比实时曲线粗。
+- 操作使用登录 Cookie、CSRF 和单独的 POST，按 UUID 去重；设备再检查本地权限、允许列表、当前快照和对象身份。没有创建对象或指定可执行参数的操作。离线、过期、只读、不支持、保护或已变化的对象不可执行。响应未知时不自动重试，先刷新确认。操作审计保留 90 天，界面显示最近 200 条中的当前设备记录。退出时撤销会话，订阅按秒校验。
+- 源码分工：`admin-frontend/src/routes/task-manager.tsx`、`src/components/task-{table,charts}.tsx`、`src/hooks/useMonitor.ts` 和 `src/lib/task.ts` 负责详细浏览和内存历史。`user-frontend` 用独立 Vite 构建，保留本地国旗资源。产物嵌入 `cmd/dashboard` 的两份 dist，不从其他仓库下载页面。

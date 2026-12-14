@@ -25,7 +25,7 @@ export const nezhaLang: Record<string, string> = {
 export const wafBlockReasons: Record<number, string> = {
     1: i18n.t("LoginFailed"),
     2: i18n.t("BruteForceAttackingToken"),
-    3: i18n.t("BruteForceAttackingAgentSecret"),
+    3: i18n.t("DeviceAuthFailed"),
     4: i18n.t("BlockByUser"),
     5: i18n.t("WAFBlockReasonTypeBruteForceOauth2"),
 }

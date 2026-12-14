@@ -23,7 +23,6 @@ func TestReadConfig(t *testing.T) {
 			{"jwt_secret_key", c.JWTSecretKey, c.JWTSecretKey != ""},
 			{"user_template", c.UserTemplate, c.UserTemplate == "user-dist"},
 			{"admin_template", c.AdminTemplate, c.AdminTemplate == "admin-dist"},
-			{"agent_secret_key", c.AgentSecretKey, c.AgentSecretKey != ""},
 			{"allow_jwt_ip_change", c.AllowJWTIPChange, !c.AllowJWTIPChange},
 		}
 
@@ -58,7 +57,6 @@ func TestReadConfig(t *testing.T) {
 			{"jwt_secret_key", c.JWTSecretKey, c.JWTSecretKey == "test"},
 			{"user_template", c.UserTemplate, c.UserTemplate == "um"},
 			{"admin_template", c.AdminTemplate, c.AdminTemplate == "am"},
-			{"agent_secret_key", c.AgentSecretKey, c.AgentSecretKey == "none"},
 			{"site_name", c.SiteName, c.SiteName == "lowkick"},
 			{"allow_jwt_ip_change", c.AllowJWTIPChange, c.AllowJWTIPChange},
 		}
@@ -98,7 +96,6 @@ func TestReadConfig(t *testing.T) {
 			{"jwt_secret_key", c.JWTSecretKey, c.JWTSecretKey == "test"},
 			{"user_template", c.UserTemplate, c.UserTemplate == "um"},
 			{"admin_template", c.AdminTemplate, c.AdminTemplate == "am"},
-			{"agent_secret_key", c.AgentSecretKey, c.AgentSecretKey == "none"},
 			{"https.listenport", c.HTTPS.ListenPort, c.HTTPS.ListenPort == 9876},
 		}
 
@@ -142,7 +139,6 @@ func TestReadConfig(t *testing.T) {
 			{"jwt_secret_from_env", c.jwtSecretFromEnv, c.jwtSecretFromEnv},
 			{"user_template", c.UserTemplate, c.UserTemplate == "um1" || c.UserTemplate == "um"},
 			{"admin_template", c.AdminTemplate, c.AdminTemplate == "am1" || c.AdminTemplate == "am"},
-			{"agent_secret_key", c.AgentSecretKey, c.AgentSecretKey == "none" || c.AgentSecretKey == "none1"},
 			{"site_name", c.SiteName, c.SiteName == "lowkick" || c.SiteName == "lowkick1"},
 		}
 

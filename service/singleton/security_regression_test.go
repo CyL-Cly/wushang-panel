@@ -1,7 +1,6 @@
 package singleton
 
 import (
-	"context"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -14,40 +13,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/CyL-Cly/wushang-panel/model"
-	pb "github.com/CyL-Cly/wushang-panel/proto"
-	"google.golang.org/grpc/metadata"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
 )
-
-type capturedTaskStream struct {
-	tasks chan *pb.Task
-}
-
-func newCapturedTaskStream() *capturedTaskStream {
-	return &capturedTaskStream{tasks: make(chan *pb.Task, 4)}
-}
-
-func (s *capturedTaskStream) Send(task *pb.Task) error {
-	s.tasks <- task
-	return nil
-}
-
-func (s *capturedTaskStream) Recv() (*pb.TaskResult, error) { return nil, context.Canceled }
-func (s *capturedTaskStream) SetHeader(metadata.MD) error   { return nil }
-func (s *capturedTaskStream) SendHeader(metadata.MD) error  { return nil }
-func (s *capturedTaskStream) SetTrailer(metadata.MD)        {}
-func (s *capturedTaskStream) Context() context.Context      { return context.Background() }
-func (s *capturedTaskStream) SendMsg(any) error             { return nil }
-func (s *capturedTaskStream) RecvMsg(any) error             { return context.Canceled }
-
-// withTaskStream attaches a TaskStream to a freshly constructed Server using the
-// new atomic accessor. The field itself is unexported (see Fix #12) precisely
-// because direct struct-literal access invited torn interface reads on hot
-// paths — tests use this helper rather than reaching in, mirroring production
-// callsites.
-func withTaskStream(s *model.Server, stream pb.NezhaService_RequestTaskServer) *model.Server {
-	s.SetTaskStream(stream)
-	return s
-}
 
 func replaceServerSharedForSecurityTest(t *testing.T, servers ...*model.Server) {
 	t.Helper()
@@ -356,7 +323,7 @@ func addServiceMonitorSecurityService(t *testing.T, ss *ServiceSentinel, service
 func serviceMonitorResult(reporter, serviceID uint64, taskType uint8, successful bool) ReportData {
 	return ReportData{
 		Reporter: reporter,
-		Data: &pb.TaskResult{
+		Data: &pb.ProbeResult{
 			Id:         serviceID,
 			Type:       uint64(taskType),
 			Delay:      12,

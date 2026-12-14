@@ -11,7 +11,7 @@ import (
 func TestServiceSentinelUpdateRejectsNonProbeTaskTypes(t *testing.T) {
 	ss := &ServiceSentinel{}
 	require.Error(t, ss.Update(nil))
-	for _, taskType := range []uint8{0, model.TaskTypeCommand, model.TaskTypeApplyConfig, model.TaskTypeExec, 255} {
+	for _, taskType := range []uint8{0, 4, 13, 15, 255} {
 		require.Error(t, ss.Update(&model.Service{Type: taskType}), "type %d must not be scheduled", taskType)
 	}
 }
@@ -22,8 +22,8 @@ func TestServiceSentinelQuarantinesInvalidPersistedTypes(t *testing.T) {
 	insert := `INSERT INTO services
 		(id, user_id, name, type, target, duration, cover, skip_servers_raw)
 		VALUES (?, 100, ?, ?, 'example.invalid:443', 3600, ?, '{}')`
-	require.NoError(t, DB.Exec(insert, 91, "legacy-command", model.TaskTypeCommand, model.ServiceCoverIgnoreAll).Error)
-	require.NoError(t, DB.Exec(insert, 92, "legacy-apply-config", model.TaskTypeApplyConfig, model.ServiceCoverIgnoreAll).Error)
+	require.NoError(t, DB.Exec(insert, 91, "legacy-command", 4, model.ServiceCoverIgnoreAll).Error)
+	require.NoError(t, DB.Exec(insert, 92, "legacy-apply-config", 13, model.ServiceCoverIgnoreAll).Error)
 	require.NoError(t, DB.Exec(insert, 93, "valid-probe", model.TaskTypeTCPPing, model.ServiceCoverIgnoreAll).Error)
 
 	require.NoError(t, ss.loadServiceHistory())

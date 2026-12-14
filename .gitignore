@@ -45,3 +45,9 @@
 /user-frontend/dist/
 /user-frontend/node_modules/
 /data-v2/
+
+*.key
+*.token
+*.pfx
+*.p12
+/dashboard
