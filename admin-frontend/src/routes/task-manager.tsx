@@ -204,7 +204,7 @@ function Manager({ base }: { base: string }) {
         })
     const chart = tab === "performance" || (tab === "history" && system)
     const counts = (key: string, v: string) => rows.filter((r) => field(r, key) === v).length
-    const canSearch = (!chart && page !== "settings" && page !== "about") || page === "components"
+    const canSearch = !chart || page === "components"
     const viewDevice = (key: string) => {
         select(key)
         go("performance")
@@ -461,7 +461,7 @@ function Manager({ base }: { base: string }) {
                     <div className="tm-inventory">
                         {values(performance)
                             .filter((r) =>
-                                [r.key, r.labels?.name, titles[r.key]]
+                                [r.key, r.labels?.name, titles[r.key.split(":")[0]]]
                                     .join(" ")
                                     .toLowerCase()
                                     .includes(search.trim().toLowerCase()),
@@ -563,7 +563,7 @@ function Manager({ base }: { base: string }) {
             )}
             {tab === "history" &&
                 (system ? (
-                    <SystemChart hidden={hidden} base={base} paused={!seconds} />
+                    <SystemChart hidden={hidden && !!seconds} base={base} paused={!seconds} />
                 ) : (
                     <Chart seconds={range} end={end} lines={lines(compare)} />
                 ))}

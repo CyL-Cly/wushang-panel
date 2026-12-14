@@ -1,6 +1,6 @@
 import type { HistoryPoint } from "@/components/task-charts"
 import { type Live, type Tab, type Trace, observe, sumRates, values } from "@/lib/task"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 export function useMonitor(base: string, tab: Tab, interval: number, system: boolean) {
     const [live, set] = useState<Live>(),
@@ -17,20 +17,18 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
     const traces = useRef(new Map<string, Trace>()),
         history = useRef<HistoryPoint[]>([]),
         send = useRef((_refresh: boolean) => {})
-    const topics =
-        tab === "history"
-            ? system
-                ? ["performance"]
-                : ["processes", "performance"]
-            : tab === "processes"
-              ? ["processes", "performance"]
-              : [tab]
+    const topics = useMemo(() => {
+        if (tab === "processes" || (tab === "history" && !system))
+            return ["processes", "performance"]
+        return [tab === "history" ? "performance" : tab]
+    }, [tab, system])
     const query = useRef({ topics, seconds })
     useEffect(() => {
         query.current = { topics, seconds }
         send.current(false)
-    }, [tab, seconds, system])
+    }, [topics, seconds])
     useEffect(() => {
+        const sessionTraces = traces.current
         let closed = false,
             ws: WebSocket,
             attempt = 0,
@@ -55,6 +53,7 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
         function subscribe(refresh = false) {
             if (ws.readyState !== 1) return
             const q = query.current
+            if (q.seconds && pendingTopics) clearPendingRefresh()
             if (!q.seconds && !refresh) {
                 clearPendingRefresh()
                 cancel()
@@ -86,7 +85,7 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
                     .then((r) => {
                         if (!closed && !r.success) {
                             closed = true
-                            traces.current.clear()
+                            sessionTraces.clear()
                             history.current = []
                             set(undefined)
                             window.location.replace("/dashboard/login")
@@ -136,7 +135,7 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
                     if (history.current.length > 3600) history.current.shift()
                 }
                 if (frame.tables.processes)
-                    observe(traces.current, frame.tables.processes, frame.session)
+                    observe(sessionTraces, frame.tables.processes, frame.session)
                 set((prev) => ({
                     ...frame,
                     tables: {
@@ -161,7 +160,7 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
             clearInterval(timer)
             clearTimeout(retry)
             ws.close()
-            traces.current.clear()
+            sessionTraces.clear()
             history.current = []
         }
     }, [base])

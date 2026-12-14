@@ -213,12 +213,7 @@ export function ResourceStrip({
                         title={device?.labels?.name ?? "暂无设备数据"}
                     >
                         <span className="tm-scale">
-                            {m && ceiling
-                                ? format(metric === "io" ? "io" : metric, ceiling).replace(
-                                      /\.0(?=%| )/,
-                                      "",
-                                  )
-                                : ""}
+                            {m && ceiling ? format(metric, ceiling).replace(/\.0(?=%| )/, "") : ""}
                         </span>
                         <span className="tm-kind">
                             <i style={{ background: colors[kind] }} />

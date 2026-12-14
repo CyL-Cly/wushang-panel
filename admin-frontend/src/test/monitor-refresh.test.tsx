@@ -80,6 +80,34 @@ afterEach(() => {
 })
 
 describe("visibility-aware subscriptions", () => {
+    it("records combined disk and network throughput for the resource strip", () => {
+        vi.stubGlobal("WebSocket", MockWebSocket)
+        const { result, unmount } = renderHook(() => useMonitor("1/", "processes", 1, false))
+        const socket = MockWebSocket.instances[0]
+        act(() => socket.open())
+        act(() =>
+            socket.message(
+                frame({
+                    performance: {
+                        at: 123,
+                        revision: 1,
+                        rows: {
+                            "disk:a": {
+                                key: "disk:a",
+                                metrics: { read: 1024, write: 0, busy: 12 },
+                            },
+                            "disk:b": { key: "disk:b", metrics: { read: 0, write: 200, busy: 7 } },
+                        },
+                    },
+                }),
+            ),
+        )
+        const devices = result.current.history[0].devices
+        expect(devices["summary:disk"]).toEqual({ read: 1024, write: 200, io: 1224, busy: 12 })
+        expect(devices["summary:net"]).toEqual({ rx: 1, tx: 2, io: 3 })
+        unmount()
+    })
+
     it("keeps the same socket and topics active past 30 seconds and restores the chosen interval", () => {
         vi.useFakeTimers()
         vi.stubGlobal("WebSocket", MockWebSocket)
@@ -134,6 +162,25 @@ describe("visibility-aware subscriptions", () => {
 })
 
 describe("paused manual monitor refresh", () => {
+    it("does not cancel a resumed stream when a manual request is outstanding", () => {
+        vi.useFakeTimers()
+        vi.stubGlobal("WebSocket", MockWebSocket)
+        const { result, rerender, unmount } = renderHook(
+            (n: number) => useMonitor("1/", "processes", n, false),
+            { initialProps: 0 },
+        )
+        const socket = MockWebSocket.instances[0]
+        act(() => socket.open())
+        socket.sent.length = 0
+        act(() => result.current.refresh())
+        rerender(2)
+        act(() => socket.message(frame({ processes: table(1), performance: table(1) })))
+        act(() => vi.advanceTimersByTime(15000))
+        expect(socket.unsubscribeCount()).toBe(0)
+        expect(JSON.parse(socket.sent.at(-1)!).seconds).toBe(2)
+        unmount()
+    })
+
     it("waits for every requested topic before unsubscribing", () => {
         vi.stubGlobal("WebSocket", MockWebSocket)
         const { result, socket, unmount } = renderPausedMonitor()

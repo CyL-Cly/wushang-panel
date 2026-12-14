@@ -192,6 +192,11 @@ export function TaskTable({
             ? ["TCP", "UDP", "IPv4", "IPv6", "LISTEN", "ESTABLISHED"]
             : Array.from(new Set(rows.map((r) => r.labels?.status).filter(Boolean)))
     const current = selected ? list.find((item) => item.row.key === selected) : undefined
+    function toggleGroup(group: string) {
+        const next = new Set(fold)
+        if (!next.delete(group)) next.add(group)
+        toggle(next)
+    }
     const controls = (
         <>
             {(processes || tab === "connections") && (
@@ -367,12 +372,8 @@ export function TaskTable({
                                     style={{ ...style, top: (start + i) * rowHeight }}
                                     key={r.key}
                                     onClick={() => {
-                                        if (group) {
-                                            const f = new Set(fold)
-                                            if (f.has(group)) f.delete(group)
-                                            else f.add(group)
-                                            toggle(f)
-                                        }
+                                        if (group && (!processes || !cols.includes("name")))
+                                            toggleGroup(group)
                                         if (!group || processes) onPick(r)
                                     }}
                                     onDoubleClick={() => !group && jump(r)}
@@ -423,9 +424,7 @@ export function TaskTable({
                                                             aria-expanded={fold.has(group)}
                                                             onClick={(e) => {
                                                                 e.stopPropagation()
-                                                                const f = new Set(fold)
-                                                                if (!f.delete(group)) f.add(group)
-                                                                toggle(f)
+                                                                toggleGroup(group)
                                                             }}
                                                         >
                                                             {fold.has(group) ? (

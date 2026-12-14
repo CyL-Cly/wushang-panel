@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { type Trace, arrange, chartScales, chartY, format, observe } from "../lib/task"
+import { type Trace, arrange, chartScales, chartY, field, format, observe } from "../lib/task"
 
 const row = (pid: number, ppid: number) => ({
     key: String(pid),
@@ -14,6 +14,25 @@ test("tree handles cycles and application groups are collapsible", () => {
     expect(arrange(rows, "groups", new Set(["app"]))).toHaveLength(4)
     expect(format("cpu", 0)).not.toEqual(format("cpu"))
 })
+test("groups sort by total usage and I/O preserves zero vs missing samples", () => {
+    const app = (key: string, name: string, read: number) => ({
+        key,
+        labels: { name },
+        metrics: { read, write: 0 },
+    })
+    const rows = [app("1", "single", 900), app("2", "multi", 512), app("3", "multi", 512)]
+    const list = arrange(
+        rows,
+        "groups",
+        new Set(),
+        (a, b) => Number(field(b, "io")) - Number(field(a, "io")),
+    )
+    expect(list[0].members).toHaveLength(2)
+    expect(format("io", field(list[0].row, "io"))).toBe("1.0 KB/s")
+    expect(field(app("4", "idle", 0), "io")).toBe(0)
+    expect(field(row(5, 1), "io")).toBeUndefined()
+})
+
 test("observation is bounded, decimated by time and scoped to one instance", () => {
     const history = new Map<string, Trace>()
     for (let at = 0; at <= 2000000; at += 2000)
