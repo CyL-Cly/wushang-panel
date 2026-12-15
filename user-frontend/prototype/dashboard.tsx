@@ -1,4 +1,3 @@
-import { geoEquirectangular, geoPath } from "d3-geo";
 import {
 	Activity,
 	ArrowDown,
@@ -9,9 +8,7 @@ import {
 	ChartSpline,
 	ChevronRight,
 	Cpu,
-	Globe2,
 	HardDrive,
-	Maximize2,
 	MemoryStick,
 	Network,
 	Plus,
@@ -20,8 +17,7 @@ import {
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
-import { memo, useId, useMemo, useState } from "react";
-import { geoJsonString } from "../src/lib/geo-json-string";
+import { useId, useState } from "react";
 import { displayFields, locations, type Machine } from "./data";
 
 export function Wave({
@@ -91,140 +87,25 @@ export function Wave({
 	);
 }
 
-const projection = geoEquirectangular()
-	.scale(450 / Math.PI / 2)
-	.translate([225, 108]);
-const Land = memo(function Land() {
-	const dots = useMemo(() => {
-		const canvas = document.createElement("canvas");
-		canvas.width = 450;
-		canvas.height = 183;
-		const ctx = canvas.getContext("2d");
-		if (!ctx) return "";
-		geoPath(projection, ctx)(JSON.parse(geoJsonString));
-		ctx.fill();
-		const pixels = ctx.getImageData(0, 0, 450, 183).data;
-		let d = "";
-		for (let y = 3; y < 182; y += 3.5)
-			for (let x = 0; x < 450; x += 3.5)
-				if (pixels[(Math.floor(y) * 450 + Math.floor(x)) * 4 + 3] > 90)
-					d += `M${x},${y}h.01`;
-		return d;
-	}, []);
-	return (
-		<path
-			d={dots}
-			stroke="var(--land)"
-			strokeWidth="2.45"
-			strokeLinecap="round"
-		/>
-	);
-});
-
-export function World({
-	list,
-	open,
-}: {
-	list: Machine[];
-	open: (m: Machine) => void;
-}) {
-	const points = list.map((m) => {
-		const l = locations[m.place];
-		const [x, y] = projection([l.lon, l.lat]) ?? [0, 0];
-		return { x, y, m };
-	});
-	return (
-		<svg viewBox="0 0 450 183" className="world" aria-label="服务器分布地图">
-			<Land />
-			{points.slice(1, 7).map(({ x, y, m }) => (
-				<path
-					key={m.id}
-					d={
-						"M" +
-						x +
-						"," +
-						y +
-						" Q" +
-						(x + points[0].x) / 2 +
-						"," +
-						(Math.min(y, points[0].y) - Math.abs(x - points[0].x) * 0.24) +
-						" " +
-						points[0].x +
-						"," +
-						points[0].y
-					}
-					fill="none"
-					stroke="var(--blue)"
-					strokeOpacity=".46"
-					strokeDasharray="3 3"
-					strokeWidth="1.2"
-				/>
-			))}
-			{points.map(({ x, y, m }) => (
-				<g
-					key={m.id}
-					className="pin"
-					transform={`translate(${x} ${y})`}
-					onClick={() => open(m)}
-					style={{ color: m.offline ? "var(--orange)" : "var(--blue)" }}
-				>
-					<title>{m.name}</title>
-					<circle r="10" fill="currentColor" opacity=".17" />
-					<circle
-						r="4.5"
-						stroke="white"
-						strokeWidth="1.5"
-						fill="currentColor"
-					/>
-				</g>
-			))}
-		</svg>
-	);
-}
 const resources = ["CPU", "内存", "磁盘"];
 const colors = ["blue", "purple", "teal"];
 const icons = [Cpu, MemoryStick, HardDrive];
 const values = (m: Machine) => [m.cpu, m.mem, m.storage];
 const speeds = (n: number) => n.toFixed(1);
-export function Overview({
-	list,
-	open,
-	expand,
-}: {
-	list: Machine[];
-	open: (m: Machine) => void;
-	expand: () => void;
-}) {
+export function Overview({ list }: { list: Machine[] }) {
 	const online = list.filter((m) => !m.offline);
 	const sum = (key: "up" | "down" | "traffic") =>
 		list.reduce((s, m) => s + m[key], 0);
 	const capacity = (m: Machine) => [m.cores, m.ram, m.disk];
 	return (
 		<section className="overview">
-			<article className="panel map">
-				<h3>
-					<Globe2 />
-					全球分布{" "}
-					<button aria-label="展开地图" className="plain icon" onClick={expand}>
-						<Maximize2 size={16} />
-					</button>
-				</h3>
-				<World list={list} open={open} />
-				<div className="map-caption">
-					<span>
-						<i />
-						{online.length} 在线
-					</span>
-					<span>
-						<i />
-						{list.length - online.length} 离线
-					</span>
-				</div>
-			</article>
 			<article className="panel usage">
 				<h3>
 					<ChartNoAxesCombined />
-					资源使用率
+					资源使用率{" "}
+					<small className="fleet-count">
+						{online.length} 在线 · {list.length - online.length} 离线
+					</small>
 				</h3>
 				{resources.map((label, i) => {
 					const Icon = icons[i];

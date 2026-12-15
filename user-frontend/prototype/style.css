@@ -35,7 +35,6 @@ body:has(dialog[open]) {
 	--teal: #0ab99f;
 	--orange: #ff9031;
 	--green: #0eb77d;
-	--land: #abc9f4;
 	--shadow: 0 4px 16px #273c6206, 0 1px 3px #273c6207;
 	--glass: #ffffffdf;
 	--dim: #f7f9fc;
@@ -58,7 +57,6 @@ body:has(dialog[open]) {
 	--purple: #ac8aff;
 	--teal: #25cfb2;
 	--green: #2cd897;
-	--land: #396199;
 	--shadow: 0 5px 16px #0001;
 	--glass: #1a1e29ee;
 	--dim: #232734;
@@ -202,8 +200,6 @@ em {
 .row,
 .live,
 .state,
-.map-caption,
-.map-caption span,
 .search,
 .servers-head,
 .groups,
@@ -426,7 +422,7 @@ i {
 	gap: 18px;
 }
 .overview {
-	grid-template-columns: 1.2fr 0.94fr 1fr;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .overview .panel {
 	padding: 21px 23px;
@@ -438,59 +434,9 @@ i {
 .overview h3 {
 	height: 24px;
 }
-.map {
-	background: linear-gradient(
-		158deg,
-		var(--surface) 8%,
-		color-mix(in srgb, var(--blue) 7%, var(--surface))
-	);
-	position: relative;
-	overflow: hidden;
-}
-.map h3 {
-	z-index: 1;
-}
-.map h3 button {
+.fleet-count {
 	margin-left: auto;
-	color: var(--sub);
-	width: 30px;
-	height: 30px;
-	margin-right: -6px;
-}
-.map .world {
-	width: 100%;
-	height: 72%;
-	position: absolute;
-	left: 0;
-	top: 19%;
-	padding-inline: 12px;
-}
-.pin {
-	cursor: pointer;
-}
-.pin circle:first-of-type {
-	animation: pulse 3s infinite;
-	transform-origin: center;
-	transform-box: fill-box;
-}
-.pin:hover circle:last-of-type {
-	r: 7px;
-}
-.map-caption {
-	gap: 15px;
-	font-size: 12px;
-	color: var(--sub);
-	z-index: 1;
-	pointer-events: none;
-}
-.map-caption span {
-	gap: 7px;
-}
-.map-caption i {
-	color: var(--blue);
-}
-.map-caption span + span i {
-	color: var(--orange);
+	letter-spacing: 0;
 }
 .usage-line {
 	gap: 10px;
@@ -1207,12 +1153,6 @@ button.switch[aria-checked="true"]:hover {
 		transform: none;
 	}
 }
-@keyframes pulse {
-	50% {
-		transform: scale(1.36);
-		opacity: 0.08;
-	}
-}
 @media (min-width: 1650px) {
 	.cards {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1231,7 +1171,7 @@ button.switch[aria-checked="true"]:hover {
 		gap: 14px;
 	}
 	.overview {
-		grid-template-columns: 1.05fr 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.usage-line .wave {
 		width: 32%;
@@ -1242,15 +1182,8 @@ button.switch[aria-checked="true"]:hover {
 	.cards {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-	.overview .map {
-		grid-column: 1 / -1;
-		height: 245px;
-	}
-	.overview .map .world {
-		height: 84%;
-		top: 8%;
-	}
-	.overview article:not(.map) {
+
+	.overview .panel {
 		height: 218px;
 	}
 	.details {
@@ -1410,18 +1343,9 @@ button.switch[aria-checked="true"]:hover {
 		gap: 10px;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1.07fr);
 	}
-	.overview .map {
-		height: 204px;
-		padding: 15px;
-	}
-	.overview .map .world {
-		top: 18%;
-		height: 72%;
-		padding-inline: 6px;
-	}
-	.map-caption {
-		font-size: 10px;
-		gap: 10px;
+
+	.fleet-count {
+		display: none;
 	}
 	.overview h3 {
 		font-size: 14px;
@@ -1431,7 +1355,7 @@ button.switch[aria-checked="true"]:hover {
 		width: 16px;
 		height: 16px;
 	}
-	.overview article:not(.map) {
+	.overview .panel {
 		padding: 12px;
 		height: 179px;
 	}

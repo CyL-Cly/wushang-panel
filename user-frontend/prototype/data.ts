@@ -1,14 +1,14 @@
-﻿import { AU, BR, DE, GB, HK, JP, SG, US } from "country-flag-icons/react/3x2";
+import { AU, BR, DE, GB, HK, JP, SG, US } from "country-flag-icons/react/3x2";
 
 export const locations = [
-	{ name: "新加坡", flag: SG, lon: 103, lat: 1, group: "亚太" },
-	{ name: "东京", flag: JP, lon: 140, lat: 36, group: "亚太" },
-	{ name: "法兰克福", flag: DE, lon: 9, lat: 50, group: "欧洲" },
-	{ name: "洛杉矶", flag: US, lon: -118, lat: 34, group: "美洲" },
-	{ name: "香港", flag: HK, lon: 114, lat: 22, group: "亚太" },
-	{ name: "伦敦", flag: GB, lon: -0.1, lat: 51, group: "欧洲" },
-	{ name: "悉尼", flag: AU, lon: 151, lat: -34, group: "大洋洲" },
-	{ name: "圣保罗", flag: BR, lon: -46, lat: -23, group: "美洲" },
+	{ name: "新加坡", flag: SG, group: "亚太" },
+	{ name: "东京", flag: JP, group: "亚太" },
+	{ name: "法兰克福", flag: DE, group: "欧洲" },
+	{ name: "洛杉矶", flag: US, group: "美洲" },
+	{ name: "香港", flag: HK, group: "亚太" },
+	{ name: "伦敦", flag: GB, group: "欧洲" },
+	{ name: "悉尼", flag: AU, group: "大洋洲" },
+	{ name: "圣保罗", flag: BR, group: "美洲" },
 ];
 export const machines = locations.map((place, id) => ({
 	id,

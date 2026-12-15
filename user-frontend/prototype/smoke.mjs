@@ -48,6 +48,7 @@ try {
 	await p.goto(url.href);
 	assert.equal(await p.locator("button.card").count(), 8);
 	assert.equal(await p.getByText("告警中心").count(), 0);
+	assert.equal(await p.locator(".overview article").count(), 2);
 	await snap("desktop");
 	for (const w of [
 		320, 360, 375, 412, 620, 680, 768, 1024, 1060, 1280, 1680, 393,
@@ -130,8 +131,9 @@ try {
 	await click("监控概览");
 	await p.locator(".card").first().click();
 	await click("任务管理器", p.locator("main"));
-	await click("观察", p.locator(".list"));
-	await click("观察", p.locator(".tabs"));
+	await click("观察");
+	await click("历史");
+	await click("进程观察");
 	assert.equal(await p.getByText("取消观察").count(), 1);
 	await click("监控概览");
 	await click("主题与背景");
@@ -140,6 +142,8 @@ try {
 	await click("完成");
 	await p.waitForTimeout(2700);
 	await snap("dark");
+	await click("任务管理器");
+	await exercise();
 	await click("admin");
 	await click("退出登录");
 	assert.equal(await p.getByText("告警中心").count(), 0);
@@ -147,6 +151,75 @@ try {
 	assert.ok((await pref("rules"))[0].enabled);
 	assert.deepEqual(errors, []);
 	console.log("Prototype smoke test passed");
+	async function exercise() {
+		await fits(1680, 1020);
+		const machine = p.getByLabel("选择机器");
+		await machine.selectOption("2");
+		await snap("process");
+		await click("展开 WebView2");
+		await p.getByLabel("任务搜索").fill("dwm");
+		assert.equal(await p.locator(".tm-data tbody tr").count(), 1);
+		await p.locator(".tm-data tbody tr").first().click();
+		await click("观察");
+		await click("性能");
+		await snap("performance");
+		await click("详情");
+		assert.equal(await p.locator(".tm-cores > div").count(), 16);
+		await click("概览");
+		await p.locator(".tm-devices button").nth(1).click();
+		await click("暂停刷新");
+		await click("继续刷新");
+		await click("启动");
+		await snap("startup");
+		const first = p.locator('.tm-start [role="switch"]').first();
+		await first.click();
+		assert.equal(await first.getAttribute("aria-checked"), "false");
+		await click("历史");
+		await snap("history");
+		await p.getByLabel("历史时间范围").selectOption("900");
+		await click("进程观察");
+		assert.equal(await p.locator(".tm-rank tbody tr").count(), 1);
+		await click("系统历史");
+		await fits(393, 852);
+		await snap("history-mobile");
+		await click("进程");
+		await click("关闭详情");
+		await snap("process-mobile");
+		await p.locator(".tm-data tbody tr").first().click();
+		await click("结束进程");
+		await click("确认结束");
+		await click("性能");
+		await snap("performance-mobile");
+		await click("启动");
+		await snap("startup-mobile");
+		for (const w of [320, 375, 768, 1024, 1280]) {
+			await fits(w);
+			for (const name of [
+				"进程",
+				"性能",
+				"服务",
+				"启动",
+				"连接",
+				"历史",
+				"组件",
+				"设置",
+				"关于",
+			]) {
+				await click(name);
+				assert.equal(
+					await p
+						.locator(".tm")
+						.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+					true,
+					name + w,
+				);
+			}
+		}
+		await machine.selectOption("7");
+		await click("性能");
+		assert.equal(await p.getByText(/服务器离线/).count(), 1);
+		await click("监控概览");
+	}
 } finally {
 	await browser.close();
 }

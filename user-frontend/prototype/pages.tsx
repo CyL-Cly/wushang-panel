@@ -1,9 +1,6 @@
 import {
-	Activity,
 	BellPlus,
 	CheckCircle2,
-	Eye,
-	EyeOff,
 	Globe,
 	Layers,
 	MonitorCog,
@@ -33,7 +30,7 @@ export function Detail({
 		`${m.cpu}%`,
 		`${m.mem}%`,
 		`${m.storage}%`,
-		`${m.down} MB/s`,
+		`${m.down.toFixed(1)} MB/s`,
 		`${m.latency} ms`,
 	][["CPU", "内存", "磁盘", "下行", "延迟"].indexOf(metric)];
 	return (
@@ -111,100 +108,6 @@ export function Detail({
 		</>
 	);
 }
-export function Tasks({
-	m,
-	list,
-	select,
-}: {
-	m: Machine;
-	list: Machine[];
-	select: (m: Machine) => void;
-}) {
-	const [tab, set] = useState("进程");
-	const [watch, change] = useState<string[]>([]);
-	const programs = m.os.includes("Windows")
-		? ["System", "explorer.exe", "svchost.exe", "wushang.exe"]
-		: ["nginx", "postgres", "containerd", "wushang-agent", "sshd", "systemd"];
-	return (
-		<>
-			<div className="toolbar">
-				<select
-					aria-label="选择机器"
-					value={m.id}
-					onChange={(e) =>
-						select(list.find((x) => x.id === +e.target.value) ?? m)
-					}
-				>
-					{list.map((x) => (
-						<option key={x.id} value={x.id}>
-							{x.name}
-						</option>
-					))}
-				</select>
-				<Tabs
-					items={["进程", "性能", "服务", "启动项", "网络", "观察"]}
-					current={tab}
-					choose={set}
-				/>
-			</div>
-			{m.offline ? (
-				<div className="panel empty">服务器离线</div>
-			) : tab === "性能" ? (
-				<div className="cards">
-					{["CPU", "内存", "磁盘"].map((v, i) => (
-						<article className="panel graph" key={v}>
-							<h3>
-								{v} · {[m.cpu, m.mem, m.storage][i]}%
-							</h3>
-							<Wave color={["blue", "purple", "teal"][i]} seed={i + m.id} />
-						</article>
-					))}
-				</div>
-			) : (
-				<div className="panel list">
-					{programs.map((p, i) => {
-						const key = m.id + p;
-						const seen = watch.includes(key);
-						if (tab === "观察" && !seen) return null;
-						const process = tab === "进程" || tab === "观察";
-						return (
-							<div className="row wrap" key={p}>
-								<Activity className="blue" />
-								<div className="grow">
-									<b>{p}</b>
-									<small>PID {310 + i * 138 + m.id}</small>
-								</div>
-								{process ? (
-									<>
-										<span>CPU {(m.cpu / (i + 2)).toFixed(1)}%</span>
-										<small>{((m.mem * 26) / (i + 1)).toFixed(1)} MB</small>
-										<button onClick={() => change(flip(watch, key))}>
-											{seen ? <EyeOff /> : <Eye />}
-											{seen ? "取消观察" : "观察"}
-										</button>
-									</>
-								) : tab === "网络" ? (
-									<span>
-										TCP · {8000 + i} · {i + 3} 个连接
-									</span>
-								) : (
-									<span className="teal">
-										{tab === "服务" ? "运行中" : "已启用"}
-									</span>
-								)}
-							</div>
-						);
-					})}
-					{tab === "观察" &&
-						!programs.some((p) => watch.includes(m.id + p)) && (
-							<p className="empty">在进程列表选择要观察的进程</p>
-						)}
-				</div>
-			)}
-		</>
-	);
-}
-
 export function Services() {
 	const [item, set] = useState(0);
 	return (

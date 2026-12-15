@@ -3,7 +3,6 @@ import {
 	ArrowLeft,
 	Bell,
 	Check,
-	ChevronRight,
 	ImagePlus,
 	LayoutGrid,
 	LogOut,
@@ -21,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Alerts, alertTabs, Editor } from "./alerts";
 import { CheckMark, flip, Modal, Tabs, Toggle } from "./controls";
-import { Flag, Overview, Servers, World } from "./dashboard";
+import { Flag, Overview, Servers } from "./dashboard";
 import {
 	displayFields,
 	freshRule,
@@ -34,8 +33,9 @@ import {
 	type Machine,
 	type Rule,
 } from "./data";
-import { Detail, Management, Services, Tasks } from "./pages";
+import { Detail, Management, Services } from "./pages";
 import "./style.css";
+import { Tasks } from "./tasks";
 
 const pages = [
 	"监控概览",
@@ -314,141 +314,161 @@ function App() {
 						bg === backgrounds[2] && image ? `url(${image})` : undefined,
 				}}
 			/>
-			<aside className={expanded ? "expanded" : ""}>
-				<button className="brand" onClick={() => go(0)}>
-					<Logo />
-					<strong>Wushang</strong>
-				</button>
-				<nav>{nav}</nav>
-				<div className="spacer" />
-				<button className="navbtn" onClick={appearance} aria-label="外观设置">
-					<Palette />
-					<span>外观设置</span>
-				</button>
-				<button
-					className="navbtn"
-					onClick={() => expand(!expanded)}
-					aria-label="固定侧栏"
-				>
-					<PanelLeft />
-					<span>{expanded ? "收起侧栏" : "固定侧栏"}</span>
-				</button>
-			</aside>
-			{expanded && <div className="veil" onClick={() => expand(false)} />}
-			<main>
-				<header className="top row">
-					{page === 5 && (
-						<button
-							className="icon"
-							aria-label="返回首页"
-							onClick={() => go(0)}
-						>
-							<ArrowLeft />
+			{admin && page === 3 ? (
+				<Tasks
+					m={selected}
+					list={machines}
+					select={select}
+					back={() => go(0)}
+					detail={() => open(selected)}
+					dark={isDark}
+					toggleTheme={() => setTheme(isDark ? themes[0] : themes[1])}
+				/>
+			) : (
+				<>
+					<aside className={expanded ? "expanded" : ""}>
+						<button className="brand" onClick={() => go(0)}>
+							<Logo />
+							<strong>Wushang</strong>
 						</button>
-					)}
-					<h1>{pages[page]}</h1>
-					<div className="live">
-						<i />
-						模拟数据
-						<span>
-							{new Date(time).toLocaleTimeString("zh-CN", { hour12: false })}
-						</span>
+						<nav>{nav}</nav>
+						<div className="spacer" />
+						<button
+							className="navbtn"
+							onClick={appearance}
+							aria-label="外观设置"
+						>
+							<Palette />
+							<span>外观设置</span>
+						</button>
+						<button
+							className="navbtn"
+							onClick={() => expand(!expanded)}
+							aria-label="固定侧栏"
+						>
+							<PanelLeft />
+							<span>{expanded ? "收起侧栏" : "固定侧栏"}</span>
+						</button>
+					</aside>
+					{expanded && <div className="veil" onClick={() => expand(false)} />}
+					<main>
+						<header className="top row">
+							{page === 5 && (
+								<button
+									className="icon"
+									aria-label="返回首页"
+									onClick={() => go(0)}
+								>
+									<ArrowLeft />
+								</button>
+							)}
+							<h1>{pages[page]}</h1>
+							<div className="live">
+								<i />
+								模拟数据
+								<span>
+									{new Date(time).toLocaleTimeString("zh-CN", {
+										hour12: false,
+									})}
+								</span>
+							</div>
+							<div className="spacer" />
+							<button
+								className="icon bell"
+								aria-label={`当前告警 ${active.length}`}
+								title={`当前告警 ${active.length}`}
+								onClick={() => {
+									choose(alertTabs[0]);
+									admin ? go(2) : show("当前告警");
+								}}
+							>
+								<Bell />
+								{active.length > 0 && <sup>{active.length}</sup>}
+							</button>
+							<button
+								className="icon"
+								onClick={appearance}
+								aria-label="主题与背景"
+							>
+								{isDark ? <Moon /> : <Sun />}
+							</button>
+							<button
+								className={admin ? "account" : "primary account"}
+								onClick={account}
+							>
+								<UserRound />
+								{admin ? "admin" : "登录"}
+							</button>
+						</header>
+						<div className="page" key={page}>
+							{page === 0 && (
+								<>
+									<Overview list={live} />
+									<Servers
+										list={live}
+										alertCenter={
+											admin
+												? () => {
+														choose(alertTabs[0]);
+														go(2);
+													}
+												: undefined
+										}
+										active={active.map((e) => e.mid)}
+										fields={fields}
+										open={open}
+										customize={() => show("卡片显示设置")}
+										add={admin ? () => show("添加服务器") : undefined}
+									/>
+								</>
+							)}
+							{page === 1 && <Services />}
+							{admin && page === 2 && (
+								<Alerts
+									machines={machines}
+									rules={rules}
+									events={events}
+									now={time}
+									tab={tab}
+									choose={choose}
+									edit={edit}
+									updateRule={save}
+									simulate={simulate}
+									change={update}
+									remove={(r) => {
+										focus(r);
+										show("删除规则");
+									}}
+								/>
+							)}
+
+							{admin && page === 4 && <Management list={machines} />}
+							{page === 5 && (
+								<Detail
+									m={live.find((m) => m.id === selected.id) ?? selected}
+									tasks={admin ? () => go(3) : undefined}
+									alert={
+										admin ? () => edit(freshRule([selected.id])) : undefined
+									}
+								/>
+							)}
+						</div>
+					</main>
+					<div className="mobilebar">
+						{nav.slice(0, 4)}
+						<button className="navbtn" onClick={() => show("更多")}>
+							<Menu />
+							<span>更多</span>
+						</button>
 					</div>
-					<div className="spacer" />
-					<button
-						className="icon bell"
-						aria-label={`当前告警 ${active.length}`}
-						title={`当前告警 ${active.length}`}
-						onClick={() => {
-							choose(alertTabs[0]);
-							admin ? go(2) : show("当前告警");
-						}}
-					>
-						<Bell />
-						{active.length > 0 && <sup>{active.length}</sup>}
-					</button>
-					<button className="icon" onClick={appearance} aria-label="主题与背景">
-						{isDark ? <Moon /> : <Sun />}
-					</button>
-					<button
-						className={admin ? "account" : "primary account"}
-						onClick={account}
-					>
-						<UserRound />
-						{admin ? "admin" : "登录"}
-					</button>
-				</header>
-				<div className="page" key={page}>
-					{page === 0 && (
-						<>
-							<Overview
-								list={live}
-								open={open}
-								expand={() => show("全球分布")}
-							/>
-							<Servers
-								list={live}
-								alertCenter={
-									admin
-										? () => {
-												choose(alertTabs[0]);
-												go(2);
-											}
-										: undefined
-								}
-								active={active.map((e) => e.mid)}
-								fields={fields}
-								open={open}
-								customize={() => show("卡片显示设置")}
-								add={admin ? () => show("添加服务器") : undefined}
-							/>
-						</>
-					)}
-					{page === 1 && <Services />}
-					{admin && page === 2 && (
-						<Alerts
-							machines={machines}
-							rules={rules}
-							events={events}
-							now={time}
-							tab={tab}
-							choose={choose}
-							edit={edit}
-							updateRule={save}
-							simulate={simulate}
-							change={update}
-							remove={(r) => {
-								focus(r);
-								show("删除规则");
-							}}
-						/>
-					)}
-					{admin && page === 3 && (
-						<Tasks m={selected} list={machines} select={select} />
-					)}
-					{admin && page === 4 && <Management list={machines} />}
-					{page === 5 && (
-						<Detail
-							m={live.find((m) => m.id === selected.id) ?? selected}
-							tasks={admin ? () => go(3) : undefined}
-							alert={admin ? () => edit(freshRule([selected.id])) : undefined}
-						/>
-					)}
-				</div>
-			</main>
-			<div className="mobilebar">
-				{nav.slice(0, 4)}
-				<button className="navbtn" onClick={() => show("更多")}>
-					<Menu />
-					<span>更多</span>
-				</button>
-			</div>
+				</>
+			)}
 			{modal && (
 				<Modal
 					key={modal}
 					title={modal}
 					close={close}
-					wide={["全球分布", "新建规则", "编辑规则"].includes(modal)}
+					wide={["新建规则", "编辑规则"].includes(modal)}
 				>
 					{modal === "登录" && (
 						<div className="formbody center">
@@ -534,20 +554,6 @@ function App() {
 							<button className="primary" onClick={account}>
 								登录
 							</button>
-						</div>
-					)}
-					{modal === "全球分布" && (
-						<div className="formbody">
-							<World list={machines} open={open} />
-							<div className="choices">
-								{machines.map((m) => (
-									<button key={m.id} onClick={() => open(m)}>
-										<Flag m={m} />
-										{m.name}
-										<ChevronRight size={15} />
-									</button>
-								))}
-							</div>
 						</div>
 					)}
 					{modal === "外观设置" && (

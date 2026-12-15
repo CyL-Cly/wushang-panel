@@ -1,7 +1,7 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-const html = readFileSync(new URL("./dist/index.html", import.meta.url));
+const path = new URL("./dist/index.html", import.meta.url);
 const server = createServer((req, res) => {
 	if (req.url !== "/" || !["GET", "HEAD"].includes(req.method)) {
 		res.writeHead(404).end();
@@ -14,7 +14,7 @@ const server = createServer((req, res) => {
 		"Content-Security-Policy":
 			"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; frame-ancestors 'none'; form-action 'none'",
 	});
-	res.end(html);
+	res.end(readFileSync(path));
 });
 server.listen(Number(process.argv[2] ?? 4187), "127.0.0.1", () =>
 	console.log(`Wushang http://127.0.0.1:${server.address().port}/`),
