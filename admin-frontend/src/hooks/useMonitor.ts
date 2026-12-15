@@ -2,7 +2,7 @@ import type { HistoryPoint } from "@/components/task-charts"
 import { type Live, type Tab, type Trace, observe, sumRates, values } from "@/lib/task"
 import { useEffect, useMemo, useRef, useState } from "react"
 
-export function useMonitor(base: string, tab: Tab, interval: number, system: boolean) {
+export function useMonitor(base: string, tab: Tab, interval: number, _system?: boolean) {
     const [live, set] = useState<Live>(),
         [online, status] = useState(false),
         [stale, expire] = useState(false),
@@ -18,10 +18,10 @@ export function useMonitor(base: string, tab: Tab, interval: number, system: boo
         history = useRef<HistoryPoint[]>([]),
         send = useRef((_refresh: boolean) => {})
     const topics = useMemo(() => {
-        if (tab === "processes" || (tab === "history" && !system))
-            return ["processes", "performance"]
-        return [tab === "history" ? "performance" : tab]
-    }, [tab, system])
+        // 历史页的“最新的进程”依赖进程级采样，因此系统历史模式也订阅 processes。
+        if (tab === "processes" || tab === "history") return ["processes", "performance"]
+        return [tab]
+    }, [tab])
     const query = useRef({ topics, seconds })
     useEffect(() => {
         query.current = { topics, seconds }

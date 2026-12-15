@@ -96,6 +96,7 @@ export const titles: Record<string, string> = {
     description: "描述",
     mode: "启动类型",
     source: "来源",
+    trend: "趋势 · CPU",
     local: "本地地址",
     remote: "远程地址",
     port: "本地端口",
@@ -159,7 +160,7 @@ export const titles: Record<string, string> = {
     kernel: "内核",
     swap: "交换空间",
 }
-export const palette = ["#38ccea", "#a28bfa", "#f5b745", "#43d294", "#f47daf", "#b1d349", "#ed8357"]
+export const palette = ["#46cff4", "#9b8cff", "#f4b446", "#4fd18b", "#ff7aa8", "#b1d349", "#ed8357"]
 export const values = (t?: Table) => Object.values(t?.rows ?? {})
 export function sumRates(a?: number, b?: number) {
     return a === undefined || b === undefined ? undefined : a + b
@@ -168,26 +169,38 @@ export function field(r: Row, k: string) {
     if (k === "io") return sumRates(r.metrics?.read, r.metrics?.write)
     return r.metrics?.[k] ?? r.labels?.[k]
 }
+// 状态点：运行中 / 监听 / 已启用 / 已建立 视为“正常”，其余为灰点。
+export function stateOk(v: unknown) {
+    return ["running", "LISTEN", "enabled", "ESTABLISHED", "up", "registered"].includes(String(v))
+}
+const words: Record<string, string> = {
+    enabled: "已启用",
+    disabled: "已禁用",
+    running: "运行中",
+    stopped: "已停止",
+    paused: "已暂停",
+    failed: "异常",
+    registered: "已注册",
+    pending: "切换中",
+    auto: "自动",
+    delayed: "自动（延迟启动）",
+    manual: "手动",
+    boot: "开机时",
+    logon: "登录时",
+    LISTEN: "监听",
+    ESTABLISHED: "已建立",
+    up: "已连接",
+    down: "已断开",
+    AC: "接通电源",
+    DC: "电池供电",
+    SCM: "服务管理器",
+    Run: "注册表",
+    Startup: "启动文件夹",
+    "Task Scheduler": "计划任务",
+}
 export function format(k: string, v?: number | string): string {
     if (v === undefined || v === "") return "—"
-    if (typeof v === "string")
-        return (
-            (
-                {
-                    enabled: "已启用",
-                    disabled: "已禁用",
-                    running: "运行中",
-                    stopped: "已停止",
-                    failed: "异常",
-                    registered: "已注册",
-                    auto: "自动",
-                    manual: "手动",
-                    LISTEN: "监听",
-                    ESTABLISHED: "已建立",
-                    pending: "切换中",
-                } as Record<string, string>
-            )[v] ?? v
-        )
+    if (typeof v === "string") return words[v] ?? v
     if (["first", "started"].includes(k)) return new Date(v * 1000).toLocaleString()
     if (k === "uptime")
         return `${Math.floor(v / 3600)}h ${Math.floor(v / 60) % 60}m ${Math.floor(v % 60)}s`

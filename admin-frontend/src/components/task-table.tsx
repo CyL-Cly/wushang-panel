@@ -1,9 +1,21 @@
-import { type Item, type Row, type Tab, arrange, field, format, titles } from "@/lib/task"
+import {
+    type Item,
+    type Row,
+    type Tab,
+    arrange,
+    field,
+    format,
+    palette,
+    stateOk,
+    titles,
+} from "@/lib/task"
 import {
     AppWindow,
     ChevronDown,
     ChevronRight,
     Columns3,
+    Eye,
+    EyeOff,
     LayoutGrid,
     List,
     ListTree,
@@ -30,7 +42,7 @@ export const fields: Record<Tab, string[]> = {
         "path",
     ],
     services: ["name", "service", "pid", "status", "mode", "description", "source", "user"],
-    startup: ["name", "status", "source", "user", "service", "mode"],
+    startup: ["name", "source", "status", "mode", "user", "service"],
     connections: [
         "name",
         "pid",
@@ -43,7 +55,21 @@ export const fields: Record<Tab, string[]> = {
         "status",
         "first",
     ],
-    history: ["name", "pid", "cpu", "avg", "peak", "memory", "read", "write", "started"],
+    history: [
+        "name",
+        "trend",
+        "pid",
+        "cpu",
+        "avg",
+        "peak",
+        "memory",
+        "read",
+        "write",
+        "io",
+        "threads",
+        "handles",
+        "started",
+    ],
     performance: [],
 }
 const numeric = new Set([
@@ -62,8 +88,9 @@ const numeric = new Set([
     "port",
     "remotePort",
 ])
+const mono = new Set(["local", "remote", "port", "remotePort", "path", "service"])
 const defaults: Record<string, number> = {
-    name: 210,
+    name: 230,
     pid: 82,
     cpu: 82,
     read: 116,
@@ -71,12 +98,26 @@ const defaults: Record<string, number> = {
     io: 116,
     path: 420,
     service: 180,
-    description: 370,
+    description: 420,
+    source: 160,
+    mode: 150,
     started: 200,
     first: 200,
     user: 165,
-    local: 162,
-    remote: 162,
+    local: 150,
+    remote: 150,
+    port: 92,
+    remotePort: 100,
+    protocol: 100,
+    trend: 128,
+}
+const initial: Record<Tab, string[]> = {
+    processes: ["name", "pid", "cpu", "memory", "read", "write", "io"],
+    services: ["name", "pid", "status", "mode", "description"],
+    startup: ["name", "source", "status", "mode", "user"],
+    connections: ["name", "pid", "protocol", "local", "port", "remote", "remotePort", "status"],
+    history: ["name", "trend", "cpu", "avg", "peak", "memory", "io"],
+    performance: [],
 }
 type Pref = { cols: string[]; width: Record<string, number> }
 const processColumns = fields.processes.slice(0, 7)
@@ -95,9 +136,33 @@ function load(tab: Tab): Pref {
     } catch {
         /* reset */
     }
-    return { cols: tab === "processes" ? processColumns : fields[tab], width: {} }
+    return { cols: initial[tab], width: {} }
 }
 export const actions = ["", "结束进程", "启动", "停止", "重启", "启用", "禁用"]
+function Spark({ points }: { points: number[] }) {
+    if (points.length < 2) return <span className="tm-spark" />
+    const max = Math.max(1, ...points)
+    const d = points
+        .map(
+            (v, i) =>
+                `${i ? "L" : "M"}${((i / (points.length - 1)) * 100).toFixed(1)},${(22 - (v / max) * 20).toFixed(1)}`,
+        )
+        .join(" ")
+    return (
+        <svg className="tm-spark" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">
+            <path d={`${d}L100,22L0,22Z`} fill={palette[0]} opacity={0.18} />
+            <path
+                d={d}
+                fill="none"
+                stroke={palette[0]}
+                strokeWidth={1.2}
+                vectorEffect="non-scaling-stroke"
+            />
+        </svg>
+    )
+}
+const baseName = (p: unknown) => String(p ?? "").split(/[\\/]/).pop() || ""
+
 export function TaskTable({
     tab,
     rows,
@@ -109,6 +174,10 @@ export function TaskTable({
     selected,
     detail,
     totals,
+    columns,
+    spark,
+    foot,
+    marked,
 }: {
     tab: Tab
     toolbar: HTMLDivElement | null
@@ -120,6 +189,10 @@ export function TaskTable({
     search: string
     act?: (r: Row, n: number) => void
     jump: (r: Row) => void
+    columns?: string[]
+    spark?: (r: Row) => number[] | undefined
+    foot?: [string, string]
+    marked?: string[]
 }) {
     const processes = tab === "processes"
     const [offset, scroll] = useState(0),
@@ -133,11 +206,12 @@ export function TaskTable({
         }),
         [pref, save] = useState(() => load(tab)),
         [show, settings] = useState(false)
-    const { cols, width } = pref
+    const cols = columns ?? pref.cols
+    const width = pref.width
     const wrapper = useRef<HTMLDivElement>(null)
     useEffect(() => {
-        localStorage.setItem("tm:" + tab, JSON.stringify(pref))
-    }, [pref, tab])
+        if (!columns) localStorage.setItem("tm:" + tab, JSON.stringify(pref))
+    }, [pref, tab, columns])
     useEffect(() => {
         wrapper.current?.scrollTo(0, 0)
     }, [search, filter, view, hide])
@@ -180,7 +254,8 @@ export function TaskTable({
     const rowHeight = 37
     const start = Math.max(0, Math.floor(offset / rowHeight) - 6),
         end = start + Math.ceil(window.innerHeight / rowHeight) + 14
-    const actionColumn = !processes && !!act && rows.some((r) => r.allowed?.length)
+    const actionColumn =
+        !processes && tab !== "startup" && !!act && rows.some((r) => r.allowed?.length)
     const size = (k: string) => width[k] ?? defaults[k] ?? 107
     const fluid = cols.includes("name") && !width.name ? "name" : cols.at(-1)
     const template =
@@ -200,7 +275,7 @@ export function TaskTable({
     const controls = (
         <>
             {(processes || tab === "connections") && (
-                <div className="tm-views">
+                <div className="tm-seg tm-seg-icons">
                     {(
                         [
                             ["groups", "应用分组", LayoutGrid],
@@ -217,14 +292,18 @@ export function TaskTable({
                                     aria-pressed={view === key}
                                     onClick={() => mode(key)}
                                 >
-                                    <Icon size={19} />
+                                    <Icon size={17} />
                                 </button>
                             ),
                     )}
                 </div>
             )}
             {!!filters.length && (
-                <select value={filter} onChange={(e) => choose(e.target.value)}>
+                <select
+                    aria-label="筛选"
+                    value={filter}
+                    onChange={(e) => choose(e.target.value)}
+                >
                     <option value="">全部</option>
                     {filters.map((x) => (
                         <option key={x} value={x}>
@@ -234,23 +313,27 @@ export function TaskTable({
                 </select>
             )}
             {tab === "connections" && (
-                <label>
-                    <input
-                        type="checkbox"
-                        checked={hide}
-                        onChange={(e) => local(e.target.checked)}
-                    />{" "}
-                    隐藏回环
-                </label>
+                <button
+                    className="tm-icon"
+                    title="隐藏回环"
+                    aria-label="隐藏回环"
+                    aria-pressed={hide}
+                    onClick={() => local(!hide)}
+                >
+                    {hide ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
             )}
-            <button
-                title="选择列"
-                aria-label="选择列"
-                aria-expanded={show}
-                onClick={() => settings(!show)}
-            >
-                <Columns3 size={19} />
-            </button>
+            {!columns && (
+                <button
+                    className="tm-icon"
+                    title="选择列"
+                    aria-label="选择列"
+                    aria-expanded={show}
+                    onClick={() => settings(!show)}
+                >
+                    <Columns3 size={17} />
+                </button>
+            )}
         </>
     )
     return (
@@ -260,9 +343,7 @@ export function TaskTable({
                 {show && (
                     <div className="tm-columns">
                         <button
-                            onClick={() =>
-                                save({ cols: processes ? processColumns : fields[tab], width: {} })
-                            }
+                            onClick={() => save({ cols: initial[tab], width: {} })}
                         >
                             恢复默认列
                         </button>
@@ -324,7 +405,14 @@ export function TaskTable({
                                 >
                                     <strong>
                                         {index === 0
-                                            ? count + (processes ? " 个进程" : " 项")
+                                            ? count +
+                                              (processes || tab === "history"
+                                                  ? " 个进程"
+                                                  : tab === "services"
+                                                    ? " 个服务"
+                                                    : tab === "connections"
+                                                      ? " 条连接"
+                                                      : " 项")
                                             : totals?.[k]}
                                     </strong>
                                     {titles[k]}
@@ -368,7 +456,7 @@ export function TaskTable({
                             {list.slice(start, end).map(({ row: r, level, group, members }, i) => (
                                 <div
                                     className="tm-line tm-row"
-                                    data-selected={selected === r.key}
+                                    data-selected={selected === r.key || !!marked?.includes(r.key)}
                                     style={{ ...style, top: (start + i) * rowHeight }}
                                     key={r.key}
                                     onClick={() => {
@@ -381,16 +469,24 @@ export function TaskTable({
                                     {cols.map((k) => {
                                         const v = field(r, k),
                                             text = format(k, v),
-                                            heat =
+                                            ratio =
                                                 typeof v !== "number"
                                                     ? 0
                                                     : k === "cpu"
-                                                      ? v / 60
+                                                      ? v / 100
                                                       : k === "memory"
                                                         ? v / 2e9
                                                         : ["read", "write", "io"].includes(k)
-                                                          ? v / 1e7
-                                                          : 0
+                                                          ? v / 2e7
+                                                          : 0,
+                                            heat =
+                                                ratio > 0.35
+                                                    ? Math.min(1, (ratio - 0.35) / 0.65) * 0.22
+                                                    : 0
+                                        const toggleAction =
+                                            k === "status" && tab === "startup"
+                                                ? r.allowed?.find((n) => n === 5 || n === 6)
+                                                : undefined
                                         return (
                                             <div
                                                 key={k}
@@ -398,14 +494,20 @@ export function TaskTable({
                                                 data-muted={
                                                     k === "pid" || v === 0 || v === undefined
                                                 }
-                                                className={k === "name" ? "tm-name" : undefined}
+                                                className={
+                                                    k === "name"
+                                                        ? "tm-name"
+                                                        : mono.has(k)
+                                                          ? "tm-mono"
+                                                          : undefined
+                                                }
                                                 style={{
                                                     paddingLeft:
                                                         k === "name"
                                                             ? 10 + Math.min(8, level) * 15
                                                             : undefined,
                                                     background: heat
-                                                        ? `rgba(240,167,59,${Math.min(0.38, heat)})`
+                                                        ? `rgba(var(--heat),${Math.min(0.38, heat)})`
                                                         : undefined,
                                                 }}
                                                 title={text + " · 右键复制"}
@@ -441,29 +543,51 @@ export function TaskTable({
                                                         )
                                                     ))}
                                                 {k === "name" && processes && (
-                                                    <AppWindow size={17} />
+                                                    <AppWindow size={16} />
                                                 )}
-                                                {k === "status" && (
-                                                    <span
-                                                        style={{
-                                                            color: [
-                                                                "running",
-                                                                "LISTEN",
-                                                                "enabled",
-                                                                "ESTABLISHED",
-                                                            ].includes(String(v))
-                                                                ? "#4cce94"
-                                                                : "#999",
-                                                        }}
-                                                    >
-                                                        ●{" "}
-                                                    </span>
+                                                {k === "status" &&
+                                                    (toggleAction !== undefined && act ? (
+                                                        <button
+                                                            className="tm-switch"
+                                                            role="switch"
+                                                            aria-label={actions[toggleAction]}
+                                                            aria-checked={toggleAction === 6}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation()
+                                                                act(r, toggleAction)
+                                                            }}
+                                                        />
+                                                    ) : (
+                                                        <span
+                                                            className="tm-dot"
+                                                            data-ok={stateOk(v)}
+                                                            style={{ marginRight: 7 }}
+                                                        />
+                                                    ))}
+                                                {k === "protocol" && field(r, "family") === "IPv6" && (
+                                                    <span className="tm-badge">v6</span>
                                                 )}
-                                                {k === "name" ? (
+                                                {k === "trend" ? (
+                                                    <Spark points={spark?.(r) ?? []} />
+                                                ) : k === "name" ? (
                                                     <>
                                                         <span>{text}</span>
                                                         {members && <small>{members.length}</small>}
+                                                        {processes &&
+                                                            (members
+                                                                ? field(members[0], "path")
+                                                                : field(r, "path")) !== undefined && (
+                                                                <em>
+                                                                    {baseName(
+                                                                        members
+                                                                            ? field(members[0], "path")
+                                                                            : field(r, "path"),
+                                                                    )}
+                                                                </em>
+                                                            )}
                                                     </>
+                                                ) : members && k === "pid" ? (
+                                                    ""
                                                 ) : (
                                                     text
                                                 )}
@@ -476,12 +600,6 @@ export function TaskTable({
                                                 r.allowed?.map((n) => (
                                                     <button
                                                         key={n}
-                                                        role={
-                                                            tab === "startup" ? "switch" : undefined
-                                                        }
-                                                        aria-checked={
-                                                            tab === "startup" ? n === 6 : undefined
-                                                        }
                                                         onClick={(e) => {
                                                             e.stopPropagation()
                                                             act(r, n)
@@ -502,6 +620,12 @@ export function TaskTable({
                         </p>
                     )}
                 </div>
+                {foot && (
+                    <div className="tm-foot">
+                        <span>{foot[0]}</span>
+                        <span>{foot[1]}</span>
+                    </div>
+                )}
             </div>
             {detail?.(current)}
         </div>
