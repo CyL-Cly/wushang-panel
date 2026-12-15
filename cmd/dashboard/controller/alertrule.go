@@ -59,6 +59,7 @@ func createAlertRule(c *gin.Context) (uint64, error) {
 	r.NotificationGroupID = arf.NotificationGroupID
 	enable := arf.Enable
 	r.TriggerMode = arf.TriggerMode
+	r.Match, r.HoldSeconds, r.DisableAfterTrigger, r.NotifyRecovery = arf.Match, arf.HoldSeconds, arf.DisableAfterTrigger, arf.NotifyRecovery
 	r.Enable = &enable
 
 	if err := validateRule(c, &r); err != nil {
@@ -111,6 +112,7 @@ func updateAlertRule(c *gin.Context) (any, error) {
 	r.NotificationGroupID = arf.NotificationGroupID
 	enable := arf.Enable
 	r.TriggerMode = arf.TriggerMode
+	r.Match, r.HoldSeconds, r.DisableAfterTrigger, r.NotifyRecovery = arf.Match, arf.HoldSeconds, arf.DisableAfterTrigger, arf.NotifyRecovery
 	r.Enable = &enable
 
 	if err := validateRule(c, &r); err != nil {
@@ -164,6 +166,15 @@ func batchDeleteAlertRule(c *gin.Context) (any, error) {
 func validateRule(c *gin.Context, r *model.AlertRule) error {
 	if !r.HasPermission(c) {
 		return singleton.Localizer.ErrorT("permission denied")
+	}
+	if r.Match != "" {
+		if r.NotificationGroupID == 0 {
+			return singleton.Localizer.ErrorT("notification group id %d does not exist", r.NotificationGroupID)
+		}
+		if !r.ValidVisual() {
+			return singleton.Localizer.ErrorT("invalid rule thresholds")
+		}
+		return assertOwnsNotificationGroup(c, r.NotificationGroupID)
 	}
 	if len(r.Rules) > 0 {
 		for _, rule := range r.Rules {

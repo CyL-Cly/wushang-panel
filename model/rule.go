@@ -33,6 +33,9 @@ type NResult struct {
 }
 
 type Rule struct {
+	Operator  string  `json:"operator,omitempty"`
+	Threshold float64 `json:"threshold,omitempty"`
+	Process   string  `json:"process,omitempty"`
 	// 指标类型，cpu、gpu/gpu_max、memory、swap、disk、net_in_speed、net_out_speed
 	// net_all_speed、transfer_in、transfer_out、transfer_all、offline
 	// transfer_in_cycle、transfer_out_cycle、transfer_all_cycle
@@ -134,6 +137,12 @@ func (u *Rule) Evaluate(cycleTransferStats *CycleTransferStats, server *Server, 
 // EvaluateRuntime evaluates all conditions against the same immutable Agent
 // report. Callers evaluating a compound rule must share this snapshot.
 func (u *Rule) EvaluateRuntime(cycleTransferStats *CycleTransferStats, server *Server, runtime RuntimeSnapshot, db *gorm.DB) (passed, known bool) {
+	return u.evaluate(cycleTransferStats, server, runtime, db, false)
+}
+func (u *Rule) EvaluateThreshold(server *Server, runtime RuntimeSnapshot) (bool, bool) {
+	return u.evaluate(nil, server, runtime, nil, true)
+}
+func (u *Rule) evaluate(cycleTransferStats *CycleTransferStats, server *Server, runtime RuntimeSnapshot, db *gorm.DB, visual bool) (passed, known bool) {
 	if u == nil || server == nil || !u.IsSupportedType() {
 		return true, false
 	}
@@ -279,6 +288,9 @@ func (u *Rule) EvaluateRuntime(cycleTransferStats *CycleTransferStats, server *S
 		return true, false
 	}
 
+	if visual {
+		return !(u.Operator == "gt" && src > u.Threshold || u.Operator == "lt" && src < u.Threshold), true
+	}
 	// 循环区间流量检测 · 更新下次需要检测时间
 	if u.IsTransferDurationRule() {
 		seconds := float64(180)

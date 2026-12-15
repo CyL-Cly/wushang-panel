@@ -23,7 +23,7 @@ const getCookieValue = (name: string): string | undefined => {
 	return decodeURIComponent(cookie.split("=").slice(1).join("="));
 };
 
-const getCsrfToken = (): string => {
+export const getCsrfToken = (): string => {
 	return getCookieValue("nz-csrf") || "";
 };
 

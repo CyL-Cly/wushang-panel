@@ -48,7 +48,8 @@ func TestCleanMonitorHistoryMergesOverlappingCoverage(t *testing.T) {
 		require.True(t, rule.HasSafeCycleConfiguration(), "fixture rule must participate in retention")
 	}
 
-	CleanMonitorHistory()
+	// Put the calendar retention boundary after both test cycles to isolate rule coverage.
+	cleanHistorySince(now)
 
 	var rows []model.Transfer
 	require.NoError(t, DB.Find(&rows).Error)
@@ -76,7 +77,8 @@ func TestCleanMonitorHistoryHonorsGlobalExclusionWithServerRule(t *testing.T) {
 		{ServerID: 2, In: 6, Common: model.Common{CreatedAt: now.AddDate(0, 0, -6)}},
 	}).Error)
 
-	CleanMonitorHistory()
+	// Put the calendar retention boundary after both test cycles to isolate rule coverage.
+	cleanHistorySince(now)
 
 	var server1Rows, server2Rows []model.Transfer
 	require.NoError(t, DB.Where("server_id = 1").Find(&server1Rows).Error)

@@ -12,7 +12,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useState } from "react";
-import { CheckMark, flip, Tabs, Toggle } from "./controls";
+import { CheckMark, flip, Tabs, Toggle } from "../src/panel/controls";
 import { Flag } from "./dashboard";
 import {
 	elapsed,

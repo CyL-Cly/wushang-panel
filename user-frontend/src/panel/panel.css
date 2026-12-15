@@ -1,0 +1,78 @@
+.app h1,
+.app h2,
+.app h3 {
+	font-weight: 650;
+}
+.app .row,
+.app .card,
+.app .grow,
+.app fieldset {
+	min-width: 0;
+}
+.app .card strong,
+.app .hardware,
+.app .brand strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.app .card .fi {
+	flex-shrink: 0;
+	width: 26px;
+	height: 20px;
+	border-radius: 4px;
+	background-size: cover;
+}
+.app [role="alert"] {
+	color: var(--orange);
+	padding: 10px 18px;
+}
+.app .stack select {
+	width: auto;
+}
+.app dialog {
+	margin: auto;
+}
+.app a.panel {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	transition: transform 0.25s var(--ease);
+}
+.app a.panel:hover {
+	transform: translateY(-2px);
+}
+.app .formbody a {
+	padding-block: 10px;
+}
+.app .item h3 {
+	overflow-wrap: anywhere;
+}
+.app .live {
+	white-space: nowrap;
+}
+@media (max-width: 760px) {
+	.app .top .account {
+		max-width: 100px;
+		overflow: hidden;
+	}
+	.app .top .live span {
+		display: none;
+	}
+}
+
+.app .bell sup[data-empty="true"] {
+	background: var(--track);
+	color: var(--sub);
+}
+.app .live[data-connected="false"] i {
+	color: var(--orange);
+}
+.app .formbody a.blue {
+	display: block;
+	width: fit-content;
+}
+.app .formbody fieldset {
+	border: 0;
+	padding: 0;
+}

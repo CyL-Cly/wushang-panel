@@ -28,8 +28,9 @@
     scrollbar-width: thin;
 }
 .dark .tm {
-    --bg: #1d2126;
-    --box: #24282d;
+    --bg: #1d211e;
+    background: radial-gradient(ellipse at 58% 90%, #39222b77, transparent 65%), var(--bg);
+    --box: #292929c9;
     --tile: #272727;
     --line: #36393c;
     --sub: #abb1bf;
@@ -947,3 +948,5 @@
     background:
         radial-gradient(circle at 20px center, var(--bg) 5px, transparent 6px), var(--accent);
 }
+
+.tm-brand select { min-width: 0; max-width: min(23vw, 240px); font-weight: 600; background: var(--bg); text-overflow: ellipsis; cursor: pointer; }

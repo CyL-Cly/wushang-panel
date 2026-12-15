@@ -19,7 +19,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Alerts, alertTabs, Editor } from "./alerts";
-import { CheckMark, flip, Modal, Tabs, Toggle } from "./controls";
+import { CheckMark, flip, Modal, Tabs, Toggle } from "../src/panel/controls";
 import { Flag, Overview, Servers } from "./dashboard";
 import {
 	displayFields,
@@ -34,7 +34,7 @@ import {
 	type Rule,
 } from "./data";
 import { Detail, Management, Services } from "./pages";
-import "./style.css";
+import "../src/panel/style.css";
 import { Tasks } from "./tasks";
 
 const pages = [

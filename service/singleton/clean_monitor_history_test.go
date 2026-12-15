@@ -3,6 +3,7 @@ package singleton
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -30,15 +31,16 @@ func setupCleanMonitorHistoryTestDB(t *testing.T) {
 	require.NoError(t, DB.Exec("INSERT INTO servers (id, name, uuid) VALUES (1, 'server', 'clean-monitor-history-test')").Error)
 }
 
-func TestCleanMonitorHistoryWithoutRulesDeletesAllTransfers(t *testing.T) {
+func TestCleanMonitorHistoryWithoutRulesKeepsCurrentMonth(t *testing.T) {
 	setupCleanMonitorHistoryTestDB(t)
 	require.NoError(t, DB.Create(&model.Transfer{ServerID: 1, In: 1}).Error)
 
+	require.NoError(t, DB.Create(&model.Transfer{ServerID: 1, In: 2, Common: model.Common{CreatedAt: time.Now().AddDate(0, 0, -65)}}).Error)
 	CleanMonitorHistory()
 
 	var count int64
 	require.NoError(t, DB.Model(&model.Transfer{}).Count(&count).Error)
-	require.Zero(t, count)
+	require.EqualValues(t, 1, count)
 }
 
 func TestCleanMonitorHistoryPreservesTransfersWhenAlertRulesCannotBeLoaded(t *testing.T) {

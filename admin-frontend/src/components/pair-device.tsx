@@ -22,6 +22,7 @@ export default function PairDevice() {
 
     return (
         <Dialog
+            defaultOpen={window.location.hash === "#pair"}
             onOpenChange={(open) => {
                 if (!open) {
                     setCode(undefined)

@@ -1,0 +1,453 @@
+import { useQuery } from "@tanstack/react-query";
+import {
+	Activity,
+	Bell,
+	ImagePlus,
+	LayoutGrid,
+	LogOut,
+	Menu,
+	MonitorCog,
+	Moon,
+	Palette,
+	PanelLeft,
+	Settings2,
+	Sun,
+	UserRound,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { ServiceTracker } from "@/components/ServiceTracker";
+import { useTheme } from "@/hooks/use-theme";
+import { useWebSocketContext } from "@/hooks/use-websocket-context";
+import { fetchLoginUser, fetchServerGroup } from "@/lib/nezha-api";
+import { Alerts } from "./Alerts";
+import { request } from "./api";
+import { flip, Modal, Tabs, Toggle } from "./controls";
+import { Flag, Overview, Servers } from "./dashboard";
+import { displayFields, machine, type Stats } from "./data";
+import extra from "./panel.css?inline";
+import styles from "./style.css?inline";
+
+const pages = [
+	"监控概览",
+	"服务监控",
+	"告警中心",
+	"任务管理器",
+	"系统管理",
+	"服务器详情",
+];
+const icons = [LayoutGrid, Activity, Bell, MonitorCog, Settings2];
+const themes = ["浅色", "深色", "跟随系统"];
+const backgrounds = ["默认", "动态背景", "图片"];
+function Logo() {
+	return (
+		<svg width="38" height="38" viewBox="0 0 40 40" aria-label="Wushang">
+			<defs>
+				<linearGradient id="brand" x1="0" y1="0" x2=".8" y2="1">
+					<stop stopColor="#52b4ff" />
+					<stop offset="1" stopColor="#1455ef" />
+				</linearGradient>
+			</defs>
+			<rect width="40" height="40" rx="12" fill="url(#brand)" />
+			<path
+				d="M7.4 13 13 27 20 13 26.8 27 32.6 13"
+				fill="none"
+				stroke="white"
+				strokeWidth="4.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+function usePref<T>(key: string, initial: T) {
+	const [value, update] = useState<T>(() => {
+		try {
+			return (
+				JSON.parse(localStorage.getItem(`wushang-${key}`) ?? "null") ?? initial
+			);
+		} catch {
+			return initial;
+		}
+	});
+	useEffect(() => {
+		try {
+			localStorage.setItem(
+				`wushang-${key}`,
+				JSON.stringify(
+					key === "bg" && value === backgrounds[2] ? backgrounds[0] : value,
+				),
+			);
+		} catch {
+			/* private browsing */
+		}
+	}, [value, key]);
+	return [value, update] as const;
+}
+
+const keys = ["", "services", "alerts", "tasks", "manage"];
+const links = [
+	["服务器与配对", "servers"],
+	["服务监控", "service"],
+	["通知渠道", "notification"],
+	["通知组", "notification-group"],
+	["动态域名解析", "ddns"],
+	["服务器分组", "server-group"],
+	["个人资料", "profile"],
+	["系统设置", "settings"],
+	["在线用户", "settings/online-user"],
+	["防火墙", "settings/waf"],
+];
+const modes = ["light", "dark", "system"] as const;
+export default function Panel({
+	backendError,
+	title,
+	background,
+}: {
+	backendError: Error | null;
+	title: string;
+	background?: string;
+}) {
+	const { lastData, connected } = useWebSocketContext();
+	const { data: profile, isError } = useQuery({
+		queryKey: ["login-user"],
+		queryFn: fetchLoginUser,
+		retry: false,
+
+		refetchInterval: 60000,
+	});
+	const user = isError ? undefined : profile?.data;
+	const admin = !!user?.id;
+	const privileged = admin && user.role === 0;
+	const { data: groups } = useQuery({
+		queryKey: ["server-group"],
+		queryFn: fetchServerGroup,
+	});
+	const { data: overview, error } = useQuery({
+		queryKey: ["overview", user?.id],
+		queryFn: () => request<Record<number, Stats>>("v1/overview"),
+		refetchInterval: 5000,
+		retry: false,
+	});
+	const [clock, setClock] = useState(Date.now);
+	useEffect(() => {
+		if (connected) return;
+		const timer = setInterval(() => setClock(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, [connected]);
+	const machines = (lastData?.servers || []).map((s) =>
+		machine(
+			s,
+			connected ? lastData?.now || Date.now() : clock,
+			groups?.data || [],
+			overview?.[s.id],
+		),
+	);
+	const active = machines.filter((m) => m.alerts);
+	const count = active.reduce((total, m) => total + m.alerts, 0);
+	const hash = useLocation().hash.slice(1);
+	const index = keys.indexOf(hash);
+	const page =
+		index < 0 || (!admin && index >= 2) || (!privileged && index === 3)
+			? 0
+			: index;
+	const { theme: mode, setTheme: changeTheme } = useTheme();
+	const theme = themes[modes.indexOf(mode)];
+	const setTheme = (name: string) => changeTheme(modes[themes.indexOf(name)]);
+	const [systemDark, dark] = useState(
+		matchMedia("(prefers-color-scheme:dark)").matches,
+	);
+	const isDark = mode === "dark" || (mode === "system" && systemDark);
+	const [expanded, expand] = useState(false);
+	const [modal, show] = useState("");
+	const close = () => show("");
+	const time = connected ? lastData?.now || Date.now() : clock;
+	useEffect(() => {
+		document.title = `${title} · ${pages[page]}`;
+	}, [title, page]);
+	useEffect(() => {
+		const media = matchMedia("(prefers-color-scheme:dark)");
+		const update = () => dark(media.matches);
+		media.addEventListener("change", update);
+		return () => media.removeEventListener("change", update);
+	}, []);
+	function go(i: number) {
+		close();
+		expand(false);
+		location.hash = keys[i];
+		window.scrollTo(0, 0);
+	}
+	const account = () =>
+		admin ? show("我的账户") : location.assign("/dashboard/login");
+	async function logout() {
+		try {
+			await request("v2/logout", "POST");
+			location.assign("/");
+		} catch {
+			window.alert("退出失败，请重试");
+		}
+	}
+	const [bg, setBg] = usePref("bg", backgrounds[0]);
+	const [image, picture] = useState("");
+	const wall =
+		bg === backgrounds[2]
+			? image
+			: bg === backgrounds[0]
+				? background
+				: undefined;
+	const [fields, setFields] = usePref("fields", displayFields);
+	useEffect(
+		() => () => {
+			if (image) URL.revokeObjectURL(image);
+		},
+		[image],
+	);
+	const nav = pages.slice(0, admin ? 5 : 2).map((label, i) => {
+		if (i === 3 && !privileged) return null;
+		const Icon = icons[i];
+		return (
+			<button
+				key={label}
+				aria-label={label}
+				className={`navbtn ${i === page ? "current" : ""}`}
+				onClick={() => go(i)}
+			>
+				<Icon />
+				<span>{label}</span>
+			</button>
+		);
+	});
+	const appearance = () => show("外观设置");
+	return (
+		<div
+			data-dark={isDark}
+			className={`app ${bg === backgrounds[1] ? "animated" : wall ? "photo" : ""}`}
+		>
+			<div
+				className="wall"
+				style={{
+					backgroundImage: wall ? `url(${JSON.stringify(wall)})` : undefined,
+				}}
+			/>
+			<style>{styles + extra}</style>
+			<aside className={expanded ? "expanded" : ""}>
+				<button className="brand" onClick={() => go(0)}>
+					<Logo />
+					<strong>{title}</strong>
+				</button>
+				<nav>{nav}</nav>
+				<div className="spacer" />
+				<button className="navbtn" onClick={appearance} aria-label="外观设置">
+					<Palette />
+					<span>外观设置</span>
+				</button>
+				<button
+					className="navbtn"
+					onClick={() => expand(!expanded)}
+					aria-label="固定侧栏"
+				>
+					<PanelLeft />
+					<span>{expanded ? "收起侧栏" : "固定侧栏"}</span>
+				</button>
+			</aside>
+			{expanded && <div className="veil" onClick={() => expand(false)} />}
+			<main>
+				<header className="top row">
+					<h1>{pages[page]}</h1>
+					<div className="live" data-connected={connected}>
+						<i />
+						{connected ? "实时监控" : "正在连接"}
+						<span>
+							{new Date(time).toLocaleTimeString("zh-CN", {
+								hour12: false,
+							})}
+						</span>
+					</div>
+					<div className="spacer" />
+					<button
+						className="icon bell"
+						aria-label={`当前告警 ${count}`}
+						title={`当前告警 ${count}`}
+						onClick={() => {
+							admin ? go(2) : show("当前告警");
+						}}
+					>
+						<Bell />
+						<sup data-empty={count === 0}>{count}</sup>
+					</button>
+					<button className="icon" onClick={appearance} aria-label="主题与背景">
+						{isDark ? <Moon /> : <Sun />}
+					</button>
+					<button
+						className={admin ? "account" : "primary account"}
+						onClick={account}
+					>
+						<UserRound />
+						{admin ? user.username : "登录"}
+					</button>
+				</header>
+				<div className="page" key={page}>
+					{page === 0 && (
+						<>
+							{backendError && <p role="alert">{backendError.message}</p>}
+							{error && (
+								<p role="alert">统计暂不可用，请检查连接和登录状态。</p>
+							)}
+							<Overview list={machines} />
+							<Servers
+								list={machines}
+								alertCenter={
+									admin
+										? () => {
+												go(2);
+											}
+										: undefined
+								}
+								active={active.map((e) => e.id)}
+								fields={fields}
+								open={(m) => location.assign(`/server/${m.id}`)}
+								customize={() => show("卡片显示设置")}
+								add={
+									privileged
+										? () => location.assign("/dashboard/servers#pair")
+										: undefined
+								}
+							/>
+						</>
+					)}
+
+					{page === 1 && (
+						<div className="panel item">
+							<ServiceTracker serverList={lastData?.servers || []} />
+						</div>
+					)}
+					{page === 2 && admin && <Alerts machines={machines} now={time} />}
+					{page === 3 && privileged && (
+						<div className="stack">
+							{machines.map((m) => (
+								<a
+									key={m.id}
+									className="panel item row"
+									href={`/dashboard/server/${m.id}/task-manager`}
+								>
+									<Flag m={m} />
+									<strong className="grow">{m.name}</strong>
+									<small>{m.offline ? "离线" : m.os}</small>
+									<MonitorCog />
+								</a>
+							))}
+							{!machines.length && <p className="empty">暂无已连接的服务器</p>}
+						</div>
+					)}
+					{page === 4 && admin && (
+						<div className="cards">
+							{links
+								.slice(0, privileged ? links.length : 7)
+								.map(([label, path]) => (
+									<a
+										className="panel item row"
+										href={`/dashboard/${path}`}
+										key={path}
+									>
+										<Settings2 size={18} className="blue" />
+										{label}
+									</a>
+								))}
+						</div>
+					)}
+				</div>
+			</main>
+			<div className="mobilebar">
+				{nav.slice(0, 4)}
+				<button className="navbtn" onClick={() => show("更多")}>
+					<Menu />
+					<span>更多</span>
+				</button>
+			</div>
+			{modal && (
+				<Modal title={modal} close={close}>
+					{modal === "更多" && (
+						<div className="formbody">
+							{admin && <button onClick={() => go(4)}>系统管理</button>}
+							<button onClick={appearance}>外观设置</button>
+							<button onClick={account}>
+								{admin ? user.username : "登录"}
+							</button>
+						</div>
+					)}
+					{modal === "我的账户" && (
+						<div className="formbody">
+							<a href="/dashboard/profile">{user?.username} · 个人资料</a>
+							<button onClick={logout}>
+								<LogOut size={16} />
+								退出登录
+							</button>
+						</div>
+					)}
+					{modal === "当前告警" && (
+						<div className="formbody">
+							<b>
+								{count} 个异常 · {new Set(active.map((e) => e.id)).size}{" "}
+								台服务器
+							</b>
+							<small>登录后可查看详情和处理告警。</small>
+							<button className="primary" onClick={account}>
+								登录
+							</button>
+						</div>
+					)}
+					{modal === "外观设置" && (
+						<div className="formbody">
+							<b>主题</b>
+							<Tabs items={themes} current={theme} choose={setTheme} />
+							<b>背景</b>
+							<Tabs items={backgrounds} current={bg} choose={setBg} />
+							{bg === backgrounds[2] && (
+								<label className="file">
+									<ImagePlus />
+									选择本地图片
+									<input
+										type="file"
+										accept="image/*"
+										onChange={(e) => {
+											const file = e.target.files?.[0];
+											if (file) picture(URL.createObjectURL(file));
+										}}
+									/>
+									<small>仅本次浏览使用，不上传图片。</small>
+								</label>
+							)}
+							<button className="primary" onClick={close}>
+								完成
+							</button>
+						</div>
+					)}
+					{modal === "卡片显示设置" && (
+						<>
+							<div className="formbody">
+								<div>
+									{displayFields.map((f) => (
+										<Toggle
+											key={f}
+											label={f}
+											on={fields.includes(f)}
+											change={() => setFields(flip(fields, f))}
+										/>
+									))}
+								</div>
+							</div>
+							<footer>
+								<button onClick={() => setFields(displayFields)}>
+									恢复默认
+								</button>
+								<button className="primary" onClick={close}>
+									完成
+								</button>
+							</footer>
+						</>
+					)}
+				</Modal>
+			)}
+		</div>
+	);
+}

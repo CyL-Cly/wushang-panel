@@ -13,7 +13,7 @@ export const NotificationTab = ({ className }: { className?: string }) => {
                     <Link to="/dashboard/notification">{t("Notifier")}</Link>
                 </TabsTrigger>
                 <TabsTrigger value="/dashboard/alert-rule" asChild>
-                    <Link to="/dashboard/alert-rule">{t("AlertRule")}</Link>
+                    <a href="/#alerts">{t("AlertRule")}</a>
                 </TabsTrigger>
             </TabsList>
         </Tabs>

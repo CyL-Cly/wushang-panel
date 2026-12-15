@@ -17,7 +17,7 @@ import {
 	Sun,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { flip, Tabs, Toggle } from "./controls";
+import { flip, Tabs, Toggle } from "../src/panel/controls";
 import type { Machine } from "./data";
 import { HistoryPlot, Performance, Strip } from "./task-charts";
 import { devices, processes, sections } from "./task-data";

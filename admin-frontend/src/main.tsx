@@ -1,5 +1,5 @@
 // NOTE: Do not modify the import order unless absolutely necessary.
-import { Suspense, lazy } from "react"
+import { Suspense, lazy, useEffect } from "react"
 import { createRoot } from "react-dom/client"
 import { RouterProvider, createBrowserRouter } from "react-router-dom"
 
@@ -28,7 +28,10 @@ const ServicePage = lazy(() => import("./routes/service"))
 const DDNSPage = lazy(() => import("./routes/ddns"))
 const NotificationGroupPage = lazy(() => import("./routes/notification-group"))
 const ServerGroupPage = lazy(() => import("./routes/server-group"))
-const AlertRulePage = lazy(() => import("./routes/alert-rule"))
+function Home({ hash = "" }: { hash?: string }) {
+    useEffect(() => { window.location.replace("/" + hash) }, [hash])
+    return null
+}
 const NotificationPage = lazy(() => import("./routes/notification"))
 const OnlineUserPage = lazy(() => import("./routes/online-user"))
 const ProfilePage = lazy(() => import("./routes/profile"))
@@ -64,6 +67,10 @@ const router = createBrowserRouter([
             },
             {
                 path: "/dashboard",
+                element: <Home />,
+            },
+            {
+                path: "/dashboard/servers",
                 element: (
                     <ServerProvider withServerGroup>
                         <ServerPage />
@@ -82,11 +89,7 @@ const router = createBrowserRouter([
             },
             {
                 path: "/dashboard/alert-rule",
-                element: (
-                    <NotificationProvider withNotifierGroup>
-                        <AlertRulePage />
-                    </NotificationProvider>
-                ),
+                element: <Home hash="#alerts" />,
             },
             {
                 path: "/dashboard/ddns",

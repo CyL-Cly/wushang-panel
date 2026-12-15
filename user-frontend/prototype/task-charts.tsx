@@ -1,5 +1,5 @@
 import { type CSSProperties, useId, useState } from "react";
-import { Tabs } from "./controls";
+import { Tabs } from "../src/panel/controls";
 import type { Machine } from "./data";
 import {
 	clock,

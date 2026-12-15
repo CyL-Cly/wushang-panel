@@ -10,7 +10,7 @@ import {
 	Users,
 } from "lucide-react";
 import { useState } from "react";
-import { flip, Tabs, Toggle } from "./controls";
+import { flip, Tabs, Toggle } from "../src/panel/controls";
 import { Card, Flag, Status, Wave } from "./dashboard";
 import { displayFields, locations, type Machine } from "./data";
 

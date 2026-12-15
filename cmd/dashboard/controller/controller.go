@@ -76,6 +76,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	authMw := jwtMw
 	optionalAuthMw := utils.IfOr(singleton.Conf.ForceAuth, authMw, fallbackAuthMw)
 	optionalAuth := api.Group("", optionalAuthMw)
+	optionalAuth.GET("/overview", commonHandler(getOverview))
 	optionalAuth.GET("/ws/server", commonHandler(serverStream))
 	optionalAuth.GET("/server-group", commonHandler(listServerGroup))
 
@@ -114,6 +115,8 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.PATCH("/notification/:id", commonHandler(updateNotification))
 	auth.POST("/batch-delete/notification", commonHandler(batchDeleteNotification))
 
+	auth.GET("/alert-events", commonHandler(events))
+	auth.PATCH("/alert-events/:id", commonHandler(editEvent))
 	auth.GET("/alert-rule", listHandler(listAlertRule))
 	auth.POST("/alert-rule", commonHandler(createAlertRule))
 	auth.PATCH("/alert-rule/:id", commonHandler(updateAlertRule))
@@ -470,6 +473,7 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		// backend frontend
 		regexp.MustCompile(`^/dashboard/$`),
 		regexp.MustCompile(`^/dashboard/login$`),
+		regexp.MustCompile(`^/dashboard/servers$`),
 		regexp.MustCompile(`^/dashboard/service$`),
 		regexp.MustCompile(`^/dashboard/notification$`),
 		regexp.MustCompile(`^/dashboard/alert-rule$`),

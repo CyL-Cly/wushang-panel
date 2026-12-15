@@ -93,7 +93,7 @@ func InitDBFromPath(path string) error {
 		return fmt.Errorf("legacy database: migrate to a separate v2 directory first")
 	}
 	err = DB.AutoMigrate(model.Device{}, model.Pairing{}, model.Operation{}, model.Server{}, model.User{}, model.ServerGroup{}, model.NotificationGroup{},
-		model.Notification{}, model.AlertRule{}, model.Service{}, model.NotificationGroupNotification{},
+		model.Notification{}, model.AlertRule{}, model.AlertEvent{}, model.Service{}, model.NotificationGroupNotification{},
 		model.Transfer{}, model.ServerGroupServer{},
 		model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.JWTSession{},
@@ -111,7 +111,12 @@ func InitDBFromPath(path string) error {
 // RecordTransferHourlyUsage 对流量记录进行打点
 func RecordTransferHourlyUsage(servers ...*model.Server) {
 	now := time.Now()
-	nowTrimSeconds := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location())
+	// At the hour boundary the delta belongs to the preceding hour.
+	bucket := now
+	if len(servers) == 0 && now.Minute() == 0 {
+		bucket = now.Add(-time.Minute)
+	}
+	nowTrimSeconds := time.Date(bucket.Year(), bucket.Month(), bucket.Day(), bucket.Hour(), 0, 0, 0, bucket.Location())
 
 	var txs []model.Transfer
 	var slist iter.Seq[*model.Server]
@@ -139,17 +144,30 @@ func RecordTransferHourlyUsage(servers ...*model.Server) {
 		return
 	}
 	log.Printf("NEZHA>> Saved traffic metrics to database. Affected %d row(s), Error: %v", len(txs), DB.Create(txs).Error)
+	trafficCache.Lock()
+	trafficCache.at = time.Time{}
+	trafficCache.Unlock()
 }
 
 func PersistTransfer(transfer model.Transfer) error {
 	if transfer.In == 0 && transfer.Out == 0 {
 		return nil
 	}
-	return DB.Create(&transfer).Error
+	err := DB.Create(&transfer).Error
+	trafficCache.Lock()
+	trafficCache.at = time.Time{}
+	trafficCache.Unlock()
+	return err
 }
 
 // CleanMonitorHistory 清理流量记录（TSDB 有自己的保留策略）
 func CleanMonitorHistory() {
+	now := time.Now()
+	cleanHistorySince(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()))
+}
+
+// Always keep the current calendar month for the overview, even without cycle rules.
+func cleanHistorySince(monthStart time.Time) {
 	if DB.Migrator().HasTable(&model.Operation{}) {
 		DB.Where("created_at < ?", time.Now().AddDate(0, 0, -90)).Delete(&model.Operation{})
 	}
@@ -171,6 +189,9 @@ func CleanMonitorHistory() {
 		if current, ok := serverKeep[id]; !ok || current.After(boundary) {
 			serverKeep[id] = boundary
 		}
+	}
+	for _, id := range serverIDs {
+		keepBefore(id, monthStart.UTC())
 	}
 	var alerts []model.AlertRule
 	if err := DB.Find(&alerts).Error; err != nil {

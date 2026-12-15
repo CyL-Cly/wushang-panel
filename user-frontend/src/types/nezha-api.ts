@@ -78,6 +78,7 @@ export interface LoginUserResponse {
 	data: {
 		id: number;
 		username: string;
+ role?:number;
 		password: string;
 		created_at: string;
 		updated_at: string;

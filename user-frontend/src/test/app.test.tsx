@@ -24,10 +24,22 @@ vi.mock("../components/Header", () => ({
 	RefreshToast: () => <div>refresh-toast</div>,
 }));
 
-vi.mock("../pages/Server", () => ({
-	default: ({ backendError }: { backendError?: Error | null }) => (
+vi.mock("../panel/Panel", () => ({
+	default: ({
+		backendError,
+		background,
+	}: {
+		backendError?: Error | null;
+		background?: string;
+	}) => (
 		<div>
-			<div>server-page</div>
+			<div
+				style={{
+					backgroundImage: background ? `url(${background})` : undefined,
+				}}
+			>
+				panel-home
+			</div>
 			{backendError && <p>{backendError.message}</p>}
 		</div>
 	),
@@ -100,20 +112,15 @@ describe("App", () => {
 
 		const { container } = renderApp();
 
-		expect(await screen.findByText("server-page")).toBeInTheDocument();
-		expect(screen.getByText("refresh-toast")).toBeInTheDocument();
-		expect(screen.getByText("header")).toBeInTheDocument();
-		expect(screen.getByText("dash-command")).toBeInTheDocument();
-		expect(screen.getByText("footer")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
+		expect(screen.queryByText("refresh-toast")).not.toBeInTheDocument();
+		expect(screen.queryByText("header")).not.toBeInTheDocument();
+		expect(screen.queryByText("dash-command")).not.toBeInTheDocument();
+		expect(screen.queryByText("footer")).not.toBeInTheDocument();
 		expect(appMocks.setTheme).toHaveBeenCalledWith("dark");
 		expect(
 			Array.from(container.querySelectorAll<HTMLElement>("[style]")).some(
 				(element) => element.style.backgroundImage.includes("/desktop.png"),
-			),
-		).toBe(true);
-		expect(
-			Array.from(container.querySelectorAll<HTMLElement>("[style]")).some(
-				(element) => element.style.backgroundImage.includes("/mobile.png"),
 			),
 		).toBe(true);
 	});
@@ -125,11 +132,11 @@ describe("App", () => {
 
 		renderApp();
 
-		expect(await screen.findByText("server-page")).toBeInTheDocument();
-		expect(screen.getByText("refresh-toast")).toBeInTheDocument();
-		expect(screen.getByText("header")).toBeInTheDocument();
-		expect(screen.getByText("dash-command")).toBeInTheDocument();
-		expect(screen.getByText("footer")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
+		expect(screen.queryByText("refresh-toast")).not.toBeInTheDocument();
+		expect(screen.queryByText("header")).not.toBeInTheDocument();
+		expect(screen.queryByText("dash-command")).not.toBeInTheDocument();
+		expect(screen.queryByText("footer")).not.toBeInTheDocument();
 	});
 
 	it("injects custom code before showing the app shell", async () => {
@@ -144,7 +151,7 @@ describe("App", () => {
 				"<script>custom</script>",
 			);
 		});
-		expect(await screen.findByText("server-page")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
 	});
 
 	it("renders the app shell when initial settings fetch fails", async () => {
@@ -152,11 +159,11 @@ describe("App", () => {
 
 		renderApp();
 
-		expect(await screen.findByText("server-page")).toBeInTheDocument();
-		expect(screen.getByText("refresh-toast")).toBeInTheDocument();
-		expect(screen.getByText("header")).toBeInTheDocument();
-		expect(screen.getByText("dash-command")).toBeInTheDocument();
-		expect(screen.getByText("footer")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
+		expect(screen.queryByText("refresh-toast")).not.toBeInTheDocument();
+		expect(screen.queryByText("header")).not.toBeInTheDocument();
+		expect(screen.queryByText("dash-command")).not.toBeInTheDocument();
+		expect(screen.queryByText("footer")).not.toBeInTheDocument();
 		expect(await screen.findByText("settings failed")).toBeInTheDocument();
 	});
 
@@ -171,20 +178,24 @@ describe("App", () => {
 
 		const { queryClient } = renderApp();
 
-		expect(await screen.findByText("server-page")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
 
 		await queryClient.refetchQueries({ queryKey: ["setting"] });
 
 		await waitFor(() => {
 			expect(appMocks.fetchSetting.mock.calls.length).toBeGreaterThanOrEqual(2);
 		});
-		expect(screen.getByText("server-page")).toBeInTheDocument();
+		expect(screen.getByText("panel-home")).toBeInTheDocument();
 		expect(screen.queryByText("settings failed")).not.toBeInTheDocument();
 	});
 
 	it("routes server detail paths through the app router", async () => {
-		renderApp("/server/42");
+		Object.assign(window, { CustomMobileBackgroundImage: "/mobile.png" });
+		const { container } = renderApp("/server/42");
 
 		expect(await screen.findByText("server-detail-page")).toBeInTheDocument();
+		for (const text of ["header", "footer", "refresh-toast", "dash-command"])
+			expect(screen.getByText(text)).toBeInTheDocument();
+		expect(container.querySelector("[style*=mobile]")).toBeInTheDocument();
 	});
 });

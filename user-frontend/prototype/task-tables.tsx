@@ -18,7 +18,7 @@ import {
 	X,
 } from "lucide-react";
 import { useState } from "react";
-import { flip, Modal } from "./controls";
+import { flip, Modal } from "../src/panel/controls";
 import type { Machine } from "./data";
 import { Trace } from "./task-charts";
 import {

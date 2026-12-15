@@ -139,6 +139,10 @@ type AlertRule struct {
 	Name                string  `json:"name"`
 	RulesRaw            string  `json:"-"`
 	Enable              *bool   `json:"enable,omitempty"`
+	Match               string  `json:"match"`
+	HoldSeconds         uint64  `json:"hold_seconds"`
+	DisableAfterTrigger bool    `json:"disable_after_trigger"`
+	NotifyRecovery      bool    `json:"notify_recovery"`
 	TriggerMode         uint8   `gorm:"default:0" json:"trigger_mode"` // 触发模式: 0-始终触发(默认) 1-单次触发
 	NotificationGroupID uint64  `json:"notification_group_id"`         // 该报警规则所在的通知组
 	Rules               []*Rule `gorm:"-" json:"rules"`
@@ -167,6 +171,9 @@ func (r *AlertRule) Enabled() bool {
 func (r *AlertRule) IsSafeToEvaluate() bool {
 	if r == nil || len(r.Rules) == 0 {
 		return false
+	}
+	if r.Match != "" {
+		return r.ValidVisual()
 	}
 	for _, rule := range r.Rules {
 		if rule == nil || !rule.IsSupportedType() {

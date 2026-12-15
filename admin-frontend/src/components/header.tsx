@@ -42,7 +42,7 @@ import { IconButton } from "./xui/icon-button"
 import { NzNavigationMenuLink } from "./xui/navigation-menu"
 
 const pages = [
-    { href: "/dashboard", label: i18next.t("Server") },
+    { href: "/dashboard/servers", label: i18next.t("Server") },
     { href: "/dashboard/service", label: i18next.t("Service") },
     { href: "/dashboard/notification", label: i18next.t("Notification") },
     { href: "/dashboard/ddns", label: i18next.t("DDNS") },
@@ -180,10 +180,10 @@ export default function Header() {
                             <NavigationMenuItem>
                                 <NzNavigationMenuLink
                                     asChild
-                                    active={location.pathname === "/dashboard"}
+                                    active={location.pathname === "/dashboard/servers"}
                                     className={navigationMenuTriggerStyle()}
                                 >
-                                    <Link to="/dashboard">{t("Server")}</Link>
+                                    <Link to="/dashboard/servers">{t("Server")}</Link>
                                 </NzNavigationMenuLink>
                             </NavigationMenuItem>
                             <NavigationMenuItem>

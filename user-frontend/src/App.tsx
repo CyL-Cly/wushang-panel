@@ -2,7 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import type React from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Route, BrowserRouter as Router, Routes } from "react-router-dom";
+import {
+	Route,
+	BrowserRouter as Router,
+	Routes,
+	useLocation,
+} from "react-router-dom";
 
 import { DashCommand } from "./components/DashCommand";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -14,17 +19,13 @@ import { InjectContext } from "./lib/inject";
 import { fetchSetting } from "./lib/nezha-api";
 import { cn } from "./lib/utils";
 import ErrorPage from "./pages/ErrorPage";
-import Server from "./pages/Server";
 
 const NotFound = lazy(() => import("./pages/NotFound"));
 const loadServerDetail = () => import("./pages/ServerDetail");
 const ServerDetail = lazy(loadServerDetail);
 
 // Route checker component
-const RouteChecker: React.FC = () => {
-	return <MainApp />;
-};
-
+const Panel = lazy(() => import("./panel/Panel"));
 const toError = (error: unknown) => {
 	if (!error) return null;
 	return error instanceof Error ? error : new Error(String(error));
@@ -38,14 +39,15 @@ const MainApp: React.FC = () => {
 		refetchOnWindowFocus: true,
 		retry: false,
 	});
+	const { pathname } = useLocation();
 	const { i18n } = useTranslation();
 	const { setTheme } = useTheme();
 	const [isCustomCodeInjected, setIsCustomCodeInjected] = useState(false);
 	const { backgroundImage: customBackgroundImage } = useBackground();
 
 	useEffect(() => {
-		loadServerDetail();
-	}, []);
+		if (pathname !== "/") loadServerDetail();
+	}, [pathname]);
 
 	useEffect(() => {
 		if (settingData?.data?.config?.custom_code) {
@@ -78,6 +80,18 @@ const MainApp: React.FC = () => {
 		i18n.changeLanguage(settingData?.data?.config?.language);
 	}
 
+	if (pathname === "/")
+		return (
+			<ErrorBoundary>
+				<Suspense>
+					<Panel
+						backendError={initialBackendError}
+						title={settingData?.data?.config?.site_name || "Wushang"}
+						background={customBackgroundImage}
+					/>
+				</Suspense>
+			</ErrorBoundary>
+		);
 	const customMobileBackgroundImage =
 		window.CustomMobileBackgroundImage !== ""
 			? window.CustomMobileBackgroundImage
@@ -116,10 +130,6 @@ const MainApp: React.FC = () => {
 					<DashCommand />
 					<Routes>
 						<Route
-							path="/"
-							element={<Server backendError={initialBackendError} />}
-						/>
-						<Route
 							path="/server/:id"
 							element={
 								<Suspense fallback={null}>
@@ -148,7 +158,7 @@ const MainApp: React.FC = () => {
 const App: React.FC = () => {
 	return (
 		<Router basename={import.meta.env.BASE_URL}>
-			<RouteChecker />
+			<MainApp />
 		</Router>
 	);
 };

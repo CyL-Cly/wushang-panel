@@ -34,6 +34,7 @@ import { useTranslation } from "react-i18next"
 import { useParams } from "react-router-dom"
 import { toast } from "sonner"
 
+import { getServers } from "@/api/server"
 import "./task-manager.css"
 
 const result: Record<string, string> = {
@@ -50,6 +51,9 @@ export default function TaskManager() {
     return <Manager key={id} base={`servers/${id}/`} />
 }
 function Manager({ base }: { base: string }) {
+    const { id: current } = useParams()
+    const [servers, setServers] = useState<Awaited<ReturnType<typeof getServers>>>([])
+    useEffect(() => { getServers().then(setServers).catch(() => setServers([])) }, [])
     const { t } = useTranslation(),
         { theme, setTheme } = useTheme()
     const [page, change] = useState<Page>("processes"),
@@ -397,10 +401,13 @@ function Manager({ base }: { base: string }) {
         <main className="tm">
             <header className="tm-title">
                 <div className="tm-brand">
-                    <a href="/dashboard" aria-label="返回服务器" title="返回服务器">
+                    <a href="/" aria-label="返回服务器" title="返回服务器">
                         <Server size={19} />
                     </a>
-                    <b title={live?.name}>{live?.name || "任务管理器"}</b>
+                    {servers.length ? <select aria-label="切换服务器" value={current} onChange={e => window.location.assign("/dashboard/server/" + e.target.value + "/task-manager")}>
+                        {servers.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+                    </select> : <b title={live?.name}>{live?.name || "任务管理器"}</b>}
+                    <a href={"/server/" + current} title="服务器详情" aria-label="服务器详情"><Search size={16}/></a>
                     <small data-online={online}>{status}</small>
                 </div>
                 {canSearch && (
