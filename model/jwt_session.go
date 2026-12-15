@@ -3,6 +3,7 @@ package model
 import "time"
 
 type JWTSession struct {
+	MyWebSubject string     `json:"-"`
 	KeyID        string     `gorm:"primaryKey;type:char(64)" json:"key_id"`
 	UserID       uint64     `gorm:"index:idx_jwt_sessions_user_revoked" json:"user_id"`
 	IP           string     `gorm:"type:varchar(64)" json:"ip"`

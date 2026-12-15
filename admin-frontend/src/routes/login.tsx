@@ -15,7 +15,8 @@ import { useAuth } from "@/hooks/useAuth"
 import useSetting from "@/hooks/useSetting"
 import { zodResolver } from "@hookform/resolvers/zod"
 import i18next from "i18next"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
+import { checkMyWeb } from "../../../frontend-shared/myweb"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -33,13 +34,24 @@ const formSchema = z.object({
 function Login() {
     const { login, loginOauth2 } = useAuth()
     const { data: settingData } = useSetting()
+    const [myWeb, setMyWeb] = useState(false)
+    const denied = new URLSearchParams(window.location.search).get("myweb") === "denied"
 
     useEffect(() => {
         const oauth2 = new URLSearchParams(window.location.search).get("oauth2")
         if (oauth2) {
             loginOauth2()
+            return
         }
-    }, [loginOauth2])
+        if (denied) {
+            setMyWeb(true)
+            return
+        }
+        return checkMyWeb((result) => {
+            if (result === "authenticated") window.location.replace("/")
+            else setMyWeb(result !== "disabled")
+        })
+    }, [loginOauth2, denied])
 
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),
@@ -66,6 +78,12 @@ function Login() {
 
     return (
         <div className="mt-28 sm:max-w-sm m-auto max-w-xs">
+            {denied && <p role="alert" className="mb-4 text-sm">统一登录未完成，请确认账号有管理权限，或使用面板密码。</p>}
+            {myWeb && (
+                <Button asChild variant="outline" className="mb-5 w-full">
+                    <a href="/api/sso/login">使用统一账号登录</a>
+                </Button>
+            )}
             <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
                     <FormField

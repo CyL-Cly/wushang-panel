@@ -138,14 +138,15 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
 		}
 	}, [cleanup, url]);
 
-	const reconnect = () => {
+	const reconnect = useCallback(() => {
 		reconnectAttempts.current = 0;
+		isConnecting.current = false;
 		// 等待一个小延时确保清理完成
 		cleanup();
-		setTimeout(() => {
+		reconnectTimeout.current = setTimeout(() => {
 			connect();
 		}, 1000);
-	};
+	}, [cleanup, connect]);
 
 	useEffect(() => {
 		connect();

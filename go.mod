@@ -38,6 +38,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
+	sfhk/sso v0.0.0
 	sigs.k8s.io/yaml v1.6.0
 )
 
@@ -95,3 +96,5 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
+
+replace sfhk/sso => ./third_party/myweb-sso

@@ -33,7 +33,7 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 	// useful in the log; keep Logger for pages and API calls.
 	requestLogger := gin.Logger()
 	r.Use(func(c *gin.Context) {
-		if isStaticAssetPath(c.Request.URL.Path) {
+		if isStaticAssetPath(c.Request.URL.Path) || c.Request.URL.Path == "/api/sso/callback" {
 			c.Next()
 			return
 		}
@@ -67,6 +67,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	api.GET("/oauth2/:provider", commonHandler(oauth2redirect))
 
 	fallbackAuthMw := fallbackAuthMiddleware(authMiddleware)
+	registerMyWeb(r, authMiddleware)
 	fallbackAuth := api.Group("", fallbackAuthMw)
 	fallbackAuth.GET("/setting", commonHandler(listConfig))
 	fallbackAuth.GET("/oauth2/callback", commonHandler(oauth2callback(authMiddleware)))
@@ -157,6 +158,9 @@ func isStaticAssetPath(p string) bool {
 
 func recordPath(c *gin.Context) {
 	url := c.Request.URL.String()
+	if c.Request.URL.Path == "/api/sso/callback" {
+		url = c.Request.URL.Path
+	}
 	for _, p := range c.Params {
 		url = strings.Replace(url, p.Value, ":"+p.Key, 1)
 	}

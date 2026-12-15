@@ -4,11 +4,13 @@ RUN npm install -g pnpm@11.5.1
 COPY admin-frontend/ admin-frontend/
 COPY user-frontend/ user-frontend/
 COPY script/build-frontends.sh script/
+COPY frontend-shared/ frontend-shared/
 RUN bash script/build-frontends.sh
 
 FROM golang:1.26.6-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY third_party/myweb-sso/ third_party/myweb-sso/
 RUN go mod download
 COPY . .
 COPY --from=web /src/cmd/dashboard/ cmd/dashboard/

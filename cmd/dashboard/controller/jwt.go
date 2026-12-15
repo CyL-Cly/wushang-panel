@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -32,6 +33,10 @@ func uaHash(c *gin.Context) string {
 }
 
 func issueJWTSession(c *gin.Context, user *model.User, jwtTimeoutHours int) (map[string]interface{}, error) {
+	return issueSession(c, user, jwtTimeoutHours, "")
+}
+
+func issueSession(c *gin.Context, user *model.User, jwtTimeoutHours int, subject string) (map[string]interface{}, error) {
 	keyID, err := utils.GenerateRandomString(jwtKeyIDBytes)
 	if err != nil {
 		return nil, err
@@ -45,6 +50,7 @@ func issueJWTSession(c *gin.Context, user *model.User, jwtTimeoutHours int) (map
 	}
 	now := time.Now()
 	sess := model.JWTSession{
+		MyWebSubject: subject,
 		KeyID:        keyID,
 		UserID:       user.ID,
 		IP:           c.GetString(model.CtxKeyRealIPStr),
@@ -139,7 +145,9 @@ func identityHandler() func(c *gin.Context) any {
 		if err := singleton.DB.First(&sess, "key_id = ?", keyID).Error; err != nil {
 			return nil
 		}
-		if sess.RevokedAt != nil {
+		if sess.RevokedAt != nil || (sess.MyWebSubject != "" && sess.MyWebSubject != os.Getenv("WUSHANG_MYWEB_SUBJECT")) {
+			c.Set("revokedSession", true)
+			c.SetCookie("nz-jwt", "", -1, "/", "", secured(c), true)
 			return nil
 		}
 		now := time.Now()
@@ -301,7 +309,7 @@ func fallbackAuthMiddleware(mw *jwt.GinJWTMiddleware) func(c *gin.Context) {
 			c.Set(mw.IdentityKey, identity)
 		} else {
 			isIpMismatch := c.GetBool(model.CtxKeyIsIPMismatch)
-			if !isIpMismatch {
+			if !isIpMismatch && !c.GetBool("revokedSession") {
 				waf.ShowBlockPage(c, model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken))
 				return
 			}

@@ -282,6 +282,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 			return
 		}
 		c.SetCookie("nz-jwt", "", -1, "/", "", secured(c), true)
+		pauseMyWeb(c)
 		c.Status(204)
 	})
 	api.POST("/pairing-codes", newPairing)

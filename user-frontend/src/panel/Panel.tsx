@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { checkMyWeb } from "../../../frontend-shared/myweb";
 import {
 	Activity,
 	Bell,
@@ -108,8 +109,9 @@ export default function Panel({
 	title: string;
 	background?: string;
 }) {
-	const { lastData, connected } = useWebSocketContext();
-	const { data: profile, isError } = useQuery({
+	const { lastData, connected, reconnect } = useWebSocketContext();
+	const queries = useQueryClient();
+	const { data: profile, isError, isPending } = useQuery({
 		queryKey: ["login-user"],
 		queryFn: fetchLoginUser,
 		retry: false,
@@ -118,6 +120,15 @@ export default function Panel({
 	});
 	const user = isError ? undefined : profile?.data;
 	const admin = !!user?.id;
+	useEffect(() => {
+		if (isPending || admin) return;
+		return checkMyWeb((result) => {
+			if (result !== "authenticated") return;
+			void queries.invalidateQueries({ queryKey: ["login-user"] });
+			void queries.invalidateQueries({ queryKey: ["server-group"] });
+			reconnect();
+		});
+	}, [isPending, admin, queries, reconnect]);
 	const privileged = admin && user.role === 0;
 	const { data: groups } = useQuery({
 		queryKey: ["server-group"],
