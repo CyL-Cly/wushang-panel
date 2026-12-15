@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client"
 import { RouterProvider, createBrowserRouter } from "react-router-dom"
 
 import "./index.css"
+import "./panel/panel.css"
+import "./panel/skin.css"
 import "./lib/i18n"
 
 import { AuthProvider } from "./hooks/useAuth"

@@ -41,7 +41,9 @@ export default function ServerPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
-    const columns: ColumnDef<typeof selectableTableFeatures, Server>[] = [
+    // columns 必须保持引用稳定：flexRender 会把 cell/header 函数当作组件类型，
+    // 每次渲染新建的函数会让单元格整棵子树重挂载（弹窗、浮层状态随之丢失）。
+    const columns = useMemo<ColumnDef<typeof selectableTableFeatures, Server>[]>(() => [
         {
             id: "select",
             header: ({ table }) => (
@@ -139,13 +141,13 @@ export default function ServerPage() {
                 const s = row.original
                 return (
                     <ActionButtonGroup
-                        className="flex gap-2"
+                        className="row"
                         delete={{ fn: deleteServer, id: s.id, mutate: mutate }}
                     >
                         <>
                             <ServerCard mutate={mutate} data={s} />
                             <a
-                                className="whitespace-nowrap text-sky-500 self-center"
+                                className="link"
                                 href={`/dashboard/server/${s.id}/task-manager`}
                             >
                                 任务管理器
@@ -155,7 +157,7 @@ export default function ServerPage() {
                 )
             },
         },
-    ]
+    ], [t, serverGroups, mutate])
 
     const dataCache = useMemo(() => {
         return data ?? []
@@ -170,11 +172,10 @@ export default function ServerPage() {
     const selectedRows = table.getSelectedRowModel().rows
 
     return (
-        <div className="px-3 max-w-7xl mx-auto">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mt-6 mb-4">
-                <h1 className="text-3xl font-bold tracking-tight">{t("Server")}</h1>
+        <div className="stack">
+            <div className="page-head">
                 <HeaderButtonGroup
-                    className="flex gap-2 flex-wrap shrink-0"
+                    className="row wrap"
                     delete={{
                         fn: deleteServer,
                         id: selectedRows.map((r) => r.original.id),
@@ -184,59 +185,57 @@ export default function ServerPage() {
                     <PairDevice />
                 </HeaderButtonGroup>
             </div>
-            <div className="rounded-md border overflow-x-auto">
-                <Table className="min-w-[960px]">
-                    <TableHeader className="sticky top-0 bg-background z-10">
-                        {table.getHeaderGroups().map((headerGroup) => (
-                            <TableRow key={headerGroup.id}>
-                                {headerGroup.headers.map((header) => {
-                                    return (
-                                        <TableHead key={header.id} className="text-sm">
-                                            {header.isPlaceholder
-                                                ? null
-                                                : flexRender(
-                                                      header.column.columnDef.header,
-                                                      header.getContext(),
-                                                  )}
-                                        </TableHead>
-                                    )
-                                })}
+            <Table className="min-w-[960px]">
+                <TableHeader className="sticky top-0 z-10">
+                    {table.getHeaderGroups().map((headerGroup) => (
+                        <TableRow key={headerGroup.id}>
+                            {headerGroup.headers.map((header) => {
+                                return (
+                                    <TableHead key={header.id}>
+                                        {header.isPlaceholder
+                                            ? null
+                                            : flexRender(
+                                                  header.column.columnDef.header,
+                                                  header.getContext(),
+                                              )}
+                                    </TableHead>
+                                )
+                            })}
+                        </TableRow>
+                    ))}
+                </TableHeader>
+                <TableBody>
+                    {isLoading ? (
+                        <TableRow>
+                            <TableCell colSpan={columns.length} className="h-24 text-center">
+                                {t("Loading")}...
+                            </TableCell>
+                        </TableRow>
+                    ) : table.getRowModel().rows?.length ? (
+                        table.getRowModel().rows.map((row) => (
+                            <TableRow
+                                key={row.id}
+                                data-state={row.getIsSelected() && "selected"}
+                            >
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id}>
+                                        {flexRender(
+                                            cell.column.columnDef.cell,
+                                            cell.getContext(),
+                                        )}
+                                    </TableCell>
+                                ))}
                             </TableRow>
-                        ))}
-                    </TableHeader>
-                    <TableBody>
-                        {isLoading ? (
-                            <TableRow>
-                                <TableCell colSpan={columns.length} className="h-24 text-center">
-                                    {t("Loading")}...
-                                </TableCell>
-                            </TableRow>
-                        ) : table.getRowModel().rows?.length ? (
-                            table.getRowModel().rows.map((row) => (
-                                <TableRow
-                                    key={row.id}
-                                    data-state={row.getIsSelected() && "selected"}
-                                >
-                                    {row.getVisibleCells().map((cell) => (
-                                        <TableCell key={cell.id} className="text-xsm">
-                                            {flexRender(
-                                                cell.column.columnDef.cell,
-                                                cell.getContext(),
-                                            )}
-                                        </TableCell>
-                                    ))}
-                                </TableRow>
-                            ))
-                        ) : (
-                            <TableRow>
-                                <TableCell colSpan={columns.length} className="h-24 text-center">
-                                    {t("NoResults")}
-                                </TableCell>
-                            </TableRow>
-                        )}
-                    </TableBody>
-                </Table>
-            </div>
+                        ))
+                    ) : (
+                        <TableRow>
+                            <TableCell colSpan={columns.length} className="h-24 text-center">
+                                {t("NoResults")}
+                            </TableCell>
+                        </TableRow>
+                    )}
+                </TableBody>
+            </Table>
         </div>
     )
 }

@@ -133,11 +133,11 @@ export default function SettingsPage() {
     }
 
     return (
-        <div className="px-3">
-            <SettingsTab className="mt-6 mb-4 w-full" />
-            <div>
+        <div className="stack">
+            <SettingsTab className="w-full" />
+            <div className="panel item">
                 <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-2 my-2">
+                    <form onSubmit={form.handleSubmit(onSubmit)} className="stack">
                         <FormField
                             control={form.control}
                             name="site_name"
@@ -196,7 +196,7 @@ export default function SettingsPage() {
                                             }}
                                         >
                                             <FormControl>
-                                                <SelectTrigger className="py-8">
+                                                <SelectTrigger>
                                                     <SelectValue placeholder={t("SelectTheme")} />
                                                 </SelectTrigger>
                                             </FormControl>
@@ -255,18 +255,6 @@ export default function SettingsPage() {
                                         </Select>
                                     </FormControl>
                                     <FormMessage />
-                                    {!config?.frontend_templates?.find(
-                                        (t) => t.path === field.value,
-                                    )?.is_official && (
-                                        <div className="mt-2 text-sm text-yellow-700 dark:text-yellow-200 bg-yellow-100 dark:bg-yellow-900 border border-yellow-200 dark:border-yellow-700 rounded-md p-2">
-                                            <div className="font-medium text-lg mb-1">
-                                                {t("CommunityThemeWarning")}
-                                            </div>
-                                            <div className="text-yellow-700 dark:text-yellow-200">
-                                                {t("CommunityThemeDescription")}
-                                            </div>
-                                        </div>
-                                    )}
                                 </FormItem>
                             )}
                         />
@@ -487,7 +475,7 @@ export default function SettingsPage() {
                                                                 checked={field.value}
                                                                 onCheckedChange={field.onChange}
                                                             />
-                                                            <Label className="text-sm">
+                                                            <Label>
                                                                 {t("Enable")}
                                                             </Label>
                                                         </div>
@@ -511,7 +499,7 @@ export default function SettingsPage() {
                                                 checked={field.value}
                                                 onCheckedChange={field.onChange}
                                             />
-                                            <Label className="text-sm">
+                                            <Label>
                                                 {t("FullIPNotification")}
                                             </Label>
                                         </div>

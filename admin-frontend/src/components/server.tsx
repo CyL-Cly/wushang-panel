@@ -245,14 +245,14 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                 onInteractOutside={(e) => e.preventDefault()}
                 onEscapeKeyDown={(e) => e.preventDefault()}
             >
-                <ScrollArea className="max-h-[calc(100dvh-5rem)] p-3">
-                    <div className="items-center mx-1">
+                <ScrollArea className="max-h-[calc(100dvh-8rem)]">
+                    <div>
                         <DialogHeader>
                             <DialogTitle>{t("EditServer")}</DialogTitle>
                             <DialogDescription />
                         </DialogHeader>
                         <Form {...form}>
-                            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-2 my-2">
+                            <form onSubmit={form.handleSubmit(onSubmit)} className="stack px-6 py-5">
                                 <FormField
                                     control={form.control}
                                     name="name"
@@ -970,13 +970,13 @@ export const ServerCard: React.FC<ServerCardProps> = ({ data, mutate }) => {
                                         </>
                                     )}
                                 </div>
-                                <DialogFooter className="justify-end">
+                                <DialogFooter className="justify-end border-0 px-0 pb-0 pt-2">
                                     <DialogClose asChild>
-                                        <Button type="button" className="my-2" variant="secondary">
+                                        <Button type="button" variant="outline">
                                             {t("Close")}
                                         </Button>
                                     </DialogClose>
-                                    <Button type="submit" className="my-2">
+                                    <Button type="submit">
                                         {t("Submit")}
                                     </Button>
                                 </DialogFooter>

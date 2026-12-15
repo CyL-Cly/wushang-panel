@@ -35,7 +35,7 @@ export default function ServicePage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
-    const columns: ColumnDef<typeof selectableTableFeatures, Service>[] = [
+    const columns = useMemo<ColumnDef<typeof selectableTableFeatures, Service>[]>(() => [
         {
             id: "select",
             header: ({ table }) => (
@@ -136,7 +136,7 @@ export default function ServicePage() {
                 const s = row.original
                 return (
                     <ActionButtonGroup
-                        className="flex gap-2"
+                        className="row"
                         delete={{ fn: deleteService, id: s.id, mutate: mutate }}
                     >
                         <ServiceCard mutate={mutate} data={s} />
@@ -144,7 +144,7 @@ export default function ServicePage() {
                 )
             },
         },
-    ]
+    ], [t, mutate])
 
     const dataCache = useMemo(() => {
         return data ?? []
@@ -159,11 +159,10 @@ export default function ServicePage() {
     const selectedRows = table.getSelectedRowModel().rows
 
     return (
-        <div className="px-3 max-w-7xl mx-auto">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mt-6 mb-4">
-                <h1 className="text-3xl font-bold tracking-tight">{t("Service")}</h1>
+        <div className="stack">
+            <div className="page-head">
                 <HeaderButtonGroup
-                    className="flex gap-2 flex-wrap shrink-0"
+                    className="row wrap"
                     delete={{
                         fn: deleteService,
                         id: selectedRows.map((r) => r.original.id),
@@ -180,7 +179,7 @@ export default function ServicePage() {
                         <TableRow key={headerGroup.id}>
                             {headerGroup.headers.map((header) => {
                                 return (
-                                    <TableHead key={header.id} className="text-sm">
+                                    <TableHead key={header.id}>
                                         {header.isPlaceholder
                                             ? null
                                             : flexRender(
@@ -204,7 +203,7 @@ export default function ServicePage() {
                         table.getRowModel().rows.map((row) => (
                             <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                                 {row.getVisibleCells().map((cell) => (
-                                    <TableCell key={cell.id} className="text-xsm">
+                                    <TableCell key={cell.id}>
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}

@@ -62,7 +62,9 @@ export default function WAFPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
-    let columns: ColumnDef<typeof selectableTableFeatures, ModelWAFApiMock>[] = [
+    const columns = useMemo<ColumnDef<typeof selectableTableFeatures, ModelWAFApiMock>[]>(
+        () => {
+            const cols: ColumnDef<typeof selectableTableFeatures, ModelWAFApiMock>[] = [
         {
             id: "select",
             header: ({ table }) => (
@@ -124,7 +126,7 @@ export default function WAFPage() {
                 const s = row.original
                 return (
                     <ActionButtonGroup
-                        className="flex gap-2"
+                        className="row"
                         delete={{
                             fn: deleteWAF,
                             id: s.ip || "",
@@ -136,12 +138,12 @@ export default function WAFPage() {
                 )
             },
         },
-    ]
-
-    if (!isAdmin) {
-        // 非管理员隐藏操作列
-        columns = columns.filter((c) => c.id !== "actions")
-    }
+            ]
+            // 非管理员隐藏操作列
+            return isAdmin ? cols : cols.filter((c) => c.id !== "actions")
+        },
+        [t, mutate, isAdmin],
+    )
 
     const dataCache = useMemo(() => {
         return data?.value ?? []
@@ -208,8 +210,8 @@ export default function WAFPage() {
         }
 
         return (
-            <div className="flex items-center justify-between px-2 py-4">
-                <div className="text-sm text-muted-foreground">
+            <div className="row between">
+                <div className="muted">
                     {t("Total")}: {total}
                 </div>
                 <Pagination>
@@ -257,12 +259,12 @@ export default function WAFPage() {
     }
 
     return (
-        <div className="px-3">
-            <SettingsTab className="mt-6 w-full" />
-            <div className="flex mt-4 mb-4">
+        <div className="stack">
+            <SettingsTab className="w-full" />
+            <div className="page-head">
                 {isAdmin && (
                     <HeaderButtonGroup
-                        className="flex-2 flex gap-2 ml-auto"
+                        className="row wrap ml-auto"
                         delete={{
                             fn: deleteWAF,
                             id: selectedRows.map((r) => r.original.ip || ""),
@@ -279,7 +281,7 @@ export default function WAFPage() {
                         <TableRow key={headerGroup.id}>
                             {headerGroup.headers.map((header) => {
                                 return (
-                                    <TableHead key={header.id} className="text-sm">
+                                    <TableHead key={header.id}>
                                         {header.isPlaceholder
                                             ? null
                                             : flexRender(
@@ -303,7 +305,7 @@ export default function WAFPage() {
                         table.getRowModel().rows.map((row) => (
                             <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                                 {row.getVisibleCells().map((cell) => (
-                                    <TableCell key={cell.id} className="text-xsm">
+                                    <TableCell key={cell.id}>
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}

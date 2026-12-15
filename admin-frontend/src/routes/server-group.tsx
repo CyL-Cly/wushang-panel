@@ -38,7 +38,8 @@ export default function ServerGroupPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
-    const columns: ColumnDef<typeof selectableTableFeatures, ModelServerGroupResponseItem>[] = [
+    const columns = useMemo<ColumnDef<typeof selectableTableFeatures, ModelServerGroupResponseItem>[]>(
+        () => [
         {
             id: "select",
             header: ({ table }) => (
@@ -94,7 +95,7 @@ export default function ServerGroupPage() {
                 const s = row.original
                 return (
                     <ActionButtonGroup
-                        className="flex gap-2"
+                        className="row"
                         delete={{
                             fn: deleteServerGroups,
                             id: s.group.id,
@@ -106,7 +107,7 @@ export default function ServerGroupPage() {
                 )
             },
         },
-    ]
+    ], [t, mutate])
 
     const dataCache = useMemo(() => {
         return data ?? []
@@ -121,11 +122,11 @@ export default function ServerGroupPage() {
     const selectedRows = table.getSelectedRowModel().rows
 
     return (
-        <div className="px-3">
-            <div className="flex mt-6 mb-4">
-                <GroupTab className="flex-1 mr-4 sm:max-w-[40%]" />
+        <div className="stack">
+            <div className="page-head">
+                <GroupTab className="flex-1 sm:max-w-[40%]" />
                 <HeaderButtonGroup
-                    className="flex ml-auto self-end sm:self-auto gap-2 flex-wrap shrink-0"
+                    className="row wrap"
                     delete={{
                         fn: deleteServerGroups,
                         id: selectedRows.map((r) => r.original.group.id),
@@ -141,7 +142,7 @@ export default function ServerGroupPage() {
                         <TableRow key={headerGroup.id}>
                             {headerGroup.headers.map((header) => {
                                 return (
-                                    <TableHead key={header.id} className="text-sm">
+                                    <TableHead key={header.id}>
                                         {header.isPlaceholder
                                             ? null
                                             : flexRender(
@@ -165,7 +166,7 @@ export default function ServerGroupPage() {
                         table.getRowModel().rows.map((row) => (
                             <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                                 {row.getVisibleCells().map((cell) => (
-                                    <TableCell key={cell.id} className="text-xsm">
+                                    <TableCell key={cell.id}>
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}

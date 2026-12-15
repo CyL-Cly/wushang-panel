@@ -1,0 +1,711 @@
+@layer components {
+    /* ───────── 管理后台补充皮肤 ─────────
+       panel.css 提供外壳与通用类；这里补上 Radix 基础组件、表格、弹层在
+       panel 体系下的外观。全部放在 components 层，页面里显式写的 Tailwind
+       工具类仍然优先。作用域 body.app（任务管理器页不挂这个类）。 */
+
+    body.app {
+        --danger: #ed534e;
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--mute) 40%, transparent) transparent;
+    }
+    body.app[data-dark="true"] {
+        --danger: #ff6a5c;
+    }
+
+    /* 状态圆点（panel 原文用裸 i 元素，这里收窄到具体位置） */
+    body.app .live i,
+    body.app .state i {
+        display: inline-block;
+        border-radius: 50%;
+        background: currentColor;
+        width: 7px;
+        height: 7px;
+    }
+
+    /* ── 按钮尺寸与状态 ── */
+    body.app button.sm {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 10px;
+    }
+    body.app button.lg {
+        min-height: 44px;
+        padding: 10px 18px;
+        font-size: 14px;
+        border-radius: 14px;
+    }
+    body.app button.sm > .lucide {
+        width: 15px;
+        height: 15px;
+    }
+    body.app button.lg > .lucide {
+        width: 19px;
+        height: 19px;
+    }
+    body.app button.danger:not(:disabled):hover {
+        background: #d93f3a;
+        color: #fff;
+    }
+    body.app button.plain:not(:disabled):hover {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app button.link:not(:disabled):hover {
+        background: none;
+        text-decoration: underline;
+    }
+
+    /* 锚点形态的按钮（Button asChild → <a>，不命中 button 元素规则） */
+    body.app .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        white-space: nowrap;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        font-size: 13px;
+        font-weight: 500;
+        min-height: 37px;
+        padding: 8px 14px;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+            background 0.2s,
+            color 0.2s;
+    }
+    body.app .btn:hover {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app .btn.primary,
+    body.app .btn.primary:hover {
+        background: #1675fb;
+        color: #fff;
+        border-color: transparent;
+        box-shadow: 0 3px 8px #237bfa24;
+    }
+    body.app .btn.danger,
+    body.app .btn.danger:hover {
+        background: #ed534e;
+        color: #fff;
+        border-color: transparent;
+    }
+    body.app .btn.plain {
+        border: 0;
+        background: none;
+        box-shadow: none;
+    }
+    body.app .btn.link {
+        border: 0;
+        background: none;
+        box-shadow: none;
+        color: var(--blue);
+        min-height: 28px;
+        padding: 0 5px;
+    }
+    body.app .btn.icon {
+        border-radius: 12px;
+        padding: 0;
+        width: 38px;
+        height: 38px;
+        min-height: 38px;
+        flex-shrink: 0;
+        box-shadow: var(--shadow);
+    }
+    body.app .btn.sm {
+        min-height: 32px;
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 10px;
+    }
+    body.app .btn.lg {
+        min-height: 44px;
+        padding: 10px 18px;
+        font-size: 14px;
+        border-radius: 14px;
+    }
+    body.app .btn[aria-disabled="true"],
+    body.app .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    /* ── 表单控件 ── */
+    body.app textarea {
+        width: 100%;
+        min-height: 84px;
+        border-radius: 11px;
+        border: 1px solid var(--line);
+        background: var(--dim);
+        padding: 9px 11px;
+        outline: none;
+        font: inherit;
+        color: inherit;
+        resize: vertical;
+    }
+    body.app textarea:focus {
+        box-shadow: 0 0 0 3px #2785ff26;
+        border-color: var(--blue);
+    }
+    body.app textarea::placeholder {
+        color: var(--mute);
+    }
+    body.app :is(input, textarea, select):disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+    body.app input[type="checkbox"],
+    body.app input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        padding: 0;
+        border-radius: 5px;
+        accent-color: var(--blue);
+        flex-shrink: 0;
+    }
+    body.app label.label {
+        font-size: 13px;
+        font-weight: 550;
+        color: var(--sub);
+    }
+    body.app .field-error {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--danger);
+    }
+    body.app .field-hint {
+        font-size: 12px;
+        color: var(--mute);
+    }
+
+    /* ── 复选框（Radix button[role=checkbox]） ── */
+    body.app button.check {
+        margin-left: 0;
+        width: 18px;
+        height: 18px;
+        min-height: 18px;
+        padding: 0;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--dim);
+        color: transparent;
+        box-shadow: none;
+        flex-shrink: 0;
+    }
+    body.app button.check:hover {
+        background: var(--track);
+    }
+    body.app button.check[data-state="checked"],
+    body.app button.check[data-state="indeterminate"] {
+        background: var(--blue);
+        border-color: var(--blue);
+        color: #fff;
+    }
+    body.app button.check svg {
+        width: 13px;
+        height: 13px;
+        stroke-width: 3;
+    }
+
+    /* ── 开关（Radix button[role=switch]） ── */
+    body.app button.switch {
+        padding: 0;
+        box-shadow: none;
+    }
+    body.app button.switch > * {
+        display: none;
+    }
+
+    /* ── 分段标签 ── */
+    body.app .tabs :is(button, a) {
+        background: none;
+        border: 0;
+        box-shadow: none;
+        color: var(--sub);
+        min-height: 32px;
+        padding: 6px 13px;
+        border-radius: 10px;
+        flex: 1;
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        text-decoration: none;
+    }
+    body.app .tabs :is(button, a):hover {
+        background: none;
+        color: var(--blue);
+    }
+    body.app .tabs :is(button, a)[data-state="active"],
+    body.app .tabs :is(button, a)[aria-selected="true"] {
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 2px 7px #2b365415;
+    }
+    body.app .tabs-content {
+        margin-top: 16px;
+    }
+
+    /* ── 表格 ── */
+    body.app .table-wrap {
+        width: 100%;
+        overflow: auto;
+        border-radius: var(--radius);
+        border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+        box-shadow: var(--shadow);
+        background: var(--surface);
+    }
+    body.app table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+    body.app th {
+        height: 46px;
+        padding: 0 16px;
+        text-align: left;
+        vertical-align: middle;
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--sub);
+        white-space: nowrap;
+        background: var(--dim);
+        border-bottom: 1px solid var(--line);
+    }
+    body.app td {
+        padding: 12px 16px;
+        vertical-align: middle;
+        border-bottom: 1px solid var(--line);
+    }
+    body.app tbody tr:last-child td {
+        border-bottom: 0;
+    }
+    body.app tbody tr {
+        transition: background 0.15s;
+    }
+    body.app tbody tr:hover {
+        background: var(--dim);
+    }
+    body.app tr[data-state="selected"] {
+        background: color-mix(in srgb, var(--blue) 8%, transparent);
+    }
+    body.app :is(th, td):has([role="checkbox"]) {
+        width: 46px;
+        padding-right: 0;
+    }
+    body.app caption {
+        padding: 14px 16px 0;
+        font-size: 12px;
+        color: var(--mute);
+        text-align: left;
+    }
+
+    /* ── 卡片（shadcn Card） ── */
+    body.app .card-head {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 22px 24px 0;
+    }
+    body.app .card-title {
+        font-size: 16px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        line-height: 1.3;
+    }
+    body.app .card-desc {
+        font-size: 12px;
+        color: var(--mute);
+    }
+    body.app .card-body {
+        padding: 20px 24px;
+    }
+    body.app .card-foot {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 24px 22px;
+    }
+
+    /* ── 徽标 ── */
+    body.app .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: 0;
+        border: 0;
+        border-radius: 16px;
+        padding: 4px 11px;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+        color: var(--blue);
+        background: color-mix(in srgb, var(--blue) 11%, transparent);
+    }
+    body.app .badge.secondary {
+        color: var(--sub);
+        background: color-mix(in srgb, var(--sub) 11%, transparent);
+    }
+    body.app .badge.destructive {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+    }
+    body.app .badge.green {
+        color: var(--green);
+        background: color-mix(in srgb, var(--green) 11%, transparent);
+    }
+    body.app .badge.orange {
+        color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+    }
+    body.app .badge.outline {
+        color: var(--sub);
+        background: transparent;
+        border: 1px solid var(--line);
+    }
+
+    /* ── 弹窗（Radix Dialog / AlertDialog / Sheet） ── */
+    body.app .overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: #0a132c55;
+        backdrop-filter: blur(7px);
+    }
+    body.app .sheet {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 61;
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+    body.app .sheet > * {
+        flex-shrink: 0;
+    }
+    body.app .sheet > header {
+        padding-right: 64px;
+    }
+    body.app .sheet header:has(> p) {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+    body.app .sheet header p {
+        font-size: 12px;
+        color: var(--mute);
+        margin-top: 4px;
+    }
+    body.app .sheet > .close {
+        position: absolute;
+        right: 18px;
+        top: 18px;
+    }
+    body.app .sheet-body {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        padding: 22px 24px;
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+    body.app .sheet form {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex: 1;
+    }
+    body.app .sheet.side {
+        top: 0;
+        bottom: 0;
+        left: auto;
+        right: 0;
+        transform: none;
+        max-width: min(440px, 94vw);
+        max-height: none;
+        border-radius: 26px 0 0 26px;
+    }
+    body.app .sheet.bottom {
+        top: auto;
+        bottom: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        max-height: 90dvh;
+        border-radius: 26px 26px 0 0;
+    }
+
+    /* ── 浮层（Popover / Dropdown / Select / Command） ── */
+    body.app .pop {
+        z-index: 62;
+        min-width: 9rem;
+        padding: 6px;
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 14px 38px #0d172826;
+        outline: none;
+        animation: enter 0.2s var(--ease);
+    }
+    body.app .pop.pad {
+        padding: 16px;
+    }
+    body.app .pop-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        font-size: 13px;
+        cursor: pointer;
+        outline: none;
+        user-select: none;
+        white-space: nowrap;
+        position: relative;
+    }
+    body.app .pop-item[data-highlighted],
+    body.app .pop-item[data-selected="true"],
+    body.app .pop-item:focus {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app .pop-item[data-disabled],
+    body.app .pop-item[data-disabled="true"] {
+        opacity: 0.45;
+        pointer-events: none;
+    }
+    body.app .pop-item svg {
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+    }
+    body.app .pop-label {
+        padding: 6px 10px 4px;
+        font-size: 12px;
+        color: var(--mute);
+    }
+    body.app .pop-sep {
+        height: 1px;
+        margin: 5px 4px;
+        background: var(--line);
+    }
+    body.app .pop-scroll {
+        max-height: 300px;
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+    body.app .pop .empty {
+        padding: 18px 10px;
+    }
+
+    /* 下拉选择触发器 */
+    body.app button.select-trigger {
+        width: 100%;
+        height: 40px;
+        min-height: 40px;
+        justify-content: space-between;
+        gap: 8px;
+        border-radius: 11px;
+        border: 1px solid var(--line);
+        background: var(--dim);
+        padding: 7px 11px;
+        font-size: 14px;
+        font-weight: 400;
+        box-shadow: none;
+        text-align: left;
+    }
+    body.app button.select-trigger:hover {
+        background: var(--dim);
+        color: inherit;
+    }
+    body.app button.select-trigger:focus-visible,
+    body.app button.select-trigger[data-state="open"] {
+        box-shadow: 0 0 0 3px #2785ff26;
+        border-color: var(--blue);
+    }
+    body.app button.select-trigger > svg {
+        width: 16px;
+        height: 16px;
+        opacity: 0.5;
+        flex-shrink: 0;
+    }
+    body.app button.select-trigger[data-placeholder] {
+        color: var(--mute);
+    }
+    body.app button.select-trigger > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* 命令面板（cmdk） */
+    body.app .cmd-input {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--line);
+        color: var(--mute);
+    }
+    body.app .cmd-input input {
+        height: 34px;
+        padding: 0;
+        border: 0;
+        background: none;
+        box-shadow: none;
+        font-size: 13px;
+    }
+    body.app .cmd-input input:focus {
+        box-shadow: none;
+    }
+
+    /* 日历（react-day-picker） */
+    body.app .rdp-root {
+        font-size: 13px;
+    }
+    body.app .rdp-root button {
+        border-radius: 10px;
+    }
+    body.app .rdp-root .rdp-day_button {
+        min-height: 34px;
+        font-size: 13px;
+    }
+    body.app .rdp-root .rdp-selected .rdp-day_button {
+        background: var(--blue);
+        color: #fff;
+    }
+    body.app .rdp-root .rdp-today:not(.rdp-selected) .rdp-day_button {
+        color: var(--blue);
+        font-weight: 650;
+    }
+
+    /* ── 提示条（sonner） ── */
+    body.app [data-sonner-toaster] [data-sonner-toast] {
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 14px 38px #0d172826;
+        font-size: 13px;
+    }
+    body.app [data-sonner-toaster] [data-description] {
+        color: var(--sub);
+    }
+
+    /* ── 外壳补充 ── */
+    body.app a.brand {
+        display: flex;
+        align-items: center;
+        text-decoration: none;
+        color: inherit;
+        background: none;
+        border: 0;
+        box-shadow: none;
+    }
+    body.app nav.pager {
+        display: flex;
+        justify-content: center;
+        margin: 0;
+    }
+    body.app a.link {
+        color: var(--blue);
+        font-weight: 500;
+        text-decoration: none;
+        white-space: nowrap;
+    }
+    body.app a.link:hover {
+        text-decoration: underline;
+    }
+    body.app a.icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        width: 38px;
+        height: 38px;
+        flex-shrink: 0;
+        color: inherit;
+        transition:
+            background 0.2s,
+            color 0.2s;
+    }
+    body.app a.icon:hover {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app a.icon > .lucide {
+        width: 18px;
+        height: 18px;
+    }
+    body.app :is(a, button).navbtn {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+        text-decoration: none;
+    }
+    body.app :is(a, button).navbtn:hover {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app :is(a, button).navbtn.current,
+    body.app :is(a, button).navbtn.current:hover {
+        background: color-mix(in srgb, var(--blue) 11%, transparent);
+        color: var(--blue);
+    }
+    body.app main.login {
+        margin-left: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+    }
+    body.app aside .navbtn {
+        text-decoration: none;
+    }
+    body.app .top .live {
+        white-space: nowrap;
+    }
+    body.app .page > .toolbar:first-child {
+        margin-top: 0;
+    }
+    body.app .page-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 4px 0 18px;
+    }
+    body.app .page-head h2 {
+        margin-right: auto;
+    }
+
+    @media (max-width: 760px) {
+        body.app .sheet,
+        body.app .sheet.wide {
+            top: auto;
+            bottom: 0;
+            left: 0;
+            transform: none;
+            width: 100%;
+            max-width: 100vw;
+            border-radius: 24px 24px 0 0;
+        }
+        body.app .sheet.side {
+            top: 0;
+            border-radius: 0;
+            max-width: 100vw;
+        }
+    }
+}

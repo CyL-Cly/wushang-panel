@@ -1,4 +1,5 @@
 import { Oauth2RequestType, getOauth2RedirectURL } from "@/api/oauth2"
+import { Logo } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import {
     Form,
@@ -77,15 +78,24 @@ function Login() {
     const { t } = useTranslation()
 
     return (
-        <div className="mt-28 sm:max-w-sm m-auto max-w-xs">
-            {denied && <p role="alert" className="mb-4 text-sm">统一登录未完成，请确认账号有管理权限，或使用面板密码。</p>}
+        <div className="panel stack w-full max-w-[380px] p-7">
+            <div className="row justify-center gap-[13px] text-[20px] font-semibold">
+                <Logo />
+                Wushang
+            </div>
+            <h2 className="text-center">{t("Login")}</h2>
+            {denied && (
+                <p role="alert" className="text-center text-sm">
+                    统一登录未完成，请确认账号有管理权限，或使用面板密码。
+                </p>
+            )}
             {myWeb && (
-                <Button asChild variant="outline" className="mb-5 w-full">
+                <Button asChild variant="outline" className="w-full">
                     <a href="/api/sso/login">使用统一账号登录</a>
                 </Button>
             )}
             <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="stack">
                     <FormField
                         control={form.control}
                         name="username"
@@ -117,31 +127,22 @@ function Login() {
                             </FormItem>
                         )}
                     />
-                    <Button
-                        type="submit"
-                        className="w-full rounded-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
-                    >
+                    <Button type="submit" className="w-full">
                         {t("Login")}
                     </Button>
                 </form>
                 {settingData?.config?.oauth2_providers &&
                     settingData?.config?.oauth2_providers.length > 0 && (
-                        <section className="flex items-center my-3 w-full">
+                        <section className="row my-3 w-full">
                             <Separator className="flex-1" />
-                            <div className="flex justify-center text-xs text-muted-foreground w-full max-w-[100px]">
-                                OAuth2
-                            </div>
+                            <div className="muted max-w-[100px] text-center">OAuth2</div>
                             <Separator className="flex-1" />
                         </section>
                     )}
             </Form>
-            <div className="mt-3 flex flex-col gap-3">
+            <div className="stack">
                 {settingData?.config?.oauth2_providers?.map((p: string) => (
-                    <Button
-                        key={p}
-                        className="w-full rounded-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] bg-muted text-primary hover:bg-muted/80 hover:text-primary/80"
-                        onClick={() => loginWith(p)}
-                    >
+                    <Button key={p} variant="outline" className="w-full" onClick={() => loginWith(p)}>
                         <OAuthProviderIcon provider={p} className="size-4" />
                         {p}
                     </Button>

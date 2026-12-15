@@ -43,7 +43,7 @@ export default function NotificationGroupPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
-    const columns: NotificationGroupColumn[] = [
+    const columns = useMemo<NotificationGroupColumn[]>(() => [
         {
             id: "select",
             header: ({ table }) => (
@@ -99,7 +99,7 @@ export default function NotificationGroupPage() {
                 const s = row.original
                 return (
                     <ActionButtonGroup
-                        className="flex gap-2"
+                        className="row"
                         delete={{
                             fn: deleteNotificationGroups,
                             id: s.group.id,
@@ -111,7 +111,7 @@ export default function NotificationGroupPage() {
                 )
             },
         },
-    ]
+    ], [t, mutate])
 
     const dataCache = useMemo(() => {
         return data ?? []
@@ -126,11 +126,11 @@ export default function NotificationGroupPage() {
     const selectedRows = table.getSelectedRowModel().rows
 
     return (
-        <div className="px-3">
-            <div className="flex mt-6 mb-4">
-                <GroupTab className="flex-1 mr-4 sm:max-w-[40%]" />
+        <div className="stack">
+            <div className="page-head">
+                <GroupTab className="flex-1 sm:max-w-[40%]" />
                 <HeaderButtonGroup
-                    className="flex ml-auto self-end sm:self-auto gap-2 flex-wrap shrink-0"
+                    className="row wrap"
                     delete={{
                         fn: deleteNotificationGroups,
                         id: selectedRows.map((r) => r.original.group.id),
@@ -147,7 +147,7 @@ export default function NotificationGroupPage() {
                         <TableRow key={headerGroup.id}>
                             {headerGroup.headers.map((header) => {
                                 return (
-                                    <TableHead key={header.id} className="text-sm">
+                                    <TableHead key={header.id}>
                                         {header.isPlaceholder
                                             ? null
                                             : flexRender(
@@ -171,7 +171,7 @@ export default function NotificationGroupPage() {
                         table.getRowModel().rows.map((row) => (
                             <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
                                 {row.getVisibleCells().map((cell) => (
-                                    <TableCell key={cell.id} className="text-xsm">
+                                    <TableCell key={cell.id}>
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}
