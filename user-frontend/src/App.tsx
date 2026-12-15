@@ -21,8 +21,6 @@ import { cn } from "./lib/utils";
 import ErrorPage from "./pages/ErrorPage";
 
 const NotFound = lazy(() => import("./pages/NotFound"));
-const loadServerDetail = () => import("./pages/ServerDetail");
-const ServerDetail = lazy(loadServerDetail);
 
 // Route checker component
 const Panel = lazy(() => import("./panel/Panel"));
@@ -44,10 +42,15 @@ const MainApp: React.FC = () => {
 	const { setTheme } = useTheme();
 	const [isCustomCodeInjected, setIsCustomCodeInjected] = useState(false);
 	const { backgroundImage: customBackgroundImage } = useBackground();
-
+	const [mobile, setMobile] = useState(
+		() => matchMedia("(max-width: 760px)").matches,
+	);
 	useEffect(() => {
-		if (pathname !== "/") loadServerDetail();
-	}, [pathname]);
+		const media = matchMedia("(max-width: 760px)");
+		const changed = () => setMobile(media.matches);
+		media.addEventListener("change", changed);
+		return () => media.removeEventListener("change", changed);
+	}, []);
 
 	useEffect(() => {
 		if (settingData?.data?.config?.custom_code) {
@@ -80,14 +83,17 @@ const MainApp: React.FC = () => {
 		i18n.changeLanguage(settingData?.data?.config?.language);
 	}
 
-	if (pathname === "/")
+	if (pathname === "/" || /^\/server\/\d+\/?$/.test(pathname))
 		return (
 			<ErrorBoundary>
 				<Suspense>
 					<Panel
 						backendError={initialBackendError}
 						title={settingData?.data?.config?.site_name || "Wushang"}
-						background={customBackgroundImage}
+						background={
+							(mobile && window.CustomMobileBackgroundImage) ||
+							customBackgroundImage
+						}
 					/>
 				</Suspense>
 			</ErrorBoundary>
@@ -129,14 +135,6 @@ const MainApp: React.FC = () => {
 					<Header />
 					<DashCommand />
 					<Routes>
-						<Route
-							path="/server/:id"
-							element={
-								<Suspense fallback={null}>
-									<ServerDetail />
-								</Suspense>
-							}
-						/>
 						<Route path="/error" element={<ErrorPage />} />
 						<Route
 							path="*"

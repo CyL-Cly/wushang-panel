@@ -24,15 +24,17 @@ function Wave({
 	sample,
 	value,
 	second,
+	seed = [],
 	color = "blue",
 }: {
 	sample?: number;
 	value: number;
 	second?: number;
+	seed?: number[][];
 	color?: string;
 }) {
 	const [points, set] = useState<{ at?: number; values: number[] }[]>([]);
-	const samples = points.map((p) => p.values);
+	const samples = [...seed, ...points.map((p) => p.values)].slice(-60);
 	useEffect(() => {
 		set((old) => {
 			const history =
@@ -86,7 +88,7 @@ function units(n: number, labels: string[]) {
 	}
 	return `${n.toFixed(n === 0 || n >= 100 ? 0 : 1)} ${labels[i]}`;
 }
-const speed = (n: number) => units(n, ["MB/s", "KB/s", "B/s"]);
+export const speed = (n: number) => units(n, ["MB/s", "KB/s", "B/s"]);
 const bytes = (n: number) => units(n, ["GB", "MB", "KB", "B"]);
 export function Overview({ list }: { list: Machine[] }) {
 	const online = list.filter((m) => !m.offline);
@@ -180,11 +182,13 @@ export function Card({
 	fields,
 	alert,
 	open,
+	network,
 }: {
 	m: Machine;
 	fields: string[];
 	alert: boolean;
 	open?: () => void;
+	network?: number[][];
 }) {
 	const show = (i: number) => fields.includes(displayFields[i]);
 	const display = (val: string) => (m.offline ? "—" : val);
@@ -250,7 +254,12 @@ export function Card({
 						</div>
 					)}
 					{show(7) && !m.offline && (
-						<Wave sample={m.sample} value={m.down} second={m.up} />
+						<Wave
+							sample={m.sample}
+							value={m.down}
+							second={m.up}
+							seed={network}
+						/>
 					)}
 				</div>
 			)}

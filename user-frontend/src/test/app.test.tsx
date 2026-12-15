@@ -45,10 +45,6 @@ vi.mock("../panel/Panel", () => ({
 	),
 }));
 
-vi.mock("../pages/ServerDetail", () => ({
-	default: () => <div>server-detail-page</div>,
-}));
-
 vi.mock("../hooks/use-background", () => ({
 	useBackground: () => ({ backgroundImage: appMocks.backgroundImage }),
 }));
@@ -189,13 +185,18 @@ describe("App", () => {
 		expect(screen.queryByText("settings failed")).not.toBeInTheDocument();
 	});
 
-	it("routes server detail paths through the app router", async () => {
+	it("uses the shared panel on a direct server detail visit, including the mobile background", async () => {
 		Object.assign(window, { CustomMobileBackgroundImage: "/mobile.png" });
+		const media = window.matchMedia("(max-width: 760px)");
+		vi.spyOn(window, "matchMedia").mockReturnValueOnce({
+			...media,
+			matches: true,
+		});
 		const { container } = renderApp("/server/42");
 
-		expect(await screen.findByText("server-detail-page")).toBeInTheDocument();
+		expect(await screen.findByText("panel-home")).toBeInTheDocument();
 		for (const text of ["header", "footer", "refresh-toast", "dash-command"])
-			expect(screen.getByText(text)).toBeInTheDocument();
+			expect(screen.queryByText(text)).not.toBeInTheDocument();
 		expect(container.querySelector("[style*=mobile]")).toBeInTheDocument();
 	});
 });

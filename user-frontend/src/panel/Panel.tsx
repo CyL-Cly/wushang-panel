@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { checkMyWeb } from "../../../frontend-shared/myweb";
 import {
 	Activity,
+	ArrowLeft,
 	Bell,
 	ImagePlus,
 	LayoutGrid,
@@ -16,7 +17,7 @@ import {
 	UserRound,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ServiceTracker } from "@/components/ServiceTracker";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
@@ -25,6 +26,7 @@ import { Alerts } from "./Alerts";
 import { request } from "./api";
 import { flip, Modal, Tabs, Toggle } from "./controls";
 import { Flag, Overview, Servers } from "./dashboard";
+import { Detail } from "./Detail";
 import { displayFields, machine, type Stats } from "./data";
 import extra from "./panel.css?inline";
 import styles from "./style.css?inline";
@@ -111,7 +113,11 @@ export default function Panel({
 }) {
 	const { lastData, connected, reconnect } = useWebSocketContext();
 	const queries = useQueryClient();
-	const { data: profile, isError, isPending } = useQuery({
+	const {
+		data: profile,
+		isError,
+		isPending,
+	} = useQuery({
 		queryKey: ["login-user"],
 		queryFn: fetchLoginUser,
 		retry: false,
@@ -156,10 +162,17 @@ export default function Panel({
 	);
 	const active = machines.filter((m) => m.alerts);
 	const count = active.reduce((total, m) => total + m.alerts, 0);
-	const hash = useLocation().hash.slice(1);
+	const route = useLocation();
+	const navigate = useNavigate();
+	const hash = route.hash.slice(1);
+	const selected = route.pathname.match(/^\/server\/(\d+)\/?$/)?.[1];
+	const server = lastData?.servers.find((s) => s.id === Number(selected));
+	const current = machines.find((m) => m.id === Number(selected));
+	const [alertTarget, setAlertTarget] = useState<number>();
 	const index = keys.indexOf(hash);
-	const page =
-		index < 0 || (!admin && index >= 2) || (!privileged && index === 3)
+	const page = selected
+		? 5
+		: index < 0 || (!admin && index >= 2) || (!privileged && index === 3)
 			? 0
 			: index;
 	const { theme: mode, setTheme: changeTheme } = useTheme();
@@ -182,10 +195,11 @@ export default function Panel({
 		media.addEventListener("change", update);
 		return () => media.removeEventListener("change", update);
 	}, []);
-	function go(i: number) {
+	function go(i: number, target?: number) {
 		close();
 		expand(false);
-		location.hash = keys[i];
+		setAlertTarget(target);
+		navigate(keys[i] ? "/#" + keys[i] : "/");
 		window.scrollTo(0, 0);
 	}
 	const account = () =>
@@ -220,7 +234,7 @@ export default function Panel({
 			<button
 				key={label}
 				aria-label={label}
-				className={`navbtn ${i === page ? "current" : ""}`}
+				className={`navbtn ${i === (page === 5 ? 0 : page) ? "current" : ""}`}
 				onClick={() => go(i)}
 			>
 				<Icon />
@@ -264,6 +278,15 @@ export default function Panel({
 			{expanded && <div className="veil" onClick={() => expand(false)} />}
 			<main>
 				<header className="top row">
+					{page === 5 && (
+						<button
+							className="icon"
+							aria-label="返回首页"
+							onClick={() => go(0)}
+						>
+							<ArrowLeft />
+						</button>
+					)}
 					<h1>{pages[page]}</h1>
 					<div className="live" data-connected={connected}>
 						<i />
@@ -316,7 +339,10 @@ export default function Panel({
 								}
 								active={active.map((e) => e.id)}
 								fields={fields}
-								open={(m) => location.assign(`/server/${m.id}`)}
+								open={(m) => {
+									navigate(`/server/${m.id}`);
+									window.scrollTo(0, 0);
+								}}
 								customize={() => show("卡片显示设置")}
 								add={
 									privileged
@@ -332,7 +358,38 @@ export default function Panel({
 							<ServiceTracker serverList={lastData?.servers || []} />
 						</div>
 					)}
-					{page === 2 && admin && <Alerts machines={machines} now={time} />}
+					{page === 2 && admin && (
+						<Alerts
+							machines={machines}
+							now={time}
+							target={alertTarget}
+							onOpened={() => setAlertTarget(undefined)}
+						/>
+					)}
+					{page === 5 &&
+						(server && current ? (
+							<Detail
+								key={current.id}
+								m={current}
+								server={server}
+								admin={admin}
+								tasks={
+									privileged
+										? () =>
+												location.assign(
+													`/dashboard/server/${current.id}/task-manager`,
+												)
+										: undefined
+								}
+								alert={admin ? () => go(2, current.id) : undefined}
+							/>
+						) : (
+							<p className="panel item">
+								{lastData
+									? "找不到这台服务器，或当前账号无权查看。"
+									: "正在连接服务器…"}
+							</p>
+						))}
 					{page === 3 && privileged && (
 						<div className="stack">
 							{machines.map((m) => (

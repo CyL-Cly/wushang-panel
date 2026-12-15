@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Plus, SquarePen, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "./api";
 import { Modal, Tabs } from "./controls";
 import {
@@ -130,13 +130,22 @@ const status: Record<string, string> = {
 export function Alerts({
 	machines,
 	now,
+	target,
+	onOpened,
 }: {
 	machines: Machine[];
 	now: number;
+	target?: number;
+	onOpened?: () => void;
 }) {
 	const [tab, choose] = useState(alertTabs[0]);
 	const [legacy, setLegacy] = useState<Saved>();
-	const [draft, edit] = useState<Rule>();
+	const [draft, edit] = useState<Rule | undefined>(() =>
+		target ? freshRule([target]) : undefined,
+	);
+	useEffect(() => {
+		if (target) onOpened?.();
+	}, [target, onOpened]);
 	const cache = useQueryClient();
 	const rules = useQuery({
 		queryKey: ["rules"],

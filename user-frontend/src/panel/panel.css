@@ -76,3 +76,79 @@
 	border: 0;
 	padding: 0;
 }
+.app .detail-name b {
+	overflow-wrap: anywhere;
+}
+.app .detail-metrics {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 20px 0;
+	flex-wrap: wrap;
+}
+.app .graph select {
+	width: auto;
+	padding: 7px 9px;
+	font-size: 13px;
+}
+.app .detail-trend {
+	position: relative;
+	color: var(--blue);
+}
+.app .detail-trend svg {
+	display: block;
+	cursor: crosshair;
+}
+.app .detail-trend output {
+	position: absolute;
+	top: 6px;
+	transform: translateX(-50%);
+	text-align: center;
+	padding: 8px 12px;
+	font-size: 12px;
+	border-radius: 12px;
+	color: var(--ink);
+	background: var(--glass);
+	box-shadow: var(--shadow);
+	border: 1px solid var(--line);
+	pointer-events: none;
+	white-space: nowrap;
+}
+.app .trend-empty {
+	display: grid;
+	place-items: center;
+	color: var(--sub);
+}
+.app .device-info .specs > div {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+.app .device-info details {
+	margin-top: 20px;
+	border-top: 1px solid var(--line);
+	padding-top: 14px;
+}
+.app .device-info summary {
+	cursor: pointer;
+	color: var(--sub);
+}
+.app .snapshot,
+.app .detail-metrics .tabs {
+	min-width: 0;
+}
+@media (max-width: 760px) {
+	.app .device-info .specs {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.app .detail-metrics .tabs button {
+		padding-inline: 6px;
+	}
+	.app .detail-metrics .tabs {
+		flex: 1;
+	}
+	.app .top:has([aria-label="返回首页"]) h1 {
+		font-size: clamp(16px, 5.5vw, 23px);
+		white-space: nowrap;
+	}
+}
