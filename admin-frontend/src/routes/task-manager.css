@@ -1052,7 +1052,7 @@
     background: none;
     border: 0;
     gap: 6px;
-    overflow: visible;
+    scrollbar-width: thin;
 }
 .tm-performance .tm-devices button {
     flex: none;
