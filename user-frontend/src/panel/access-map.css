@@ -1,0 +1,210 @@
+.app .overview .panel.access-map {
+	padding: 0;
+	border: 0;
+	background: #071b24;
+	color: #e3f6fa;
+	--land: #24434d;
+}
+.flow-content {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	height: 100%;
+	border-radius: inherit;
+	padding: 13px 15px 10px;
+	background:
+		radial-gradient(ellipse at 59% 50%, #11665b55, transparent 73%),
+		radial-gradient(#589eab2b 0.7px, transparent 0.9px) 0 0 / 14px 14px,
+		linear-gradient(140deg, #102c36, #06191e);
+}
+.flow-head,
+.flow-foot,
+.flow-tabs,
+.flow-key,
+.flow-scale {
+	display: flex;
+	align-items: center;
+}
+.flow-head {
+	gap: 9px;
+}
+.flow-head h3 {
+	font-size: 15px;
+	white-space: nowrap;
+}
+.flow-head h3 svg {
+	color: #56e5ce;
+}
+.flow-tabs {
+	margin-left: auto;
+	padding: 2px;
+	background: #020f176b;
+	border: 1px solid #c3f9ff20;
+	border-radius: 9px;
+}
+.flow-head button {
+	color: #a5c0c9;
+	background: transparent;
+	padding: 3px 9px;
+	min-height: 24px;
+	border-radius: 6px;
+	border: none;
+	font-size: 12px;
+}
+.flow-head button[aria-pressed="true"],
+.flow-head button:not(:disabled):hover {
+	background: #1d555a;
+	color: #bdfff3;
+}
+.flow-head button.flow-expand {
+	padding: 4px;
+}
+.flow-chart {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	overflow: visible;
+}
+.flow-land {
+	stroke: #84b5be70;
+	stroke-width: 1.12;
+	fill-rule: evenodd;
+}
+.flow-land path:hover {
+	stroke: #d7fff9;
+	stroke-width: 2;
+	filter: brightness(1.25);
+}
+.flow-china,
+.flow-pin {
+	cursor: pointer;
+}
+.flow-paths {
+	fill: none;
+	pointer-events: none;
+	stroke-linecap: round;
+}
+.flow-arc {
+	stroke: #8bffeb6b;
+	stroke-width: 1.5;
+}
+.flow-beam {
+	stroke: #d4fff8;
+	stroke-width: 3;
+	stroke-dasharray: 6 94;
+	animation: flow-slide 3s linear infinite;
+}
+.flow-pulse {
+	fill: none;
+	stroke: #ffc450;
+	stroke-width: 2;
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: flow-ripple 2.2s ease-out infinite;
+}
+@keyframes flow-slide {
+	from {
+		stroke-dashoffset: 6;
+	}
+	to {
+		stroke-dashoffset: -94;
+	}
+}
+@keyframes flow-ripple {
+	from {
+		opacity: 1;
+		transform: scale(0.9);
+	}
+	to {
+		opacity: 0;
+		transform: scale(2.6);
+	}
+}
+.flow-chart text {
+	fill: #e3f6fa;
+	font-size: 22px;
+	font-weight: 500;
+}
+.flow-chart .flow-number {
+	fill: #7ddacb;
+	font-size: 19px;
+}
+.flow-foot {
+	gap: 12px;
+	font-size: 11px;
+	color: #bdd6db;
+	white-space: nowrap;
+	min-height: 20px;
+}
+.flow-foot > span:first-child {
+	margin-right: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.flow-key {
+	gap: 5px;
+}
+.flow-key i {
+	color: #ffcb66;
+	box-shadow: 0 0 0 3px #ffcb6636;
+}
+.flow-scale b {
+	width: 10px;
+	height: 7px;
+}
+.flow-scale b:first-child {
+	margin-left: 5px;
+	border-radius: 5px 0 0 5px;
+}
+.flow-scale b:last-child {
+	margin-right: 5px;
+	border-radius: 0 5px 5px 0;
+}
+.app .access-map dialog.wide {
+	max-width: min(94vw, 1150px);
+	color: #e3f6fa;
+	background: #0b222a;
+	margin: auto;
+	border-radius: 20px;
+}
+.access-map dialog .flow-content {
+	height: min(68dvh, 660px, 65vw);
+	min-height: min(320px, 72dvh);
+}
+.access-map dialog .flow-head h3 {
+	display: none;
+}
+.access-map dialog .flow-tabs {
+	margin: auto;
+}
+.access-map dialog .sheet header {
+	border-color: #ffffff18;
+}
+.access-map dialog .icon {
+	color: var(--ink);
+}
+.flow-note {
+	color: #a3c6c8;
+	font-size: 12px;
+	margin: 10px 0 2px;
+}
+@media (max-width: 1200px) {
+	.app .overview .panel.access-map {
+		height: clamp(235px, 42vw, 340px);
+	}
+}
+@media (max-width: 430px) {
+	.flow-content {
+		padding: 10px 11px;
+	}
+	.flow-foot {
+		font-size: 10px;
+		gap: 8px;
+	}
+	.flow-head {
+		gap: 4px;
+	}
+	.flow-scale b {
+		width: 7px;
+	}
+}

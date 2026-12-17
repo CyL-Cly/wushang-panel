@@ -304,6 +304,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 		singleton.DB.Order("created_at desc").Limit(200).Find(&a)
 		c.JSON(200, a)
 	})
+	api.GET("/access-map", accessMap)
 	nodes := api.Group("/servers/:id")
 	nodes.GET("/history", commonHandler(getServerMetrics))
 	nodes.GET("/access-ips", accessList)

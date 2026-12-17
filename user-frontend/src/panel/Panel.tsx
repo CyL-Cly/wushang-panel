@@ -327,7 +327,7 @@ export default function Panel({
 							{error && (
 								<p role="alert">统计暂不可用，请检查连接和登录状态。</p>
 							)}
-							<Overview list={machines} />
+							<Overview list={machines} privileged={privileged} />
 							<Servers
 								list={machines}
 								alertCenter={

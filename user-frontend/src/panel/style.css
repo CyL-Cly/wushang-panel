@@ -422,7 +422,7 @@ i {
 	gap: 18px;
 }
 .overview {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
 }
 .overview .panel {
 	padding: 21px 23px;
@@ -1172,6 +1172,9 @@ button.switch[aria-checked="true"]:hover {
 	}
 	.overview {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.overview .access-map {
+		grid-column: 1 / -1;
 	}
 	.usage-line .wave {
 		width: 32%;

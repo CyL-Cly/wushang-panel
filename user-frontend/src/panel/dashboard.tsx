@@ -17,7 +17,7 @@ import {
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { displayFields, type Machine } from "./data";
 
 function Wave({
@@ -90,13 +90,30 @@ function units(n: number, labels: string[]) {
 }
 export const speed = (n: number) => units(n, ["MB/s", "KB/s", "B/s"]);
 const bytes = (n: number) => units(n, ["GB", "MB", "KB", "B"]);
-export function Overview({ list }: { list: Machine[] }) {
+const AccessMap = lazy(() => import("./AccessMap"));
+
+export function Overview({
+	list,
+	privileged,
+}: {
+	list: Machine[];
+	privileged: boolean;
+}) {
 	const online = list.filter((m) => !m.offline);
 	const sum = (key: "up" | "down" | "traffic" | "day") =>
 		list.reduce((s, m) => s + m[key], 0);
 	const capacity = (m: Machine) => [1, m.ram, m.disk];
 	return (
 		<section className="overview">
+			<Suspense
+				fallback={<article className="panel access-map" aria-busy="true" />}
+			>
+				<AccessMap
+					key={privileged ? "admin" : "guest"}
+					privileged={privileged}
+					list={list}
+				/>
+			</Suspense>
 			<article className="panel usage">
 				<h3>
 					<ChartNoAxesCombined />
