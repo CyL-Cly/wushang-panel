@@ -24,13 +24,14 @@ const (
 type Action int32
 
 const (
-	Action_INVALID   Action = 0
-	Action_TERMINATE Action = 1
-	Action_START     Action = 2
-	Action_STOP      Action = 3
-	Action_RESTART   Action = 4
-	Action_ENABLE    Action = 5
-	Action_DISABLE   Action = 6
+	Action_INVALID          Action = 0
+	Action_TERMINATE        Action = 1
+	Action_START            Action = 2
+	Action_STOP             Action = 3
+	Action_RESTART          Action = 4
+	Action_ENABLE           Action = 5
+	Action_DISABLE          Action = 6
+	Action_INSTALL_QWENWORK Action = 7
 )
 
 // Enum value maps for Action.
@@ -43,15 +44,17 @@ var (
 		4: "RESTART",
 		5: "ENABLE",
 		6: "DISABLE",
+		7: "INSTALL_QWENWORK",
 	}
 	Action_value = map[string]int32{
-		"INVALID":   0,
-		"TERMINATE": 1,
-		"START":     2,
-		"STOP":      3,
-		"RESTART":   4,
-		"ENABLE":    5,
-		"DISABLE":   6,
+		"INVALID":          0,
+		"TERMINATE":        1,
+		"START":            2,
+		"STOP":             3,
+		"RESTART":          4,
+		"ENABLE":           5,
+		"DISABLE":          6,
+		"INSTALL_QWENWORK": 7,
 	}
 )
 
@@ -2236,7 +2239,7 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"ssh_report\x18\x10 \x01(\v2\x0e.ws2.SSHReportH\x00R\tsshReport\x125\n" +
 	"\fupdate_check\x18\x11 \x01(\v2\x10.ws2.UpdateCheckH\x00R\vupdateCheck\x12H\n" +
 	"\x13update_check_result\x18\x12 \x01(\v2\x16.ws2.UpdateCheckResultH\x00R\x11updateCheckResultB\x06\n" +
-	"\x04body*_\n" +
+	"\x04body*u\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
 	"\tTERMINATE\x10\x01\x12\t\n" +
@@ -2245,7 +2248,8 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\aRESTART\x10\x04\x12\n" +
 	"\n" +
 	"\x06ENABLE\x10\x05\x12\v\n" +
-	"\aDISABLE\x10\x06B6H\x03Z2github.com/CyL-Cly/wushang-panel/protocol;protocolb\x06proto3"
+	"\aDISABLE\x10\x06\x12\x14\n" +
+	"\x10INSTALL_QWENWORK\x10\aB6H\x03Z2github.com/CyL-Cly/wushang-panel/protocol;protocolb\x06proto3"
 
 var (
 	file_protocol_wushang_proto_rawDescOnce sync.Once

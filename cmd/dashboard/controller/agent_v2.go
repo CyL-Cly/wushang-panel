@@ -122,7 +122,7 @@ type deviceSession struct {
 	clock       uint32
 	tables      map[string]*table
 	partial     map[string]*pb.Snapshot
-	pending     map[string]bool
+	pending     map[string]pendingOperation
 	update      *pendingUpdate
 	probes      map[uint64]probeLease
 	accessMu    sync.Mutex
@@ -181,7 +181,7 @@ func connect(c *gin.Context) {
 		return
 	}
 	id := dev.ServerID
-	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]bool{}, probes: map[uint64]probeLease{}}
+	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]pendingOperation{}, probes: map[uint64]probeLease{}}
 	gateway.Lock()
 	node, ok := singleton.ServerShared.Get(id)
 	if !ok || singleton.DB.First(&dev, "digest = ?", digest(key)).Error != nil {
@@ -211,7 +211,7 @@ func connect(c *gin.Context) {
 			close(s.update.reply)
 		}
 		for k := range s.pending {
-			finish(id, k, "unknown")
+			s.completeLocked(k, "unknown")
 		}
 	}()
 	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: 2, Session: s.session}}}) != nil {
@@ -245,10 +245,7 @@ func connect(c *gin.Context) {
 			}
 		case *pb.Frame_Result:
 			s.Lock()
-			if s.pending[p.Result.Id] {
-				delete(s.pending, p.Result.Id)
-				finish(id, p.Result.Id, p.Result.Status)
-			}
+			s.completeLocked(p.Result.Id, p.Result.Status)
 			s.Unlock()
 		case *pb.Frame_UpdateCheckResult:
 			s.handleUpdateResult(p.UpdateCheckResult)
@@ -327,6 +324,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	nodes.PUT("/access-ips/settings", accessSettings)
 	nodes.GET("/task-manager", watch)
 	nodes.POST("/check-update", checkAgentUpdate)
+	nodes.POST("/install-qwenwork", installQwenWork)
 	nodes.GET("/capabilities", func(c *gin.Context) {
 		s := gateway.get(nodeID(c))
 		if s == nil {

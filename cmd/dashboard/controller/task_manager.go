@@ -249,11 +249,23 @@ func watch(c *gin.Context) {
 
 var allowedByTopic = map[string][]pb.Action{"processes": {pb.Action_TERMINATE}, "services": {pb.Action_START, pb.Action_STOP, pb.Action_RESTART}, "startup": {pb.Action_ENABLE, pb.Action_DISABLE}}
 
-func finish(server uint64, id, status string) {
-	if !slices.Contains([]string{"ok", "denied", "missing", "changed", "protected", "failed", "unsupported", "unknown"}, status) {
+type pendingOperation struct {
+	action pb.Action
+	timer  *time.Timer
+}
+
+func (s *deviceSession) completeLocked(id, status string) {
+	p, ok := s.pending[id]
+	if !ok {
+		return
+	}
+	p.timer.Stop()
+	delete(s.pending, id)
+	installStatus := p.action == pb.Action_INSTALL_QWENWORK && slices.Contains([]string{"busy", "download_failed", "verify_failed", "launch_failed", "install_failed"}, status)
+	if !installStatus && !slices.Contains([]string{"ok", "denied", "missing", "changed", "protected", "failed", "unsupported", "unknown"}, status) {
 		status = "unknown"
 	}
-	singleton.DB.Model(&model.Operation{}).Where("id=? AND server_id=? AND status=?", id, server, "pending").Update("status", status)
+	singleton.DB.Model(&model.Operation{}).Where("id=? AND server_id=? AND status=?", id, s.id, "pending").Update("status", status)
 }
 
 var requestID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`)
@@ -286,26 +298,63 @@ func manage(topic string) gin.HandlerFunc {
 			c.AbortWithStatus(409)
 			return
 		}
-		op := model.Operation{ID: q.ID, ServerID: s.id, Action: q.Action.String(), Target: t.Rows[q.Key].Labels["name"], Status: "pending"}
-		if singleton.DB.Create(&op).Error != nil {
-			c.AbortWithStatus(409)
-			return
-		}
-		s.pending[q.ID] = true
-		if s.send(&pb.Frame{Body: &pb.Frame_Action{Action: &pb.ManagementAction{Id: q.ID, Key: q.Key, Session: q.Session, Action: q.Action}}}) != nil {
-			finish(s.id, q.ID, "unknown")
-			delete(s.pending, q.ID)
-			op.Status = "unknown"
-		} else {
-			time.AfterFunc(15*time.Second, func() {
-				s.Lock()
-				defer s.Unlock()
-				if s.pending[q.ID] {
-					delete(s.pending, q.ID)
-					finish(s.id, q.ID, "unknown")
-				}
-			})
-		}
-		c.JSON(202, op)
+		s.dispatchLocked(c, &pb.ManagementAction{Id: q.ID, Key: q.Key, Session: q.Session, Action: q.Action}, t.Rows[q.Key].Labels["name"], 15*time.Second)
 	}
+}
+
+func (s *deviceSession) dispatchLocked(c *gin.Context, a *pb.ManagementAction, target string, timeout time.Duration) {
+	op := model.Operation{ID: a.Id, ServerID: s.id, Action: a.Action.String(), Target: target, Status: "pending"}
+	if singleton.DB.Create(&op).Error != nil {
+		c.AbortWithStatus(409)
+		return
+	}
+	timer := time.AfterFunc(timeout, func() {
+		s.Lock()
+		defer s.Unlock()
+		s.completeLocked(a.Id, "unknown")
+	})
+	s.pending[a.Id] = pendingOperation{action: a.Action, timer: timer}
+	if s.send(&pb.Frame{Body: &pb.Frame_Action{Action: a}}) != nil {
+		s.completeLocked(a.Id, "unknown")
+		op.Status = "unknown"
+	}
+	c.JSON(202, op)
+}
+
+func installQwenWork(c *gin.Context) {
+	var q struct{ ID string }
+	d := json.NewDecoder(c.Request.Body)
+	d.DisallowUnknownFields()
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || !requestID.MatchString(q.ID) {
+		c.AbortWithStatus(400)
+		return
+	}
+	s := gateway.get(nodeID(c))
+	if s == nil {
+		c.AbortWithStatus(503)
+		return
+	}
+	s.Lock()
+	defer s.Unlock()
+	if gateway.get(s.id) != s {
+		c.AbortWithStatus(503)
+		return
+	}
+	if s.hello.Platform != "windows" || !slices.Contains(s.hello.Capabilities, "install-qwenwork-v1") {
+		c.JSON(200, gin.H{"status": "unsupported"})
+		return
+	}
+	if !s.hello.Management {
+		c.JSON(200, gin.H{"status": "denied"})
+		return
+	}
+	busy := len(s.pending) >= 16
+	for _, p := range s.pending {
+		busy = busy || p.action == pb.Action_INSTALL_QWENWORK
+	}
+	if busy {
+		c.JSON(200, gin.H{"status": "busy"})
+		return
+	}
+	s.dispatchLocked(c, &pb.ManagementAction{Id: q.ID, Session: s.session, Action: pb.Action_INSTALL_QWENWORK}, "千问办公", 45*time.Minute)
 }

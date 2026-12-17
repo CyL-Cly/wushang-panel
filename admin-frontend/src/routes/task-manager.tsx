@@ -1,5 +1,6 @@
 import { v2 } from "@/api/v2"
 import { CheckAgentUpdate } from "@/components/check-agent-update"
+import { InstallQwenWork, installMessages } from "@/components/install-qwenwork"
 import { Chart, Devices, ResourceStrip, SystemChart } from "@/components/task-charts"
 import { TaskTable, actions, fields } from "@/components/task-table"
 import { useTheme } from "@/components/theme-provider"
@@ -705,6 +706,13 @@ function Manager({ base }: { base: string }) {
                     <CheckAgentUpdate id={Number(current)} name={live?.name ?? `#${current}`} />,
                 )}
                 {card(Server, "服务器", "当前任务管理器连接的设备。", <span>{live?.name ?? "—"}</span>)}
+                {live?.hello.platform === "windows" &&
+                    card(
+                        Download,
+                        "千问办公",
+                        "由本机 Agent 下载并验证官方安装包。需要开启远程控制。",
+                        <InstallQwenWork key={current} id={Number(current)} name={live.name} />,
+                    )}
                 {card(
                     Monitor,
                     "平台",
@@ -1123,7 +1131,9 @@ function Manager({ base }: { base: string }) {
                     {audit.map((op) => (
                         <div className="tm-pair" key={op.id}>
                             <small>{new Date(op.created_at).toLocaleString()}</small>
-                            {op.action} · {op.target} · {result[op.status] ?? op.status}
+                            {op.action === "INSTALL_QWENWORK"
+                                ? `安装 · ${op.target} · ${installMessages[op.status] ?? op.status}`
+                                : `${op.action} · ${op.target} · ${result[op.status] ?? op.status}`}
                         </div>
                     ))}
                 </aside>

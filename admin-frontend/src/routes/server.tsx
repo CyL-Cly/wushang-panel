@@ -2,6 +2,7 @@ import { swrFetcher } from "@/api/api"
 import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { CheckAgentUpdate } from "@/components/check-agent-update"
+import { InstallQwenWork } from "@/components/install-qwenwork"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NoteMenu } from "@/components/note-menu"
 import PairDevice from "@/components/pair-device"
@@ -154,6 +155,9 @@ export default function ServerPage() {
                                 任务管理器
                             </a>
                             <CheckAgentUpdate id={s.id} name={s.name} />
+                            {s.host?.platform?.toLowerCase() === "windows" && (
+                                <InstallQwenWork key={s.id} id={s.id} name={s.name} />
+                            )}
                         </>
                     </ActionButtonGroup>
                 )
