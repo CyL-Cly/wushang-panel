@@ -1,9 +1,9 @@
 .app .overview .panel.access-map {
 	padding: 0;
 	border: 0;
-	background: #071b24;
+	background: #101e38;
 	color: #e3f6fa;
-	--land: #24434d;
+	--land: #2c5286;
 }
 .flow-content {
 	display: flex;
@@ -11,11 +11,11 @@
 	min-height: 0;
 	height: 100%;
 	border-radius: inherit;
-	padding: 13px 15px 10px;
+	padding: 15px 18px 12px;
 	background:
-		radial-gradient(ellipse at 59% 50%, #11665b55, transparent 73%),
-		radial-gradient(#589eab2b 0.7px, transparent 0.9px) 0 0 / 14px 14px,
-		linear-gradient(140deg, #102c36, #06191e);
+		radial-gradient(ellipse at 58% 52%, #2665c052, transparent 75%),
+		radial-gradient(#8cbcff30 0.8px, transparent 1px) 0 0 / 14px 14px,
+		linear-gradient(140deg, #172f54, #0a1931);
 }
 .flow-head,
 .flow-foot,
@@ -33,17 +33,17 @@
 	white-space: nowrap;
 }
 .flow-head h3 svg {
-	color: #56e5ce;
+	color: #78caff;
 }
 .flow-tabs {
 	margin-left: auto;
 	padding: 2px;
-	background: #020f176b;
+	background: #091a3699;
 	border: 1px solid #c3f9ff20;
 	border-radius: 9px;
 }
 .flow-head button {
-	color: #a5c0c9;
+	color: #c0d3ed;
 	background: transparent;
 	padding: 3px 9px;
 	min-height: 24px;
@@ -53,8 +53,8 @@
 }
 .flow-head button[aria-pressed="true"],
 .flow-head button:not(:disabled):hover {
-	background: #1d555a;
-	color: #bdfff3;
+	background: #28539a;
+	color: #fff;
 }
 .flow-head button.flow-expand {
 	padding: 4px;
@@ -66,7 +66,7 @@
 	overflow: visible;
 }
 .flow-land {
-	stroke: #84b5be70;
+	stroke: #a0cfff8c;
 	stroke-width: 1.12;
 	fill-rule: evenodd;
 }
@@ -85,7 +85,7 @@
 	stroke-linecap: round;
 }
 .flow-arc {
-	stroke: #8bffeb6b;
+	stroke: #95f9ff9e;
 	stroke-width: 1.5;
 }
 .flow-beam {
@@ -132,7 +132,7 @@
 .flow-foot {
 	gap: 12px;
 	font-size: 11px;
-	color: #bdd6db;
+	color: #c4d6f0;
 	white-space: nowrap;
 	min-height: 20px;
 }
@@ -163,7 +163,7 @@
 .app .access-map dialog.wide {
 	max-width: min(94vw, 1150px);
 	color: #e3f6fa;
-	background: #0b222a;
+	background: #101e38;
 	margin: auto;
 	border-radius: 20px;
 }

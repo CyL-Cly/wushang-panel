@@ -17,7 +17,7 @@ import {
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useState } from "react";
 import { displayFields, type Machine } from "./data";
 import { LoadingServers, ServerGrid } from "./ServerGrid";
 
@@ -34,6 +34,7 @@ const Wave = memo(function Wave({
 	seed?: number[][];
 	color?: string;
 }) {
+	const id = useId();
 	const [points, set] = useState<{ at?: number; values: number[] }[]>([]);
 	const samples = [...seed, ...points.map((p) => p.values)].slice(-60);
 	useEffect(() => {
@@ -57,23 +58,39 @@ const Wave = memo(function Wave({
 			preserveAspectRatio="none"
 			aria-hidden="true"
 		>
-			{[color, ...(second === undefined ? [] : ["purple"])].map((tone, j) => (
-				<polyline
-					key={tone}
-					points={samples
-						.map((p, i) =>
-							[
-								(240 * i) / Math.max(1, samples.length - 1),
-								56 - (52 * p[j]) / peak,
-							].join(","),
-						)
-						.join(" ")}
-					fill="none"
-					stroke={`var(--${tone})`}
-					strokeWidth="2"
-					vectorEffect="non-scaling-stroke"
-				/>
-			))}
+			{(second === undefined ? [color] : [color, "purple"]).map((tone, j) => {
+				const points = samples
+					.map(
+						(p, i) =>
+							`${((240 * i) / Math.max(1, samples.length - 1)).toFixed(1)},${(56 - (52 * p[j]) / peak).toFixed(1)}`,
+					)
+					.join(" ");
+				const gradient = `${id}-${tone}`;
+				return (
+					<g key={tone} className={tone}>
+						<defs>
+							<linearGradient id={gradient} x2="0" y2="1">
+								<stop stopColor="currentColor" stopOpacity=".28" />
+								<stop offset="1" stopColor="currentColor" stopOpacity="0" />
+							</linearGradient>
+						</defs>
+						{samples.length > 1 && (
+							<polygon
+								points={`0,60 ${points} 240,60`}
+								fill={`url(#${gradient})`}
+							/>
+						)}
+						<polyline
+							points={points}
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.8"
+							strokeLinejoin="round"
+							vectorEffect="non-scaling-stroke"
+						/>
+					</g>
+				);
+			})}
 		</svg>
 	);
 });
@@ -81,6 +98,38 @@ const resources = ["CPU", "内存", "磁盘"];
 const colors = ["blue", "purple", "teal"];
 const icons = [Cpu, MemoryStick, HardDrive];
 const values = (m: Machine) => [m.cpu, m.mem, m.storage];
+function Gauge({ amount }: { amount?: number }) {
+	return (
+		<div className="gauge">
+			<svg viewBox="0 0 100 100" fill="none" strokeWidth="8" aria-hidden="true">
+				<circle cx="50" cy="50" r="44" stroke="var(--track)" />
+				{!!amount && (
+					<circle
+						cx="50"
+						cy="50"
+						r="44"
+						stroke="currentColor"
+						strokeLinecap="round"
+						transform="rotate(-90 50 50)"
+						pathLength="100"
+						strokeDasharray="100"
+						strokeDashoffset={100 - Math.min(100, Math.max(0, amount))}
+					/>
+				)}
+			</svg>
+			<b>
+				{amount === undefined ? (
+					"—"
+				) : (
+					<>
+						{amount.toFixed(1)}
+						<small>%</small>
+					</>
+				)}
+			</b>
+		</div>
+	);
+}
 function units(n: number, labels: string[]) {
 	if (!Number.isFinite(n)) return "—";
 	let i = 0;
@@ -91,6 +140,14 @@ function units(n: number, labels: string[]) {
 	return `${n.toFixed(n === 0 || n >= 100 ? 0 : 1)} ${labels[i]}`;
 }
 export const speed = (n: number) => units(n, ["MB/s", "KB/s", "B/s"]);
+function Rate({ value }: { value: number }) {
+	const [amount, unit] = speed(value).split(" ");
+	return (
+		<b>
+			{amount} <em>{unit}</em>
+		</b>
+	);
+}
 const bytes = (n: number) => units(n, ["GB", "MB", "KB", "B"]);
 const AccessMap = lazy(() => import("./AccessMap"));
 
@@ -119,33 +176,33 @@ export function Overview({
 			<article className="panel usage">
 				<h3>
 					<ChartNoAxesCombined />
-					资源使用率{" "}
-					<small className="fleet-count">
-						{online.length} 在线 · {list.length - online.length} 离线
-					</small>
+					资源使用率
 				</h3>
-				{resources.map((label, i) => {
-					const Icon = icons[i];
-					const amount =
-						online.reduce((s, m) => s + values(m)[i] * capacity(m)[i], 0) /
-						Math.max(
-							1,
-							online.reduce((s, m) => s + capacity(m)[i], 0),
-						);
-					return (
-						<div className="usage-line" key={label}>
-							<div className={`tint ${colors[i]}`}>
-								<Icon size={19} />
+				<div className="gauges">
+					{resources.map((label, i) => {
+						const Icon = icons[i];
+						const amount =
+							online.reduce((s, m) => s + values(m)[i] * capacity(m)[i], 0) /
+							Math.max(
+								1,
+								online.reduce((s, m) => s + capacity(m)[i], 0),
+							);
+						return (
+							<div className={`usage-line ${colors[i]}`} key={label}>
+								<Gauge amount={online.length ? amount : undefined} />
+								<span>
+									<Icon size={16} />
+									{label}
+								</span>
+								<Wave
+									sample={list[0]?.sample}
+									value={amount}
+									color={colors[i]}
+								/>
 							</div>
-							<span>{label}</span>
-							<b>
-								{online.length ? amount.toFixed(1) : "—"}
-								<small>%</small>
-							</b>
-							<Wave sample={list[0]?.sample} value={amount} color={colors[i]} />
-						</div>
-					);
-				})}
+						);
+					})}
+				</div>
 			</article>
 			<article className="panel net">
 				<h3>
@@ -158,14 +215,14 @@ export function Overview({
 							<ArrowUp className="purple" />
 							上行
 						</small>
-						<b>{speed(sum("up"))}</b>
+						<Rate value={sum("up")} />
 					</div>
 					<div>
 						<small>
 							<ArrowDown className="blue" />
 							下行
 						</small>
-						<b>{speed(sum("down"))}</b>
+						<Rate value={sum("down")} />
 					</div>
 				</div>
 				<Wave sample={list[0]?.sample} value={sum("down")} second={sum("up")} />
@@ -213,10 +270,10 @@ export function Card({
 	const display = (val: string) => (m.offline ? "—" : val);
 	const Container = open ? "button" : "article";
 	return (
-		<Container className="panel card" onClick={open}>
+		<Container className="panel card" data-offline={m.offline} onClick={open}>
 			<div className="row">
 				<Flag m={m} />
-				<strong>{m.name}</strong>
+				<strong title={m.name}>{m.name}</strong>
 				{alert && <TriangleAlert size={16} className="orange" />}
 				<Status m={m} />
 				{open && <ChevronRight size={16} className="muted" />}
@@ -229,7 +286,7 @@ export function Card({
 				</div>
 			)}
 			{show(2) && (
-				<div className="hardware">
+				<div className="hardware" title={m.chip}>
 					{m.chip} · {m.ram ? `${m.ram} GB` : "—"}
 				</div>
 			)}
@@ -250,7 +307,9 @@ export function Card({
 										i ? `${((v * cap) / 100).toFixed(1)} / ${cap} GB` : label
 									}
 								>
-									<div style={{ width: `${v}%` }} />
+									<div
+										style={{ width: m.offline ? 0 : `${Math.min(v, 100)}%` }}
+									/>
 								</div>
 								<b>{display(`${v}%`)}</b>
 							</div>
@@ -342,6 +401,7 @@ export function Servers({
 }) {
 	const [group, setGroup] = useState("全部");
 	const [query, setQuery] = useState("");
+	const [status, setStatus] = useState("");
 	const groupCounts = new Map<string, number>();
 	for (const m of list) {
 		for (const name of new Set(m.groups))
@@ -353,18 +413,36 @@ export function Servers({
 		...Array.from(groupCounts.keys()).filter((g) => g !== "全部"),
 	];
 	const keyword = query.trim().toLowerCase();
-	const result = list.filter(
+	const matching = list.filter(
 		(m) =>
 			(group === "全部" || m.groups.includes(group)) &&
 			(!keyword || (m.name + m.os + m.chip).toLowerCase().includes(keyword)),
+	);
+	const offline = matching.filter((m) => m.offline).length;
+	const result = matching.filter(
+		(m) => !status || m.offline === (status === "离线"),
 	);
 	return (
 		<>
 			<div className="servers-head row">
 				<h2>服务器</h2>
+				<div className="status-filters">
+					{["在线", "离线"].map((label, i) => (
+						<button
+							key={label}
+							className={i ? "offline" : ""}
+							aria-pressed={status === label}
+							onClick={() => setStatus(status === label ? "" : label)}
+						>
+							<i />
+							{label} <b>{i ? offline : matching.length - offline}</b>
+						</button>
+					))}
+				</div>
 				<div className="search">
 					<Search size={16} />
 					<input
+						type="search"
 						aria-label="搜索服务器"
 						placeholder="搜索服务器"
 						value={query}
@@ -381,29 +459,32 @@ export function Servers({
 					</button>
 				)}
 				{add && (
-					<button className="primary" onClick={add}>
+					<button className="primary" aria-label="添加服务器" onClick={add}>
 						<Plus />
-						添加服务器
+						<span>添加服务器</span>
 					</button>
 				)}
 			</div>
-			<div className="groups">
-				{groups.map((g) => (
-					<button
-						className={g === group ? "selected" : ""}
-						key={g}
-						onClick={() => setGroup(g)}
-					>
-						{g}
-						<span>{groupCounts.get(g)}</span>
-					</button>
-				))}
-			</div>
+			{groups.length > 1 && (
+				<div className="groups">
+					{groups.map((g) => (
+						<button
+							className={g === group ? "selected" : ""}
+							aria-pressed={g === group}
+							key={g}
+							onClick={() => setGroup(g)}
+						>
+							{g}
+							<span>{groupCounts.get(g)}</span>
+						</button>
+					))}
+				</div>
+			)}
 			{loading ? (
 				<LoadingServers />
 			) : (
 				<ServerGrid
-					filterKey={JSON.stringify([query, group])}
+					filterKey={JSON.stringify([query, group, status])}
 					list={result}
 				>
 					{(m) => (
@@ -417,7 +498,23 @@ export function Servers({
 					)}
 				</ServerGrid>
 			)}
-			{!loading && !result.length && <p className="empty">没有匹配的服务器</p>}
+			{!loading && !result.length && (
+				<div className="panel empty">
+					{list.length ? "没有匹配的服务器" : "暂无服务器"}
+					{(query || status || group !== "全部") && (
+						<button
+							className="link"
+							onClick={() => {
+								setGroup("全部");
+								setQuery("");
+								setStatus("");
+							}}
+						>
+							清除筛选
+						</button>
+					)}
+				</div>
+			)}
 		</>
 	);
 }
