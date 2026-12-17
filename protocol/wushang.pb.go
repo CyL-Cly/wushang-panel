@@ -1615,6 +1615,111 @@ func (x *SSHReport) GetWarning() string {
 	return ""
 }
 
+// update-check-v1: only a correlation ID. The Agent owns source, policy and installation.
+type UpdateCheck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateCheck) Reset() {
+	*x = UpdateCheck{}
+	mi := &file_protocol_wushang_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateCheck) ProtoMessage() {}
+
+func (x *UpdateCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateCheck.ProtoReflect.Descriptor instead.
+func (*UpdateCheck) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *UpdateCheck) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type UpdateCheckResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Latest        string                 `protobuf:"bytes,3,opt,name=latest,proto3" json:"latest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateCheckResult) Reset() {
+	*x = UpdateCheckResult{}
+	mi := &file_protocol_wushang_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateCheckResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateCheckResult) ProtoMessage() {}
+
+func (x *UpdateCheckResult) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateCheckResult.ProtoReflect.Descriptor instead.
+func (*UpdateCheckResult) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *UpdateCheckResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateCheckResult) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *UpdateCheckResult) GetLatest() string {
+	if x != nil {
+		return x.Latest
+	}
+	return ""
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -1635,6 +1740,8 @@ type Frame struct {
 	//	*Frame_AccessAck
 	//	*Frame_SshSettings
 	//	*Frame_SshReport
+	//	*Frame_UpdateCheck
+	//	*Frame_UpdateCheckResult
 	Body          isFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1642,7 +1749,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_protocol_wushang_proto_msgTypes[20]
+	mi := &file_protocol_wushang_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1654,7 +1761,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_wushang_proto_msgTypes[20]
+	mi := &file_protocol_wushang_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1667,7 +1774,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_protocol_wushang_proto_rawDescGZIP(), []int{20}
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Frame) GetBody() isFrame_Body {
@@ -1821,6 +1928,24 @@ func (x *Frame) GetSshReport() *SSHReport {
 	return nil
 }
 
+func (x *Frame) GetUpdateCheck() *UpdateCheck {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_UpdateCheck); ok {
+			return x.UpdateCheck
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetUpdateCheckResult() *UpdateCheckResult {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_UpdateCheckResult); ok {
+			return x.UpdateCheckResult
+		}
+	}
+	return nil
+}
+
 type isFrame_Body interface {
 	isFrame_Body()
 }
@@ -1889,6 +2014,14 @@ type Frame_SshReport struct {
 	SshReport *SSHReport `protobuf:"bytes,16,opt,name=ssh_report,json=sshReport,proto3,oneof"`
 }
 
+type Frame_UpdateCheck struct {
+	UpdateCheck *UpdateCheck `protobuf:"bytes,17,opt,name=update_check,json=updateCheck,proto3,oneof"`
+}
+
+type Frame_UpdateCheckResult struct {
+	UpdateCheckResult *UpdateCheckResult `protobuf:"bytes,18,opt,name=update_check_result,json=updateCheckResult,proto3,oneof"`
+}
+
 func (*Frame_Hello) isFrame_Body() {}
 
 func (*Frame_Welcome) isFrame_Body() {}
@@ -1920,6 +2053,10 @@ func (*Frame_AccessAck) isFrame_Body() {}
 func (*Frame_SshSettings) isFrame_Body() {}
 
 func (*Frame_SshReport) isFrame_Body() {}
+
+func (*Frame_UpdateCheck) isFrame_Body() {}
+
+func (*Frame_UpdateCheckResult) isFrame_Body() {}
 
 var File_protocol_wushang_proto protoreflect.FileDescriptor
 
@@ -2067,7 +2204,13 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12!\n" +
 	"\x04rows\x18\x02 \x03(\v2\r.ws2.SSHLoginR\x04rows\x12\x18\n" +
 	"\ascanned\x18\x03 \x01(\x03R\ascanned\x12\x18\n" +
-	"\awarning\x18\x04 \x01(\tR\awarning\"\xed\x05\n" +
+	"\awarning\x18\x04 \x01(\tR\awarning\"\x1d\n" +
+	"\vUpdateCheck\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"S\n" +
+	"\x11UpdateCheckResult\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
+	"\x06latest\x18\x03 \x01(\tR\x06latest\"\xee\x06\n" +
 	"\x05Frame\x12\"\n" +
 	"\x05hello\x18\x01 \x01(\v2\n" +
 	".ws2.HelloH\x00R\x05hello\x12(\n" +
@@ -2090,7 +2233,9 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"access_ack\x18\x0e \x01(\v2\x0e.ws2.AccessAckH\x00R\taccessAck\x125\n" +
 	"\fssh_settings\x18\x0f \x01(\v2\x10.ws2.SSHSettingsH\x00R\vsshSettings\x12/\n" +
 	"\n" +
-	"ssh_report\x18\x10 \x01(\v2\x0e.ws2.SSHReportH\x00R\tsshReportB\x06\n" +
+	"ssh_report\x18\x10 \x01(\v2\x0e.ws2.SSHReportH\x00R\tsshReport\x125\n" +
+	"\fupdate_check\x18\x11 \x01(\v2\x10.ws2.UpdateCheckH\x00R\vupdateCheck\x12H\n" +
+	"\x13update_check_result\x18\x12 \x01(\v2\x16.ws2.UpdateCheckResultH\x00R\x11updateCheckResultB\x06\n" +
 	"\x04body*_\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
@@ -2115,7 +2260,7 @@ func file_protocol_wushang_proto_rawDescGZIP() []byte {
 }
 
 var file_protocol_wushang_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_protocol_wushang_proto_goTypes = []any{
 	(Action)(0),                     // 0: ws2.Action
 	(*Host)(nil),                    // 1: ws2.Host
@@ -2138,15 +2283,17 @@ var file_protocol_wushang_proto_goTypes = []any{
 	(*SSHSettings)(nil),             // 18: ws2.SSHSettings
 	(*SSHLogin)(nil),                // 19: ws2.SSHLogin
 	(*SSHReport)(nil),               // 20: ws2.SSHReport
-	(*Frame)(nil),                   // 21: ws2.Frame
-	nil,                             // 22: ws2.Row.LabelsEntry
-	nil,                             // 23: ws2.Row.MetricsEntry
+	(*UpdateCheck)(nil),             // 21: ws2.UpdateCheck
+	(*UpdateCheckResult)(nil),       // 22: ws2.UpdateCheckResult
+	(*Frame)(nil),                   // 23: ws2.Frame
+	nil,                             // 24: ws2.Row.LabelsEntry
+	nil,                             // 25: ws2.Row.MetricsEntry
 }
 var file_protocol_wushang_proto_depIdxs = []int32{
 	4,  // 0: ws2.State.temperatures:type_name -> ws2.State_SensorTemperature
 	3,  // 1: ws2.State.gpus:type_name -> ws2.State_GPU
-	22, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
-	23, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
+	24, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
+	25, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
 	0,  // 4: ws2.Row.allowed:type_name -> ws2.Action
 	8,  // 5: ws2.Snapshot.rows:type_name -> ws2.Row
 	0,  // 6: ws2.ManagementAction.action:type_name -> ws2.Action
@@ -2167,11 +2314,13 @@ var file_protocol_wushang_proto_depIdxs = []int32{
 	17, // 21: ws2.Frame.access_ack:type_name -> ws2.AccessAck
 	18, // 22: ws2.Frame.ssh_settings:type_name -> ws2.SSHSettings
 	20, // 23: ws2.Frame.ssh_report:type_name -> ws2.SSHReport
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	21, // 24: ws2.Frame.update_check:type_name -> ws2.UpdateCheck
+	22, // 25: ws2.Frame.update_check_result:type_name -> ws2.UpdateCheckResult
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_protocol_wushang_proto_init() }
@@ -2180,7 +2329,7 @@ func file_protocol_wushang_proto_init() {
 		return
 	}
 	file_protocol_wushang_proto_msgTypes[1].OneofWrappers = []any{}
-	file_protocol_wushang_proto_msgTypes[20].OneofWrappers = []any{
+	file_protocol_wushang_proto_msgTypes[22].OneofWrappers = []any{
 		(*Frame_Hello)(nil),
 		(*Frame_Welcome)(nil),
 		(*Frame_Host)(nil),
@@ -2197,6 +2346,8 @@ func file_protocol_wushang_proto_init() {
 		(*Frame_AccessAck)(nil),
 		(*Frame_SshSettings)(nil),
 		(*Frame_SshReport)(nil),
+		(*Frame_UpdateCheck)(nil),
+		(*Frame_UpdateCheckResult)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2204,7 +2355,7 @@ func file_protocol_wushang_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_wushang_proto_rawDesc), len(file_protocol_wushang_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

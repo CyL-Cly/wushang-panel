@@ -123,6 +123,7 @@ type deviceSession struct {
 	tables      map[string]*table
 	partial     map[string]*pb.Snapshot
 	pending     map[string]bool
+	update      *pendingUpdate
 	probes      map[uint64]probeLease
 	accessMu    sync.Mutex
 	accessChina bool
@@ -206,6 +207,9 @@ func connect(c *gin.Context) {
 		})
 		s.Lock()
 		defer s.Unlock()
+		if s.update != nil {
+			close(s.update.reply)
+		}
 		for k := range s.pending {
 			finish(id, k, "unknown")
 		}
@@ -246,6 +250,8 @@ func connect(c *gin.Context) {
 				finish(id, p.Result.Id, p.Result.Status)
 			}
 			s.Unlock()
+		case *pb.Frame_UpdateCheckResult:
+			s.handleUpdateResult(p.UpdateCheckResult)
 		case *pb.Frame_Report:
 			if s.acceptProbe(p.Report) {
 				singleton.ServiceSentinelShared.Dispatch(singleton.ReportData{Data: p.Report, Reporter: id})
@@ -320,6 +326,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	nodes.GET("/access-ips/settings", accessSettings)
 	nodes.PUT("/access-ips/settings", accessSettings)
 	nodes.GET("/task-manager", watch)
+	nodes.POST("/check-update", checkAgentUpdate)
 	nodes.GET("/capabilities", func(c *gin.Context) {
 		s := gateway.get(nodeID(c))
 		if s == nil {

@@ -1,4 +1,5 @@
 import { v2 } from "@/api/v2"
+import { CheckAgentUpdate } from "@/components/check-agent-update"
 import { Chart, Devices, ResourceStrip, SystemChart } from "@/components/task-charts"
 import { TaskTable, actions, fields } from "@/components/task-table"
 import { useTheme } from "@/components/theme-provider"
@@ -697,6 +698,12 @@ function Manager({ base }: { base: string }) {
         update: (
             <>
                 {card(Download, "Agent 版本", "设备端 Agent 的当前版本。", <span>{host?.version ?? "—"}</span>)}
+                {card(
+                    RefreshCw,
+                    "检查 Agent 更新",
+                    "立即查询签名发布版。已启用自动更新的服务发现新版后会升级并重连。",
+                    <CheckAgentUpdate id={Number(current)} name={live?.name ?? `#${current}`} />,
+                )}
                 {card(Server, "服务器", "当前任务管理器连接的设备。", <span>{live?.name ?? "—"}</span>)}
                 {card(
                     Monitor,

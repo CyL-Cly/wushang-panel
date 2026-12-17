@@ -1,6 +1,7 @@
 import { swrFetcher } from "@/api/api"
 import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
+import { CheckAgentUpdate } from "@/components/check-agent-update"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NoteMenu } from "@/components/note-menu"
 import PairDevice from "@/components/pair-device"
@@ -152,6 +153,7 @@ export default function ServerPage() {
                             >
                                 任务管理器
                             </a>
+                            <CheckAgentUpdate id={s.id} name={s.name} />
                         </>
                     </ActionButtonGroup>
                 )
