@@ -188,11 +188,6 @@
 	font-size: 12px;
 	margin: 10px 0 2px;
 }
-@media (max-width: 1200px) {
-	.app .overview .panel.access-map {
-		height: clamp(235px, 42vw, 340px);
-	}
-}
 @media (max-width: 430px) {
 	.flow-content {
 		padding: 10px 11px;

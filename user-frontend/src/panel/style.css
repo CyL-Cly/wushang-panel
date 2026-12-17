@@ -355,7 +355,7 @@ main {
 	margin: auto;
 }
 .top {
-	height: 92px;
+	height: 80px;
 	gap: 12px;
 }
 .account {
@@ -405,8 +405,8 @@ i {
 	border-radius: 16px;
 	font-weight: 650;
 }
-.page {
-	animation: enter 0.45s var(--ease);
+.page:not(:has(.overview)) {
+	animation: enter 0.24s ease-out;
 }
 .panel {
 	border-radius: var(--radius);
@@ -436,6 +436,14 @@ i {
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
+}
+.overview .panel.access-map[aria-busy] {
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	background: linear-gradient(140deg, #172f54, #0a1931);
+	color: #c9e1ff;
+	font-size: 13px;
 }
 .overview h3 {
 	height: 24px;
@@ -554,7 +562,7 @@ i {
 	margin-left: 4px;
 }
 .servers-head {
-	margin: 28px 0 14px;
+	margin: 22px 0 12px;
 	gap: 10px;
 	flex-wrap: wrap;
 }
@@ -726,7 +734,7 @@ button.card:hover:not(:disabled) {
 .meters:not(:empty) {
 	display: grid;
 	gap: 10px;
-	margin: 17px 0;
+	margin: 14px 0;
 }
 .meter {
 	gap: 10px;
@@ -751,12 +759,10 @@ button.card:hover:not(:disabled) {
 	height: 100%;
 	background: currentColor;
 	border-radius: inherit;
-	transform-origin: left;
-	animation: fill 0.75s var(--ease);
 }
 .speeds {
 	justify-content: space-between;
-	margin: 13px 0 15px;
+	margin: 12px 0;
 	gap: 8px;
 }
 .speeds span {
@@ -1217,11 +1223,6 @@ button.switch[aria-checked="true"]:hover {
 .toast svg {
 	width: 18px;
 }
-@keyframes fill {
-	from {
-		transform: scaleX(0);
-	}
-}
 @keyframes drift {
 	from {
 		transform: translate(-9%, 6%) rotate(-10deg);
@@ -1257,14 +1258,30 @@ button.switch[aria-checked="true"]:hover {
 	.cards {
 		gap: 14px;
 	}
-	.overview {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+	.overview .panel {
+		height: 230px;
 	}
-	.overview .access-map {
-		grid-column: 1 / -1;
+	.gauges {
+		gap: 6px;
+	}
+}
+@media (min-width: 1051px) and (max-width: 1200px), (max-width: 760px) {
+	.server-grid .card .row {
+		gap: 6px;
+	}
+	.server-grid .card strong {
+		font-size: 16px;
+	}
+	.server-grid .card .lucide-chevron-right,
+	.server-grid .bottom svg {
+		display: none;
 	}
 }
 @media (max-width: 1050px) {
+	.overview .panel.access-map {
+		grid-column: 1 / -1;
+		height: clamp(200px, 42vw, 270px);
+	}
 	.overview,
 	.cards {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1307,7 +1324,7 @@ button.switch[aria-checked="true"]:hover {
 		padding: 0 16px calc(106px + env(safe-area-inset-bottom));
 	}
 	.top {
-		height: 75px;
+		height: 64px;
 		gap: 8px;
 	}
 	h1 {
@@ -1316,8 +1333,16 @@ button.switch[aria-checked="true"]:hover {
 	h2 {
 		font-size: 20px;
 	}
-	.top .live {
+	.top:has([aria-label="返回首页"]) .live {
 		display: none;
+	}
+	.top .live {
+		padding: 0;
+		margin-left: 2px;
+		background: none;
+		border: 0;
+		font-size: 0;
+		gap: 0;
 	}
 	.top .icon,
 	.top .account {
@@ -1456,7 +1481,7 @@ button.switch[aria-checked="true"]:hover {
 	}
 	.overview .panel {
 		padding: 12px;
-		height: 188px;
+		height: 172px;
 	}
 	.gauges {
 		display: flex;

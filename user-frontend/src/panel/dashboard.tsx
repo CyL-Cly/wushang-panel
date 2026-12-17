@@ -8,6 +8,7 @@ import {
 	ChartSpline,
 	ChevronRight,
 	Cpu,
+	Globe2,
 	HardDrive,
 	MemoryStick,
 	Network,
@@ -38,7 +39,10 @@ const Wave = memo(function Wave({
 	const [points, set] = useState<{ at?: number; values: number[] }[]>([]);
 	const samples = [...seed, ...points.map((p) => p.values)].slice(-60);
 	useEffect(() => {
-		if (sample === undefined) return;
+		if (sample === undefined) {
+			set((old) => (old.length ? [] : old));
+			return;
+		}
 		set((old) => {
 			const history =
 				old.length && old[old.length - 1].at === sample
@@ -158,14 +162,34 @@ export function Overview({
 	list: Machine[];
 	privileged: boolean;
 }) {
-	const online = list.filter((m) => !m.offline);
-	const sum = (key: "up" | "down" | "traffic" | "day") =>
-		list.reduce((s, m) => s + m[key], 0);
-	const capacity = (m: Machine) => [1, m.ram, m.disk];
+	const used = [0, 0, 0];
+	const capacity = [0, 0, 0];
+	let up = 0,
+		down = 0,
+		traffic = 0,
+		day = 0;
+	for (const m of list) {
+		up += m.up;
+		down += m.down;
+		traffic += m.traffic;
+		day += m.day;
+		if (m.offline) continue;
+		used[0] += m.cpu;
+		used[1] += m.mem * m.ram;
+		used[2] += m.storage * m.disk;
+		capacity[0]++;
+		capacity[1] += m.ram;
+		capacity[2] += m.disk;
+	}
 	return (
 		<section className="overview">
 			<Suspense
-				fallback={<article className="panel access-map" aria-busy="true" />}
+				fallback={
+					<article className="panel access-map" aria-busy="true">
+						<Globe2 aria-hidden="true" />
+						正在加载地图…
+					</article>
+				}
 			>
 				<AccessMap
 					key={privileged ? "admin" : "guest"}
@@ -181,22 +205,17 @@ export function Overview({
 				<div className="gauges">
 					{resources.map((label, i) => {
 						const Icon = icons[i];
-						const amount =
-							online.reduce((s, m) => s + values(m)[i] * capacity(m)[i], 0) /
-							Math.max(
-								1,
-								online.reduce((s, m) => s + capacity(m)[i], 0),
-							);
+						const amount = capacity[i] ? used[i] / capacity[i] : undefined;
 						return (
 							<div className={`usage-line ${colors[i]}`} key={label}>
-								<Gauge amount={online.length ? amount : undefined} />
+								<Gauge amount={amount} />
 								<span>
 									<Icon size={16} />
 									{label}
 								</span>
 								<Wave
-									sample={list[0]?.sample}
-									value={amount}
+									sample={amount === undefined ? undefined : list[0]?.sample}
+									value={amount ?? 0}
 									color={colors[i]}
 								/>
 							</div>
@@ -215,23 +234,23 @@ export function Overview({
 							<ArrowUp className="purple" />
 							上行
 						</small>
-						<Rate value={sum("up")} />
+						<Rate value={list.length ? up : NaN} />
 					</div>
 					<div>
 						<small>
 							<ArrowDown className="blue" />
 							下行
 						</small>
-						<Rate value={sum("down")} />
+						<Rate value={list.length ? down : NaN} />
 					</div>
 				</div>
-				<Wave sample={list[0]?.sample} value={sum("down")} second={sum("up")} />
+				<Wave sample={list[0]?.sample} value={down} second={up} />
 				<div className="totals">
 					<span>
-						今日 <b>{bytes(sum("day"))}</b>
+						今日 <b>{bytes(list.length ? day : NaN)}</b>
 					</span>
 					<span>
-						本月 <b>{bytes(sum("traffic"))}</b>
+						本月 <b>{bytes(list.length ? traffic : NaN)}</b>
 					</span>
 				</div>
 			</article>

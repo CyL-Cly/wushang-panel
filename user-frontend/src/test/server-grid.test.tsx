@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { Servers } from "@/panel/dashboard";
+import { Overview, Servers } from "@/panel/dashboard";
 import type { Machine } from "@/panel/data";
 
 const list = Array.from(
@@ -65,4 +65,50 @@ it("keeps the page during updates and clamps it when servers disappear", () => {
 	expect(screen.getByText("node-27")).toBeVisible();
 	fireEvent.click(screen.getByLabelText("上一页"));
 	expect(screen.getByLabelText("上一页")).toBeDisabled();
+});
+
+vi.mock("@/panel/AccessMap", () => ({ default: () => null }));
+it("weights online usage by capacity, includes offline traffic and skips missing samples", async () => {
+	const first = {
+		...list[0],
+		cpu: 40,
+		mem: 10,
+		ram: 1,
+		storage: 60,
+		disk: 0,
+		up: 1,
+		down: 2,
+		traffic: 1,
+		day: 1,
+		sample: 100,
+	};
+	const second = { ...first, id: 2, cpu: 60, mem: 50, ram: 3, traffic: 2 };
+	const offline = {
+		...first,
+		id: 3,
+		cpu: 100,
+		mem: 100,
+		offline: true,
+		up: 0,
+		down: 0,
+	};
+	const view = render(<Overview list={[]} privileged={false} />);
+	expect(view.container.querySelector(".netstat b")).toHaveTextContent("—");
+	view.rerender(
+		<Overview list={[first, second, offline]} privileged={false} />,
+	);
+	const values = Array.from(
+		view.container.querySelectorAll(".gauge b"),
+		(node) => node.textContent,
+	);
+	expect(values).toEqual(["50.0%", "40.0%", "—"]);
+	expect(view.container.querySelector(".totals")).toHaveTextContent("4.0 GB");
+	expect(view.container.querySelector(".wave polygon")).toBeNull();
+	view.rerender(
+		<Overview list={[{ ...first, sample: 200 }]} privileged={false} />,
+	);
+	expect(view.container.querySelector(".wave polygon")).toBeInTheDocument();
+	view.rerender(<Overview list={[offline]} privileged={false} />);
+	expect(view.container.querySelector(".usage .wave polygon")).toBeNull();
+	await screen.findByText("资源使用率");
 });
