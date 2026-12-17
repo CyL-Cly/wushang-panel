@@ -18,6 +18,7 @@ require (
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.3.6
 	github.com/leonelquinteros/gotext v1.7.2
+	github.com/lionsoul2014/ip2region/binding/golang v0.0.0-20261215033249-990b1af09582
 	github.com/libdns/cloudflare v0.2.2
 	github.com/libdns/he v1.2.2
 	github.com/libdns/libdns v1.1.1

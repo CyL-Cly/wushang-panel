@@ -127,6 +127,8 @@ type deviceSession struct {
 	accessMu    sync.Mutex
 	accessChina bool
 	accessReady bool
+	sshMu       sync.Mutex
+	sshReady    bool
 }
 
 func (s *deviceSession) send(f *pb.Frame) error {
@@ -213,6 +215,7 @@ func connect(c *gin.Context) {
 	}
 	_ = recordAddress(id, c.GetString(model.CtxKeyRealIPStr))
 	s.initAccess(c.GetString(model.CtxKeyRealIPStr))
+	s.syncSSH(true)
 	for {
 		f, e := readFrame(conn)
 		if e != nil || gateway.get(id) != s {
@@ -249,6 +252,10 @@ func connect(c *gin.Context) {
 			}
 		case *pb.Frame_AccessReport:
 			s.receiveAccess(p.AccessReport)
+		case *pb.Frame_SshReport:
+			if !s.supportsSSH() || persistSSH(singleton.DB, s.id, p.SshReport) != nil {
+				return
+			}
 		default:
 			return
 		}
@@ -307,6 +314,8 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	api.GET("/access-map", accessMap)
 	nodes := api.Group("/servers/:id")
 	nodes.GET("/history", commonHandler(getServerMetrics))
+	nodes.GET("/ssh-logins", sshLogins)
+	nodes.PUT("/ssh-logins", sshLogins)
 	nodes.GET("/access-ips", accessList)
 	nodes.GET("/access-ips/settings", accessSettings)
 	nodes.PUT("/access-ips/settings", accessSettings)

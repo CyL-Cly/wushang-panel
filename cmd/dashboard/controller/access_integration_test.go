@@ -33,7 +33,7 @@ func TestAccessAgentTLS(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.Device{}, &model.AccessIP{}, &model.AccessSetting{}, &model.Transfer{}))
+	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.Device{}, &model.AccessIP{}, &model.AccessSetting{}, &model.SSHSetting{}, &model.SSHLogin{}, &model.Transfer{}))
 	r := gin.New()
 	registerV2(r, func(c *gin.Context) { c.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin}) })
 	panel := httptest.NewTLSServer(r)
@@ -70,6 +70,30 @@ func TestAccessAgentTLS(t *testing.T) {
 	}()
 	require.Eventually(t, func() bool { return gateway.get(1).supportsAccess() && gateway.get(2).supportsAccess() }, 15*time.Second, 50*time.Millisecond)
 	require.NoFileExists(t, filepath.Join(dir, "data", "access.sqlite"))
+	if os.Getenv("WUSHANG_TEST_SSH") != "" {
+		require.True(t, gateway.get(1).supportsSSH())
+		ssh := func(enable bool) {
+			req := httptest.NewRequest("PUT", "https://localhost/api/v2/servers/1/ssh-logins", strings.NewReader(fmt.Sprintf(`{"enabled":%t}`, enable)))
+			csrf := issueCSRFToken()
+			req.Header.Set(csrfHeaderName, csrf)
+			req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, 204, w.Code)
+		}
+		ssh(true)
+		require.Eventually(t, func() bool {
+			var cfg model.SSHSetting
+			return db.First(&cfg, 1).Error == nil && (cfg.Scanned > 0 || cfg.Warning != "")
+		}, 10*time.Second, 100*time.Millisecond)
+		ssh(false)
+		var n int64
+		require.NoError(t, db.Model(&model.SSHSetting{}).Where("server_id=?", 2).Count(&n).Error)
+		require.Zero(t, n)
+		if os.Getenv("WUSHANG_TEST_SSH") == "only" {
+			return
+		}
+	}
 	enable := func(id int, on bool) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("PUT", fmt.Sprintf("https://localhost/api/v2/servers/%d/access-ips/settings", id), strings.NewReader(fmt.Sprintf(`{"enabled":%t,"offline":true}`, on)))

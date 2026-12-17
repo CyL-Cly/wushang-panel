@@ -1418,6 +1418,203 @@ func (x *AccessAck) GetCursor() int64 {
 	return 0
 }
 
+// ssh-logins-v1 is opt-in per dashboard. Times are Unix seconds.
+type SSHSettings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Since         int64                  `protobuf:"varint,2,opt,name=since,proto3" json:"since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SSHSettings) Reset() {
+	*x = SSHSettings{}
+	mi := &file_protocol_wushang_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SSHSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SSHSettings) ProtoMessage() {}
+
+func (x *SSHSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SSHSettings.ProtoReflect.Descriptor instead.
+func (*SSHSettings) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *SSHSettings) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *SSHSettings) GetSince() int64 {
+	if x != nil {
+		return x.Since
+	}
+	return 0
+}
+
+type SSHLogin struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	At            int64                  `protobuf:"varint,1,opt,name=at,proto3" json:"at,omitempty"`
+	User          string                 `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
+	Ip            string                 `protobuf:"bytes,3,opt,name=ip,proto3" json:"ip,omitempty"`
+	Port          uint32                 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Method        string                 `protobuf:"bytes,5,opt,name=method,proto3" json:"method,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SSHLogin) Reset() {
+	*x = SSHLogin{}
+	mi := &file_protocol_wushang_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SSHLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SSHLogin) ProtoMessage() {}
+
+func (x *SSHLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SSHLogin.ProtoReflect.Descriptor instead.
+func (*SSHLogin) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SSHLogin) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *SSHLogin) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *SSHLogin) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *SSHLogin) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *SSHLogin) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+type SSHReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Rows          []*SSHLogin            `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	Scanned       int64                  `protobuf:"varint,3,opt,name=scanned,proto3" json:"scanned,omitempty"`
+	Warning       string                 `protobuf:"bytes,4,opt,name=warning,proto3" json:"warning,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SSHReport) Reset() {
+	*x = SSHReport{}
+	mi := &file_protocol_wushang_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SSHReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SSHReport) ProtoMessage() {}
+
+func (x *SSHReport) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SSHReport.ProtoReflect.Descriptor instead.
+func (*SSHReport) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SSHReport) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *SSHReport) GetRows() []*SSHLogin {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *SSHReport) GetScanned() int64 {
+	if x != nil {
+		return x.Scanned
+	}
+	return 0
+}
+
+func (x *SSHReport) GetWarning() string {
+	if x != nil {
+		return x.Warning
+	}
+	return ""
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -1436,6 +1633,8 @@ type Frame struct {
 	//	*Frame_AccessSettings
 	//	*Frame_AccessReport
 	//	*Frame_AccessAck
+	//	*Frame_SshSettings
+	//	*Frame_SshReport
 	Body          isFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1443,7 +1642,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_protocol_wushang_proto_msgTypes[17]
+	mi := &file_protocol_wushang_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1654,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_wushang_proto_msgTypes[17]
+	mi := &file_protocol_wushang_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1667,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_protocol_wushang_proto_rawDescGZIP(), []int{17}
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Frame) GetBody() isFrame_Body {
@@ -1604,6 +1803,24 @@ func (x *Frame) GetAccessAck() *AccessAck {
 	return nil
 }
 
+func (x *Frame) GetSshSettings() *SSHSettings {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_SshSettings); ok {
+			return x.SshSettings
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetSshReport() *SSHReport {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_SshReport); ok {
+			return x.SshReport
+		}
+	}
+	return nil
+}
+
 type isFrame_Body interface {
 	isFrame_Body()
 }
@@ -1664,6 +1881,14 @@ type Frame_AccessAck struct {
 	AccessAck *AccessAck `protobuf:"bytes,14,opt,name=access_ack,json=accessAck,proto3,oneof"`
 }
 
+type Frame_SshSettings struct {
+	SshSettings *SSHSettings `protobuf:"bytes,15,opt,name=ssh_settings,json=sshSettings,proto3,oneof"`
+}
+
+type Frame_SshReport struct {
+	SshReport *SSHReport `protobuf:"bytes,16,opt,name=ssh_report,json=sshReport,proto3,oneof"`
+}
+
 func (*Frame_Hello) isFrame_Body() {}
 
 func (*Frame_Welcome) isFrame_Body() {}
@@ -1691,6 +1916,10 @@ func (*Frame_AccessSettings) isFrame_Body() {}
 func (*Frame_AccessReport) isFrame_Body() {}
 
 func (*Frame_AccessAck) isFrame_Body() {}
+
+func (*Frame_SshSettings) isFrame_Body() {}
+
+func (*Frame_SshReport) isFrame_Body() {}
 
 var File_protocol_wushang_proto protoreflect.FileDescriptor
 
@@ -1824,7 +2053,21 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\awarning\x18\b \x01(\tR\awarning\"?\n" +
 	"\tAccessAck\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\x03R\x06cursor\"\x85\x05\n" +
+	"\x06cursor\x18\x02 \x01(\x03R\x06cursor\"?\n" +
+	"\vSSHSettings\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12\x14\n" +
+	"\x05since\x18\x02 \x01(\x03R\x05since\"j\n" +
+	"\bSSHLogin\x12\x0e\n" +
+	"\x02at\x18\x01 \x01(\x03R\x02at\x12\x12\n" +
+	"\x04user\x18\x02 \x01(\tR\x04user\x12\x0e\n" +
+	"\x02ip\x18\x03 \x01(\tR\x02ip\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\rR\x04port\x12\x16\n" +
+	"\x06method\x18\x05 \x01(\tR\x06method\"~\n" +
+	"\tSSHReport\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12!\n" +
+	"\x04rows\x18\x02 \x03(\v2\r.ws2.SSHLoginR\x04rows\x12\x18\n" +
+	"\ascanned\x18\x03 \x01(\x03R\ascanned\x12\x18\n" +
+	"\awarning\x18\x04 \x01(\tR\awarning\"\xed\x05\n" +
 	"\x05Frame\x12\"\n" +
 	"\x05hello\x18\x01 \x01(\v2\n" +
 	".ws2.HelloH\x00R\x05hello\x12(\n" +
@@ -1844,7 +2087,10 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x0faccess_settings\x18\f \x01(\v2\x13.ws2.AccessSettingsH\x00R\x0eaccessSettings\x128\n" +
 	"\raccess_report\x18\r \x01(\v2\x11.ws2.AccessReportH\x00R\faccessReport\x12/\n" +
 	"\n" +
-	"access_ack\x18\x0e \x01(\v2\x0e.ws2.AccessAckH\x00R\taccessAckB\x06\n" +
+	"access_ack\x18\x0e \x01(\v2\x0e.ws2.AccessAckH\x00R\taccessAck\x125\n" +
+	"\fssh_settings\x18\x0f \x01(\v2\x10.ws2.SSHSettingsH\x00R\vsshSettings\x12/\n" +
+	"\n" +
+	"ssh_report\x18\x10 \x01(\v2\x0e.ws2.SSHReportH\x00R\tsshReportB\x06\n" +
 	"\x04body*_\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
@@ -1869,7 +2115,7 @@ func file_protocol_wushang_proto_rawDescGZIP() []byte {
 }
 
 var file_protocol_wushang_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_protocol_wushang_proto_goTypes = []any{
 	(Action)(0),                     // 0: ws2.Action
 	(*Host)(nil),                    // 1: ws2.Host
@@ -1889,37 +2135,43 @@ var file_protocol_wushang_proto_goTypes = []any{
 	(*AccessRow)(nil),               // 15: ws2.AccessRow
 	(*AccessReport)(nil),            // 16: ws2.AccessReport
 	(*AccessAck)(nil),               // 17: ws2.AccessAck
-	(*Frame)(nil),                   // 18: ws2.Frame
-	nil,                             // 19: ws2.Row.LabelsEntry
-	nil,                             // 20: ws2.Row.MetricsEntry
+	(*SSHSettings)(nil),             // 18: ws2.SSHSettings
+	(*SSHLogin)(nil),                // 19: ws2.SSHLogin
+	(*SSHReport)(nil),               // 20: ws2.SSHReport
+	(*Frame)(nil),                   // 21: ws2.Frame
+	nil,                             // 22: ws2.Row.LabelsEntry
+	nil,                             // 23: ws2.Row.MetricsEntry
 }
 var file_protocol_wushang_proto_depIdxs = []int32{
 	4,  // 0: ws2.State.temperatures:type_name -> ws2.State_SensorTemperature
 	3,  // 1: ws2.State.gpus:type_name -> ws2.State_GPU
-	19, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
-	20, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
+	22, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
+	23, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
 	0,  // 4: ws2.Row.allowed:type_name -> ws2.Action
 	8,  // 5: ws2.Snapshot.rows:type_name -> ws2.Row
 	0,  // 6: ws2.ManagementAction.action:type_name -> ws2.Action
 	15, // 7: ws2.AccessReport.rows:type_name -> ws2.AccessRow
-	5,  // 8: ws2.Frame.hello:type_name -> ws2.Hello
-	6,  // 9: ws2.Frame.welcome:type_name -> ws2.Welcome
-	1,  // 10: ws2.Frame.host:type_name -> ws2.Host
-	2,  // 11: ws2.Frame.state:type_name -> ws2.State
-	7,  // 12: ws2.Frame.subscription:type_name -> ws2.Subscription
-	9,  // 13: ws2.Frame.snapshot:type_name -> ws2.Snapshot
-	10, // 14: ws2.Frame.action:type_name -> ws2.ManagementAction
-	11, // 15: ws2.Frame.result:type_name -> ws2.ManagementResult
-	12, // 16: ws2.Frame.probe:type_name -> ws2.Probe
-	13, // 17: ws2.Frame.report:type_name -> ws2.ProbeResult
-	14, // 18: ws2.Frame.access_settings:type_name -> ws2.AccessSettings
-	16, // 19: ws2.Frame.access_report:type_name -> ws2.AccessReport
-	17, // 20: ws2.Frame.access_ack:type_name -> ws2.AccessAck
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	19, // 8: ws2.SSHReport.rows:type_name -> ws2.SSHLogin
+	5,  // 9: ws2.Frame.hello:type_name -> ws2.Hello
+	6,  // 10: ws2.Frame.welcome:type_name -> ws2.Welcome
+	1,  // 11: ws2.Frame.host:type_name -> ws2.Host
+	2,  // 12: ws2.Frame.state:type_name -> ws2.State
+	7,  // 13: ws2.Frame.subscription:type_name -> ws2.Subscription
+	9,  // 14: ws2.Frame.snapshot:type_name -> ws2.Snapshot
+	10, // 15: ws2.Frame.action:type_name -> ws2.ManagementAction
+	11, // 16: ws2.Frame.result:type_name -> ws2.ManagementResult
+	12, // 17: ws2.Frame.probe:type_name -> ws2.Probe
+	13, // 18: ws2.Frame.report:type_name -> ws2.ProbeResult
+	14, // 19: ws2.Frame.access_settings:type_name -> ws2.AccessSettings
+	16, // 20: ws2.Frame.access_report:type_name -> ws2.AccessReport
+	17, // 21: ws2.Frame.access_ack:type_name -> ws2.AccessAck
+	18, // 22: ws2.Frame.ssh_settings:type_name -> ws2.SSHSettings
+	20, // 23: ws2.Frame.ssh_report:type_name -> ws2.SSHReport
+	24, // [24:24] is the sub-list for method output_type
+	24, // [24:24] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_protocol_wushang_proto_init() }
@@ -1928,7 +2180,7 @@ func file_protocol_wushang_proto_init() {
 		return
 	}
 	file_protocol_wushang_proto_msgTypes[1].OneofWrappers = []any{}
-	file_protocol_wushang_proto_msgTypes[17].OneofWrappers = []any{
+	file_protocol_wushang_proto_msgTypes[20].OneofWrappers = []any{
 		(*Frame_Hello)(nil),
 		(*Frame_Welcome)(nil),
 		(*Frame_Host)(nil),
@@ -1943,6 +2195,8 @@ func file_protocol_wushang_proto_init() {
 		(*Frame_AccessSettings)(nil),
 		(*Frame_AccessReport)(nil),
 		(*Frame_AccessAck)(nil),
+		(*Frame_SshSettings)(nil),
+		(*Frame_SshReport)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1950,7 +2204,7 @@ func file_protocol_wushang_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_wushang_proto_rawDesc), len(file_protocol_wushang_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   20,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

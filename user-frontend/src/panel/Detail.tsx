@@ -12,6 +12,7 @@ import { AccessIPs } from "./AccessIPs";
 import { Tabs } from "./controls";
 import { Card, Flag, Status, speed } from "./dashboard";
 import { displayFields, type Machine } from "./data";
+import { SSHLogins } from "./SSHLogins";
 
 const hour = 3600000;
 const ranges: Record<string, [MetricPeriod, number]> = {
@@ -171,6 +172,7 @@ export function Detail({
 	const [metric, pick] = useState("CPU");
 	const [probe, choose] = useState<number>();
 	const [showAccess, setAccess] = useState(false);
+	const [showSSH, setSSH] = useState(false);
 	const time = !admin && ranges[range][0] !== "1d" ? "1 小时" : range;
 	const [period, span] = ranges[time];
 	const key = metrics[metric] ?? more[metric];
@@ -292,7 +294,8 @@ export function Detail({
 					<Status m={m} />
 				</div>
 				{admin && (
-					<div className="row">
+					<div className="row wrap">
+						{tasks && <button onClick={() => setSSH(true)}>SSH 登录</button>}
 						{tasks && <button onClick={() => setAccess(true)}>访问 IP</button>}
 						{alert && (
 							<button onClick={alert}>
@@ -309,6 +312,9 @@ export function Detail({
 					</div>
 				)}
 			</div>
+			{admin && tasks && showSSH && (
+				<SSHLogins key={m.id} id={m.id} close={() => setSSH(false)} />
+			)}
 			{admin && tasks && showAccess && (
 				<AccessIPs id={m.id} close={() => setAccess(false)} />
 			)}

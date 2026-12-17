@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 	_ "time/tzdata"
 
 	"github.com/ory/graceful"
@@ -76,6 +77,13 @@ func initSystem(bus chan<- *model.Service) error {
 		return err
 	}
 
+	if _, err := singleton.CronShared.AddFunc("0 40 4 * * *", func() {
+		if err := singleton.DB.Where("at < ?", time.Now().AddDate(0, 0, -30).Unix()).Delete(&model.SSHLogin{}).Error; err != nil {
+			log.Printf("清理 SSH 登录记录失败: %v", err)
+		}
+	}); err != nil {
+		return err
+	}
 	if err := singleton.StartJWTSessionGC(); err != nil {
 		return err
 	}
@@ -160,6 +168,7 @@ func main() {
 	singleton.CleanMonitorHistory()
 	go controller.DispatchProbes(serviceSentinelDispatchBus)
 	go singleton.AlertSentinelStart()
+	singleton.StartSSHAnalysis(filepath.Join(filepath.Dir(dashboardCliParam.DatabaseLocation), "ip2region"))
 
 	muxHandler := controller.ServeWeb(frontendDist)
 	controller.InitUpgrader()
