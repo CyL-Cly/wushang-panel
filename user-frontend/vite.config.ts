@@ -3,6 +3,8 @@ import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+import { projectWorld } from "./scripts/world-map";
+
 // Get git commit hash
 const getGitHash = () => {
 	try {
@@ -13,29 +15,27 @@ const getGitHash = () => {
 	}
 };
 
-const getVendorChunkName = (moduleId: string) => {
-	const normalizedId = moduleId.replace(/\\/g, "/");
-
-	if (!normalizedId.includes("/node_modules/")) {
-		return null;
-	}
-
-	const packagePath = normalizedId.split("/node_modules/").pop();
-	if (!packagePath) {
-		return null;
-	}
-
-	const packageName = packagePath.split("/")[0];
-	return packageName || null;
-};
-
 // https://vite.dev/config/
 export default defineConfig({
 	base: "/",
 	define: {
 		"import.meta.env.VITE_GIT_HASH": JSON.stringify(getGitHash()),
 	},
-	plugins: [react()],
+	plugins: [
+		react(),
+		{
+			name: "world-map",
+			resolveId(id) {
+				if (id === "virtual:world-map") return "\0virtual:world-map";
+			},
+			load(id) {
+				if (id === "\0virtual:world-map") {
+					const { world, centers } = projectWorld();
+					return `export const world = ${JSON.stringify(world)}, centers = ${JSON.stringify(centers)};`;
+				}
+			},
+		},
+	],
 	resolve: {
 		alias: {
 			"@": path.resolve(__dirname, "./src"),
@@ -92,6 +92,8 @@ export default defineConfig({
 		},
 	},
 	build: {
+		// Keep flags independently cacheable instead of embedding every SVG in the initial CSS.
+		assetsInlineLimit: (file) => (file.endsWith(".svg") ? false : undefined),
 		// Target older Safari versions (iOS 15/16) explicitly, since Vite's
 		// default "widely-available browsers" target only covers the latest
 		// two major Safari releases and would otherwise emit syntax that
@@ -103,14 +105,6 @@ export default defineConfig({
 				entryFileNames: `assets/[name].[hash].js`,
 				chunkFileNames: `assets/[name].[hash].js`,
 				assetFileNames: `assets/[name].[hash].[ext]`,
-				codeSplitting: {
-					groups: [
-						{
-							name: getVendorChunkName,
-							test: /[\\/]node_modules[\\/]/,
-						},
-					],
-				},
 			},
 		},
 		chunkSizeWarningLimit: 1500,

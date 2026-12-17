@@ -1,0 +1,56 @@
+.app .server-grid {
+	scroll-margin-top: 20px;
+	outline: none;
+}
+.app .server-pager {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	margin-top: 22px;
+	color: var(--sub);
+	font-size: 13px;
+	flex-wrap: wrap;
+}
+.app .server-pager select {
+	width: auto;
+	height: 38px;
+	padding: 0 10px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+}
+.app .server-pager span {
+	margin-right: 6px;
+}
+.app .pending-servers {
+	margin-top: 26px;
+	color: var(--sub);
+}
+.app .pending-servers .cards {
+	margin-top: 16px;
+}
+.app .pending-servers .panel {
+	padding: 22px;
+}
+.app .pending-servers .panel::before {
+	content: "";
+	display: block;
+	height: 145px;
+	background:
+		linear-gradient(var(--track) 0 0) 0 0 / 54% 20px no-repeat,
+		linear-gradient(var(--track) 0 0) 0 38px / 73% 12px no-repeat,
+		repeating-linear-gradient(var(--track) 0 7px, transparent 7px 28px) 0 78px /
+		100% 67px no-repeat;
+}
+@media (max-width: 1649px) {
+	.app .pending-servers .panel:last-child {
+		display: none;
+	}
+}
+@media (max-width: 1050px) {
+	.app .pending-servers .panel:nth-child(3) {
+		display: none;
+	}
+}

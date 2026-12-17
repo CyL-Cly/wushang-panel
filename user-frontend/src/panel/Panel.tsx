@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { checkMyWeb } from "../../../frontend-shared/myweb";
 import {
 	Activity,
 	ArrowLeft,
@@ -16,20 +15,28 @@ import {
 	Sun,
 	UserRound,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ServiceTracker } from "@/components/ServiceTracker";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
 import { fetchLoginUser, fetchServerGroup } from "@/lib/nezha-api";
-import { Alerts } from "./Alerts";
+import { checkMyWeb } from "../../../frontend-shared/myweb";
 import { request } from "./api";
 import { flip, Modal, Tabs, Toggle } from "./controls";
 import { Flag, Overview, Servers } from "./dashboard";
-import { Detail } from "./Detail";
 import { displayFields, machine, type Stats } from "./data";
 import extra from "./panel.css?inline";
 import styles from "./style.css?inline";
+
+const ServiceTracker = lazy(async () => ({
+	default: (await import("@/components/ServiceTracker")).ServiceTracker,
+}));
+const Alerts = lazy(async () => ({
+	default: (await import("./Alerts")).Alerts,
+}));
+const Detail = lazy(async () => ({
+	default: (await import("./Detail")).Detail,
+}));
 
 const pages = [
 	"监控概览",
@@ -320,110 +327,122 @@ export default function Panel({
 						{admin ? user.username : "登录"}
 					</button>
 				</header>
-				<div className="page" key={page}>
-					{page === 0 && (
-						<>
-							{backendError && <p role="alert">{backendError.message}</p>}
-							{error && (
-								<p role="alert">统计暂不可用，请检查连接和登录状态。</p>
-							)}
-							<Overview list={machines} privileged={privileged} />
-							<Servers
-								list={machines}
-								alertCenter={
-									admin
-										? () => {
-												go(2);
-											}
-										: undefined
-								}
-								active={active.map((e) => e.id)}
-								fields={fields}
-								open={(m) => {
-									navigate(`/server/${m.id}`);
-									window.scrollTo(0, 0);
-								}}
-								customize={() => show("卡片显示设置")}
-								add={
-									privileged
-										? () => location.assign("/dashboard/servers#pair")
-										: undefined
-								}
-							/>
-						</>
-					)}
+				<Suspense
+					key={page}
+					fallback={
+						<p className="panel item" role="status">
+							正在加载…
+						</p>
+					}
+				>
+					<div className="page">
+						{page === 0 && (
+							<>
+								{backendError && <p role="alert">{backendError.message}</p>}
+								{error && (
+									<p role="alert">统计暂不可用，请检查连接和登录状态。</p>
+								)}
+								<Overview list={machines} privileged={privileged} />
+								<Servers
+									loading={!lastData}
+									list={machines}
+									alertCenter={
+										admin
+											? () => {
+													go(2);
+												}
+											: undefined
+									}
+									active={active.map((e) => e.id)}
+									fields={fields}
+									open={(m) => {
+										navigate(`/server/${m.id}`);
+										window.scrollTo(0, 0);
+									}}
+									customize={() => show("卡片显示设置")}
+									add={
+										privileged
+											? () => location.assign("/dashboard/servers#pair")
+											: undefined
+									}
+								/>
+							</>
+						)}
 
-					{page === 1 && (
-						<div className="panel item">
-							<ServiceTracker serverList={lastData?.servers || []} />
-						</div>
-					)}
-					{page === 2 && admin && (
-						<Alerts
-							machines={machines}
-							now={time}
-							target={alertTarget}
-							onOpened={() => setAlertTarget(undefined)}
-						/>
-					)}
-					{page === 5 &&
-						(server && current ? (
-							<Detail
-								key={current.id}
-								m={current}
-								server={server}
-								admin={admin}
-								tasks={
-									privileged
-										? () =>
-												location.assign(
-													`/dashboard/server/${current.id}/task-manager`,
-												)
-										: undefined
-								}
-								alert={admin ? () => go(2, current.id) : undefined}
+						{page === 1 && (
+							<div className="panel item">
+								<ServiceTracker serverList={lastData?.servers || []} />
+							</div>
+						)}
+						{page === 2 && admin && (
+							<Alerts
+								machines={machines}
+								now={time}
+								target={alertTarget}
+								onOpened={() => setAlertTarget(undefined)}
 							/>
-						) : (
-							<p className="panel item">
-								{lastData
-									? "找不到这台服务器，或当前账号无权查看。"
-									: "正在连接服务器…"}
-							</p>
-						))}
-					{page === 3 && privileged && (
-						<div className="stack">
-							{machines.map((m) => (
-								<a
-									key={m.id}
-									className="panel item row"
-									href={`/dashboard/server/${m.id}/task-manager`}
-								>
-									<Flag m={m} />
-									<strong className="grow">{m.name}</strong>
-									<small>{m.offline ? "离线" : m.os}</small>
-									<MonitorCog />
-								</a>
+						)}
+						{page === 5 &&
+							(server && current ? (
+								<Detail
+									key={current.id}
+									m={current}
+									server={server}
+									admin={admin}
+									tasks={
+										privileged
+											? () =>
+													location.assign(
+														`/dashboard/server/${current.id}/task-manager`,
+													)
+											: undefined
+									}
+									alert={admin ? () => go(2, current.id) : undefined}
+								/>
+							) : (
+								<p className="panel item">
+									{lastData
+										? "找不到这台服务器，或当前账号无权查看。"
+										: "正在连接服务器…"}
+								</p>
 							))}
-							{!machines.length && <p className="empty">暂无已连接的服务器</p>}
-						</div>
-					)}
-					{page === 4 && admin && (
-						<div className="cards">
-							{links
-								.slice(0, privileged ? links.length : 7)
-								.map(([label, path]) => (
+						{page === 3 && privileged && (
+							<div className="stack">
+								{machines.map((m) => (
 									<a
+										key={m.id}
 										className="panel item row"
-										href={`/dashboard/${path}`}
-										key={path}
+										href={`/dashboard/server/${m.id}/task-manager`}
 									>
-										<Settings2 size={18} className="blue" />
-										{label}
+										<Flag m={m} />
+										<strong className="grow">{m.name}</strong>
+										<small>{m.offline ? "离线" : m.os}</small>
+										<MonitorCog />
 									</a>
 								))}
-						</div>
-					)}
-				</div>
+								{!machines.length && (
+									<p className="empty">暂无已连接的服务器</p>
+								)}
+							</div>
+						)}
+						{page === 4 && admin && (
+							<div className="cards">
+								{links
+									.slice(0, privileged ? links.length : 7)
+									.map(([label, path]) => (
+										<a
+											className="panel item row"
+											href={`/dashboard/${path}`}
+											key={path}
+										>
+											<Settings2 size={18} className="blue" />
+											{label}
+										</a>
+									))}
+							</div>
+						)}
+					</div>
+				</Suspense>
 			</main>
 			<div className="mobilebar">
 				{nav.slice(0, 4)}

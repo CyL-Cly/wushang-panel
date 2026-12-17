@@ -1,0 +1,68 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { Servers } from "@/panel/dashboard";
+import type { Machine } from "@/panel/data";
+
+const list = Array.from(
+	{ length: 51 },
+	(_, i) =>
+		({
+			id: i + 1,
+			name: `node-${i + 1}`,
+			os: "Linux",
+			chip: i === 50 ? "arm64" : "x64",
+			groups: i > 47 ? ["edge"] : [],
+			offline: false,
+		}) as Machine,
+);
+const props = {
+	list,
+	active: [],
+	fields: [],
+	customize: vi.fn(),
+	open: vi.fn(),
+};
+
+it("distinguishes a pending snapshot from an empty server list", () => {
+	const view = render(<Servers {...props} list={[]} loading />);
+	expect(screen.getByRole("status")).toHaveTextContent("正在连接服务器");
+	expect(view.container.querySelector(".empty")).toBeNull();
+	view.rerender(<Servers {...props} list={[]} />);
+	expect(view.container.querySelector(".empty")).toBeVisible();
+});
+
+it("limits mounted cards and searches the entire fleet from any page", () => {
+	const { container } = render(<Servers {...props} />);
+	expect(container.querySelectorAll(".card")).toHaveLength(24);
+	expect(screen.queryByText("node-51")).toBeNull();
+	fireEvent.click(screen.getByLabelText("下一页"));
+	expect(screen.getByText("node-25")).toBeVisible();
+	fireEvent.change(screen.getByLabelText("搜索服务器"), {
+		target: { value: " ARM64 " },
+	});
+	expect(screen.getByText("node-51")).toBeVisible();
+	expect(screen.queryByLabelText("下一页")).toBeNull();
+	fireEvent.click(screen.getByText("node-51"));
+	expect(props.open).toHaveBeenCalledWith(list[50]);
+	fireEvent.change(screen.getByLabelText("搜索服务器"), {
+		target: { value: "" },
+	});
+	expect(screen.getByText("node-1")).toBeVisible();
+	fireEvent.click(screen.getByText("edge"));
+	expect(container.querySelectorAll(".card")).toHaveLength(3);
+});
+
+it("keeps the page during updates and clamps it when servers disappear", () => {
+	const view = render(<Servers {...props} />);
+	fireEvent.change(screen.getByLabelText("服务器页码"), {
+		target: { value: "3" },
+	});
+	view.rerender(<Servers {...props} list={[...list]} />);
+	expect(screen.getByLabelText("下一页")).toBeDisabled();
+	expect(screen.getByText("node-49")).toBeVisible();
+	view.rerender(<Servers {...props} list={list.slice(0, 27)} />);
+	expect(screen.getByLabelText("服务器页码")).toHaveValue("2");
+	expect(screen.getByText("node-27")).toBeVisible();
+	fireEvent.click(screen.getByLabelText("上一页"));
+	expect(screen.getByLabelText("上一页")).toBeDisabled();
+});

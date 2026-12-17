@@ -17,10 +17,11 @@ import {
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useState } from "react";
 import { displayFields, type Machine } from "./data";
+import { LoadingServers, ServerGrid } from "./ServerGrid";
 
-function Wave({
+const Wave = memo(function Wave({
 	sample,
 	value,
 	second,
@@ -36,6 +37,7 @@ function Wave({
 	const [points, set] = useState<{ at?: number; values: number[] }[]>([]);
 	const samples = [...seed, ...points.map((p) => p.values)].slice(-60);
 	useEffect(() => {
+		if (sample === undefined) return;
 		set((old) => {
 			const history =
 				old.length && old[old.length - 1].at === sample
@@ -47,7 +49,7 @@ function Wave({
 			];
 		});
 	}, [value, second, sample]);
-	const peak = Math.max(0.001, ...samples.flat());
+	const peak = Math.max(second === undefined ? 100 : 0.001, ...samples.flat());
 	return (
 		<svg
 			className="wave"
@@ -74,7 +76,7 @@ function Wave({
 			))}
 		</svg>
 	);
-}
+});
 const resources = ["CPU", "内存", "磁盘"];
 const colors = ["blue", "purple", "teal"];
 const icons = [Cpu, MemoryStick, HardDrive];
@@ -320,6 +322,7 @@ export function Card({
 	);
 }
 export function Servers({
+	loading = false,
 	list,
 	active,
 	fields,
@@ -328,6 +331,7 @@ export function Servers({
 	add,
 	alertCenter,
 }: {
+	loading?: boolean;
 	alertCenter?: () => void;
 	list: Machine[];
 	active: number[];
@@ -338,11 +342,21 @@ export function Servers({
 }) {
 	const [group, setGroup] = useState("全部");
 	const [query, setQuery] = useState("");
-	const groups = ["全部", ...new Set(list.flatMap((m) => m.groups))];
-	const byGroup = (g: string) =>
-		list.filter((m) => g === "全部" || m.groups.includes(g));
-	const result = byGroup(group).filter((m) =>
-		(m.name + m.os + m.chip).toLowerCase().includes(query.trim().toLowerCase()),
+	const groupCounts = new Map<string, number>();
+	for (const m of list) {
+		for (const name of new Set(m.groups))
+			groupCounts.set(name, (groupCounts.get(name) ?? 0) + 1);
+	}
+	groupCounts.set("全部", list.length);
+	const groups = [
+		"全部",
+		...Array.from(groupCounts.keys()).filter((g) => g !== "全部"),
+	];
+	const keyword = query.trim().toLowerCase();
+	const result = list.filter(
+		(m) =>
+			(group === "全部" || m.groups.includes(group)) &&
+			(!keyword || (m.name + m.os + m.chip).toLowerCase().includes(keyword)),
 	);
 	return (
 		<>
@@ -381,22 +395,29 @@ export function Servers({
 						onClick={() => setGroup(g)}
 					>
 						{g}
-						<span>{byGroup(g).length}</span>
+						<span>{groupCounts.get(g)}</span>
 					</button>
 				))}
 			</div>
-			<section className="cards">
-				{result.map((m) => (
-					<Card
-						m={m}
-						key={m.id}
-						fields={fields}
-						alert={active.includes(m.id)}
-						open={() => open(m)}
-					/>
-				))}
-			</section>
-			{!result.length && <p className="empty">没有匹配的服务器</p>}
+			{loading ? (
+				<LoadingServers />
+			) : (
+				<ServerGrid
+					filterKey={JSON.stringify([query, group])}
+					list={result}
+				>
+					{(m) => (
+						<Card
+							m={m}
+							key={m.id}
+							fields={fields}
+							alert={active.includes(m.id)}
+							open={() => open(m)}
+						/>
+					)}
+				</ServerGrid>
+			)}
+			{!loading && !result.length && <p className="empty">没有匹配的服务器</p>}
 		</>
 	);
 }

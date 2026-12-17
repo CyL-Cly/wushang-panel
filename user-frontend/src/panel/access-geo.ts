@@ -1,7 +1,8 @@
-import { type GeoGeometryObjects, geoNaturalEarth1, geoPath } from "d3-geo";
-import { geoJsonString } from "@/lib/geo-json-string";
-import { countryCoordinates } from "@/lib/geo-limit";
+import { centers as coordinates, world } from "virtual:world-map";
+
 import china from "./china-paths.json";
+
+export { world };
 
 type Point = [number, number];
 type Area = { code: string; d: string; point: Point };
@@ -9,42 +10,12 @@ const names = new Intl.DisplayNames(["zh-CN"], { type: "region" });
 export function label(code: string) {
 	return /^[A-Z]{2}$/.test(code) ? names.of(code) || code : code;
 }
-const features = JSON.parse(geoJsonString).features as Array<{
-	properties: { iso_a2_eh: string };
-	geometry: GeoGeometryObjects;
-}>;
-const land = features.filter((f) => f.properties.iso_a2_eh !== "AQ");
-const projection = geoNaturalEarth1().fitExtent(
-	[
-		[5, 8],
-		[795, 390],
-	],
-	{
-		type: "GeometryCollection",
-		geometries: land.map((f) => f.geometry),
-	},
-);
-const path = geoPath(projection);
-export const world: Area[] = land.map(({ properties, geometry }) => {
-	const iso = properties.iso_a2_eh;
-	return {
-		code: iso === "TW" ? "CN" : iso === "-99" ? "" : iso,
-		d: path(geometry) || "",
-		point: path.centroid(geometry),
-	};
-});
 export const provinces: Area[] = china.map(({ name, d, point }) => ({
 	code: name,
 	d,
 	point: [point[0], point[1]],
 }));
-const centers = new Map(
-	world.filter((f) => f.code).map((f) => [f.code, f.point]),
-);
-for (const [iso, c] of Object.entries(countryCoordinates)) {
-	const point = projection([c.lng, c.lat]);
-	if (point) centers.set(iso, point);
-}
+const centers = new Map(coordinates);
 const provincial = new Map(provinces.map((f) => [f.code, f.point]));
 const shapes = new Set(world.map((f) => f.code));
 
