@@ -1113,6 +1113,311 @@ func (x *ProbeResult) GetSuccessful() bool {
 	return false
 }
 
+// Both peers must advertise support before sending access frames.
+type AccessSettings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Offline       bool                   `protobuf:"varint,2,opt,name=offline,proto3" json:"offline,omitempty"`
+	China         bool                   `protobuf:"varint,3,opt,name=china,proto3" json:"china,omitempty"`
+	ResetId       string                 `protobuf:"bytes,4,opt,name=reset_id,json=resetId,proto3" json:"reset_id,omitempty"`
+	Revision      string                 `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessSettings) Reset() {
+	*x = AccessSettings{}
+	mi := &file_protocol_wushang_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessSettings) ProtoMessage() {}
+
+func (x *AccessSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessSettings.ProtoReflect.Descriptor instead.
+func (*AccessSettings) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *AccessSettings) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *AccessSettings) GetOffline() bool {
+	if x != nil {
+		return x.Offline
+	}
+	return false
+}
+
+func (x *AccessSettings) GetChina() bool {
+	if x != nil {
+		return x.China
+	}
+	return false
+}
+
+func (x *AccessSettings) GetResetId() string {
+	if x != nil {
+		return x.ResetId
+	}
+	return ""
+}
+
+func (x *AccessSettings) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+type AccessRow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ip            string                 `protobuf:"bytes,1,opt,name=ip,proto3" json:"ip,omitempty"`
+	Visits        int64                  `protobuf:"varint,2,opt,name=visits,proto3" json:"visits,omitempty"`
+	Region        string                 `protobuf:"bytes,3,opt,name=region,proto3" json:"region,omitempty"`
+	FirstSeen     int64                  `protobuf:"varint,4,opt,name=first_seen,json=firstSeen,proto3" json:"first_seen,omitempty"`
+	LastSeen      int64                  `protobuf:"varint,5,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessRow) Reset() {
+	*x = AccessRow{}
+	mi := &file_protocol_wushang_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessRow) ProtoMessage() {}
+
+func (x *AccessRow) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessRow.ProtoReflect.Descriptor instead.
+func (*AccessRow) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *AccessRow) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *AccessRow) GetVisits() int64 {
+	if x != nil {
+		return x.Visits
+	}
+	return 0
+}
+
+func (x *AccessRow) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+func (x *AccessRow) GetFirstSeen() int64 {
+	if x != nil {
+		return x.FirstSeen
+	}
+	return 0
+}
+
+func (x *AccessRow) GetLastSeen() int64 {
+	if x != nil {
+		return x.LastSeen
+	}
+	return 0
+}
+
+type AccessReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Cursor        int64                  `protobuf:"varint,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Rows          []*AccessRow           `protobuf:"bytes,3,rep,name=rows,proto3" json:"rows,omitempty"`
+	Offline       bool                   `protobuf:"varint,4,opt,name=offline,proto3" json:"offline,omitempty"`
+	Forced        bool                   `protobuf:"varint,5,opt,name=forced,proto3" json:"forced,omitempty"`
+	Database      string                 `protobuf:"bytes,6,opt,name=database,proto3" json:"database,omitempty"`
+	Processed     int64                  `protobuf:"varint,7,opt,name=processed,proto3" json:"processed,omitempty"`
+	Warning       string                 `protobuf:"bytes,8,opt,name=warning,proto3" json:"warning,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessReport) Reset() {
+	*x = AccessReport{}
+	mi := &file_protocol_wushang_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessReport) ProtoMessage() {}
+
+func (x *AccessReport) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessReport.ProtoReflect.Descriptor instead.
+func (*AccessReport) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *AccessReport) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *AccessReport) GetCursor() int64 {
+	if x != nil {
+		return x.Cursor
+	}
+	return 0
+}
+
+func (x *AccessReport) GetRows() []*AccessRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+func (x *AccessReport) GetOffline() bool {
+	if x != nil {
+		return x.Offline
+	}
+	return false
+}
+
+func (x *AccessReport) GetForced() bool {
+	if x != nil {
+		return x.Forced
+	}
+	return false
+}
+
+func (x *AccessReport) GetDatabase() string {
+	if x != nil {
+		return x.Database
+	}
+	return ""
+}
+
+func (x *AccessReport) GetProcessed() int64 {
+	if x != nil {
+		return x.Processed
+	}
+	return 0
+}
+
+func (x *AccessReport) GetWarning() string {
+	if x != nil {
+		return x.Warning
+	}
+	return ""
+}
+
+type AccessAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Cursor        int64                  `protobuf:"varint,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccessAck) Reset() {
+	*x = AccessAck{}
+	mi := &file_protocol_wushang_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccessAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccessAck) ProtoMessage() {}
+
+func (x *AccessAck) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccessAck.ProtoReflect.Descriptor instead.
+func (*AccessAck) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *AccessAck) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *AccessAck) GetCursor() int64 {
+	if x != nil {
+		return x.Cursor
+	}
+	return 0
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -1128,6 +1433,9 @@ type Frame struct {
 	//	*Frame_Probe
 	//	*Frame_Report
 	//	*Frame_Heartbeat
+	//	*Frame_AccessSettings
+	//	*Frame_AccessReport
+	//	*Frame_AccessAck
 	Body          isFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1135,7 +1443,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_protocol_wushang_proto_msgTypes[13]
+	mi := &file_protocol_wushang_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1147,7 +1455,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_wushang_proto_msgTypes[13]
+	mi := &file_protocol_wushang_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1160,7 +1468,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_protocol_wushang_proto_rawDescGZIP(), []int{13}
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Frame) GetBody() isFrame_Body {
@@ -1269,6 +1577,33 @@ func (x *Frame) GetHeartbeat() uint64 {
 	return 0
 }
 
+func (x *Frame) GetAccessSettings() *AccessSettings {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_AccessSettings); ok {
+			return x.AccessSettings
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetAccessReport() *AccessReport {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_AccessReport); ok {
+			return x.AccessReport
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetAccessAck() *AccessAck {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_AccessAck); ok {
+			return x.AccessAck
+		}
+	}
+	return nil
+}
+
 type isFrame_Body interface {
 	isFrame_Body()
 }
@@ -1317,6 +1652,18 @@ type Frame_Heartbeat struct {
 	Heartbeat uint64 `protobuf:"varint,11,opt,name=heartbeat,proto3,oneof"`
 }
 
+type Frame_AccessSettings struct {
+	AccessSettings *AccessSettings `protobuf:"bytes,12,opt,name=access_settings,json=accessSettings,proto3,oneof"`
+}
+
+type Frame_AccessReport struct {
+	AccessReport *AccessReport `protobuf:"bytes,13,opt,name=access_report,json=accessReport,proto3,oneof"`
+}
+
+type Frame_AccessAck struct {
+	AccessAck *AccessAck `protobuf:"bytes,14,opt,name=access_ack,json=accessAck,proto3,oneof"`
+}
+
 func (*Frame_Hello) isFrame_Body() {}
 
 func (*Frame_Welcome) isFrame_Body() {}
@@ -1338,6 +1685,12 @@ func (*Frame_Probe) isFrame_Body() {}
 func (*Frame_Report) isFrame_Body() {}
 
 func (*Frame_Heartbeat) isFrame_Body() {}
+
+func (*Frame_AccessSettings) isFrame_Body() {}
+
+func (*Frame_AccessReport) isFrame_Body() {}
+
+func (*Frame_AccessAck) isFrame_Body() {}
 
 var File_protocol_wushang_proto protoreflect.FileDescriptor
 
@@ -1446,7 +1799,32 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x04data\x18\x04 \x01(\tR\x04data\x12\x1e\n" +
 	"\n" +
 	"successful\x18\x05 \x01(\bR\n" +
-	"successful\"\xda\x03\n" +
+	"successful\"\x91\x01\n" +
+	"\x0eAccessSettings\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x18\n" +
+	"\aoffline\x18\x02 \x01(\bR\aoffline\x12\x14\n" +
+	"\x05china\x18\x03 \x01(\bR\x05china\x12\x19\n" +
+	"\breset_id\x18\x04 \x01(\tR\aresetId\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\tR\brevision\"\x87\x01\n" +
+	"\tAccessRow\x12\x0e\n" +
+	"\x02ip\x18\x01 \x01(\tR\x02ip\x12\x16\n" +
+	"\x06visits\x18\x02 \x01(\x03R\x06visits\x12\x16\n" +
+	"\x06region\x18\x03 \x01(\tR\x06region\x12\x1d\n" +
+	"\n" +
+	"first_seen\x18\x04 \x01(\x03R\tfirstSeen\x12\x1b\n" +
+	"\tlast_seen\x18\x05 \x01(\x03R\blastSeen\"\xec\x01\n" +
+	"\fAccessReport\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\x03R\x06cursor\x12\"\n" +
+	"\x04rows\x18\x03 \x03(\v2\x0e.ws2.AccessRowR\x04rows\x12\x18\n" +
+	"\aoffline\x18\x04 \x01(\bR\aoffline\x12\x16\n" +
+	"\x06forced\x18\x05 \x01(\bR\x06forced\x12\x1a\n" +
+	"\bdatabase\x18\x06 \x01(\tR\bdatabase\x12\x1c\n" +
+	"\tprocessed\x18\a \x01(\x03R\tprocessed\x12\x18\n" +
+	"\awarning\x18\b \x01(\tR\awarning\"?\n" +
+	"\tAccessAck\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\x03R\x06cursor\"\x85\x05\n" +
 	"\x05Frame\x12\"\n" +
 	"\x05hello\x18\x01 \x01(\v2\n" +
 	".ws2.HelloH\x00R\x05hello\x12(\n" +
@@ -1462,7 +1840,11 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	".ws2.ProbeH\x00R\x05probe\x12*\n" +
 	"\x06report\x18\n" +
 	" \x01(\v2\x10.ws2.ProbeResultH\x00R\x06report\x12\x1e\n" +
-	"\theartbeat\x18\v \x01(\x04H\x00R\theartbeatB\x06\n" +
+	"\theartbeat\x18\v \x01(\x04H\x00R\theartbeat\x12>\n" +
+	"\x0faccess_settings\x18\f \x01(\v2\x13.ws2.AccessSettingsH\x00R\x0eaccessSettings\x128\n" +
+	"\raccess_report\x18\r \x01(\v2\x11.ws2.AccessReportH\x00R\faccessReport\x12/\n" +
+	"\n" +
+	"access_ack\x18\x0e \x01(\v2\x0e.ws2.AccessAckH\x00R\taccessAckB\x06\n" +
 	"\x04body*_\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
@@ -1487,7 +1869,7 @@ func file_protocol_wushang_proto_rawDescGZIP() []byte {
 }
 
 var file_protocol_wushang_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_protocol_wushang_proto_goTypes = []any{
 	(Action)(0),                     // 0: ws2.Action
 	(*Host)(nil),                    // 1: ws2.Host
@@ -1503,33 +1885,41 @@ var file_protocol_wushang_proto_goTypes = []any{
 	(*ManagementResult)(nil),        // 11: ws2.ManagementResult
 	(*Probe)(nil),                   // 12: ws2.Probe
 	(*ProbeResult)(nil),             // 13: ws2.ProbeResult
-	(*Frame)(nil),                   // 14: ws2.Frame
-	nil,                             // 15: ws2.Row.LabelsEntry
-	nil,                             // 16: ws2.Row.MetricsEntry
+	(*AccessSettings)(nil),          // 14: ws2.AccessSettings
+	(*AccessRow)(nil),               // 15: ws2.AccessRow
+	(*AccessReport)(nil),            // 16: ws2.AccessReport
+	(*AccessAck)(nil),               // 17: ws2.AccessAck
+	(*Frame)(nil),                   // 18: ws2.Frame
+	nil,                             // 19: ws2.Row.LabelsEntry
+	nil,                             // 20: ws2.Row.MetricsEntry
 }
 var file_protocol_wushang_proto_depIdxs = []int32{
 	4,  // 0: ws2.State.temperatures:type_name -> ws2.State_SensorTemperature
 	3,  // 1: ws2.State.gpus:type_name -> ws2.State_GPU
-	15, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
-	16, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
+	19, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
+	20, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
 	0,  // 4: ws2.Row.allowed:type_name -> ws2.Action
 	8,  // 5: ws2.Snapshot.rows:type_name -> ws2.Row
 	0,  // 6: ws2.ManagementAction.action:type_name -> ws2.Action
-	5,  // 7: ws2.Frame.hello:type_name -> ws2.Hello
-	6,  // 8: ws2.Frame.welcome:type_name -> ws2.Welcome
-	1,  // 9: ws2.Frame.host:type_name -> ws2.Host
-	2,  // 10: ws2.Frame.state:type_name -> ws2.State
-	7,  // 11: ws2.Frame.subscription:type_name -> ws2.Subscription
-	9,  // 12: ws2.Frame.snapshot:type_name -> ws2.Snapshot
-	10, // 13: ws2.Frame.action:type_name -> ws2.ManagementAction
-	11, // 14: ws2.Frame.result:type_name -> ws2.ManagementResult
-	12, // 15: ws2.Frame.probe:type_name -> ws2.Probe
-	13, // 16: ws2.Frame.report:type_name -> ws2.ProbeResult
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	15, // 7: ws2.AccessReport.rows:type_name -> ws2.AccessRow
+	5,  // 8: ws2.Frame.hello:type_name -> ws2.Hello
+	6,  // 9: ws2.Frame.welcome:type_name -> ws2.Welcome
+	1,  // 10: ws2.Frame.host:type_name -> ws2.Host
+	2,  // 11: ws2.Frame.state:type_name -> ws2.State
+	7,  // 12: ws2.Frame.subscription:type_name -> ws2.Subscription
+	9,  // 13: ws2.Frame.snapshot:type_name -> ws2.Snapshot
+	10, // 14: ws2.Frame.action:type_name -> ws2.ManagementAction
+	11, // 15: ws2.Frame.result:type_name -> ws2.ManagementResult
+	12, // 16: ws2.Frame.probe:type_name -> ws2.Probe
+	13, // 17: ws2.Frame.report:type_name -> ws2.ProbeResult
+	14, // 18: ws2.Frame.access_settings:type_name -> ws2.AccessSettings
+	16, // 19: ws2.Frame.access_report:type_name -> ws2.AccessReport
+	17, // 20: ws2.Frame.access_ack:type_name -> ws2.AccessAck
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_protocol_wushang_proto_init() }
@@ -1538,7 +1928,7 @@ func file_protocol_wushang_proto_init() {
 		return
 	}
 	file_protocol_wushang_proto_msgTypes[1].OneofWrappers = []any{}
-	file_protocol_wushang_proto_msgTypes[13].OneofWrappers = []any{
+	file_protocol_wushang_proto_msgTypes[17].OneofWrappers = []any{
 		(*Frame_Hello)(nil),
 		(*Frame_Welcome)(nil),
 		(*Frame_Host)(nil),
@@ -1550,6 +1940,9 @@ func file_protocol_wushang_proto_init() {
 		(*Frame_Probe)(nil),
 		(*Frame_Report)(nil),
 		(*Frame_Heartbeat)(nil),
+		(*Frame_AccessSettings)(nil),
+		(*Frame_AccessReport)(nil),
+		(*Frame_AccessAck)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1557,7 +1950,7 @@ func file_protocol_wushang_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_wushang_proto_rawDesc), len(file_protocol_wushang_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

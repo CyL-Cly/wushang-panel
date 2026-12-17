@@ -1,0 +1,203 @@
+package controller
+
+import (
+	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/CyL-Cly/wushang-panel/model"
+	"github.com/CyL-Cly/wushang-panel/pkg/geoip"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
+	"github.com/CyL-Cly/wushang-panel/service/singleton"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+func (s *deviceSession) supportsAccess() bool {
+	return s != nil && slices.Contains(s.hello.GetCapabilities(), "access-ips-v1")
+}
+func (s *deviceSession) initAccess(ip string) {
+	if !s.supportsAccess() {
+		return
+	}
+	country, _ := geoip.Lookup(net.ParseIP(ip))
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	s.accessReady = true
+	s.accessChina = country == "cn"
+	s.sendAccessLocked()
+}
+
+func (s *deviceSession) sendAccessLocked() {
+	if !s.accessReady {
+		return
+	}
+	var v model.AccessSetting
+	err := singleton.DB.Where("server_id = ?", s.id).Limit(1).Find(&v).Error
+	if err != nil {
+		s.conn.Close()
+		return
+	}
+	msg := &pb.AccessSettings{Enabled: v.Enabled, Offline: v.Offline, China: s.accessChina, Revision: v.Revision, ResetId: v.ResetID}
+	s.send(&pb.Frame{Body: &pb.Frame_AccessSettings{AccessSettings: msg}})
+}
+
+func (s *deviceSession) receiveAccess(r *pb.AccessReport) {
+	if !s.supportsAccess() || r == nil {
+		return
+	}
+	if persistAccess(singleton.DB, s.id, r) == nil && r.Cursor > 0 {
+		s.send(&pb.Frame{Body: &pb.Frame_AccessAck{AccessAck: &pb.AccessAck{Revision: r.Revision, Cursor: r.Cursor}}})
+	}
+}
+
+func persistAccess(db *gorm.DB, id uint64, r *pb.AccessReport) error {
+	invalid := errors.New("invalid access report")
+	if r.Revision == "" || len(r.Rows) > 500 || len(r.Warning) > 512 || len(r.Database) > 128 || r.Cursor < 0 || (r.Cursor == 0) != (len(r.Rows) == 0) {
+		return invalid
+	}
+	rows := make([]model.AccessIP, 0, len(r.Rows))
+	for _, item := range r.Rows {
+		addr, err := netip.ParseAddr(item.GetIp())
+		if err != nil || addr.Zone() != "" || item.Visits < 1 || len(item.Region) > 512 || item.FirstSeen <= 0 || item.LastSeen < item.FirstSeen {
+			return invalid
+		}
+		rows = append(rows, model.AccessIP{ServerID: id, IP: addr.Unmap().String(), Visits: item.Visits, Region: item.Region, FirstSeen: item.FirstSeen, LastSeen: item.LastSeen})
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.AccessSetting{}).Where("server_id=? AND enabled=? AND revision=?", id, true, r.Revision).Updates(map[string]any{"effective_offline": r.Offline, "forced": r.Forced, "database": r.Database, "processed": r.Processed, "warning": r.Warning})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return invalid
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "server_id"}, {Name: "ip"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"visits":     gorm.Expr("max(visits, excluded.visits)"),
+				"first_seen": gorm.Expr("min(first_seen, excluded.first_seen)"),
+				"last_seen":  gorm.Expr("max(last_seen, excluded.last_seen)"),
+				"region":     gorm.Expr("coalesce(nullif(excluded.region,''),region)"),
+			}),
+		}).CreateInBatches(&rows, 100).Error
+	})
+}
+func accessNode(c *gin.Context) uint64 {
+	c.Header("Cache-Control", "no-store")
+	id := nodeID(c)
+	var count int64
+	if err := singleton.DB.Model(&model.Server{}).Where("id=?", id).Count(&count).Error; err != nil {
+		c.AbortWithStatus(500)
+		return 0
+	}
+	if id == 0 || count == 0 {
+		c.AbortWithStatus(404)
+		return 0
+	}
+	return id
+}
+func accessSettings(c *gin.Context) {
+	id := accessNode(c)
+	if id == 0 {
+		return
+	}
+	var v model.AccessSetting
+	err := singleton.DB.Where("server_id=?", id).Limit(1).Find(&v).Error
+	if err != nil {
+		c.Status(500)
+		return
+	}
+	if c.Request.Method == "PUT" {
+		var input struct {
+			Enabled *bool `json:"enabled"`
+			Offline *bool `json:"offline"`
+			Reset   bool  `json:"reset"`
+		}
+		if c.ShouldBindJSON(&input) != nil || input.Enabled == nil || input.Offline == nil || input.Reset && (!*input.Enabled || *input.Offline) {
+			c.Status(400)
+			return
+		}
+		v.ServerID = id
+		v.Enabled = *input.Enabled
+		v.Offline = *input.Offline
+		v.Revision = token()
+		if input.Reset {
+			v.ResetID = token()
+		}
+		if err = singleton.DB.Transaction(func(tx *gorm.DB) error {
+			var n int64
+			if e := tx.Model(&model.Server{}).Where("id=?", id).Count(&n).Error; e != nil {
+				return e
+			}
+			if n == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "server_id"}}, DoUpdates: clause.AssignmentColumns([]string{"enabled", "offline", "revision", "reset_id"})}).Create(&v).Error
+		}); err != nil {
+			c.Status(500)
+			return
+		}
+		if s := gateway.get(id); s.supportsAccess() {
+			s.accessMu.Lock()
+			s.sendAccessLocked()
+			s.accessMu.Unlock()
+		}
+	}
+	s := gateway.get(id)
+	c.JSON(200, gin.H{"data": gin.H{"setting": v, "online": s != nil, "supported": s.supportsAccess()}})
+}
+
+func accessList(c *gin.Context) {
+	id := accessNode(c)
+	if id == 0 {
+		return
+	}
+	page, _ := strconv.Atoi(c.Query("page"))
+	if page < 1 || page > 100000000 {
+		page = 1
+	}
+	ip, region := strings.TrimSpace(c.Query("ip")), strings.TrimSpace(c.Query("region"))
+	if len(ip) > 64 || len(region) > 512 {
+		c.Status(400)
+		return
+	}
+	root := singleton.DB.Model(&model.AccessIP{}).Where("server_id=?", id)
+	var summary struct {
+		Unique  int64
+		Visits  int64
+		Pending int64
+	}
+	if err := root.Session(&gorm.Session{}).Select("count(*) as [unique],coalesce(sum(visits),0) as visits,coalesce(sum(region=''),0) as pending").Scan(&summary).Error; err != nil {
+		c.Status(500)
+		return
+	}
+	if ip != "" {
+		root = root.Where("instr(ip,?)>0", strings.ToLower(ip))
+	}
+	if region != "" {
+		root = root.Where("instr(region,?)>0", region)
+	}
+	var total int64
+	if err := root.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		c.Status(500)
+		return
+	}
+	order := "visits DESC, ip ASC"
+	if c.Query("order") == "asc" {
+		order = "visits ASC, ip ASC"
+	}
+	var rows []model.AccessIP
+	if err := root.Order(order).Offset((page - 1) * 50).Limit(50).Find(&rows).Error; err != nil {
+		c.Status(500)
+		return
+	}
+	c.JSON(200, gin.H{"data": gin.H{"rows": rows, "total": total, "unique": summary.Unique, "visits": summary.Visits, "pending": summary.Pending}})
+}

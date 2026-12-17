@@ -8,8 +8,9 @@ import type {
 	MetricType,
 	NezhaServer,
 } from "@/types/nezha-api";
+import { AccessIPs } from "./AccessIPs";
 import { Tabs } from "./controls";
-import { Card, Flag, speed, Status } from "./dashboard";
+import { Card, Flag, Status, speed } from "./dashboard";
 import { displayFields, type Machine } from "./data";
 
 const hour = 3600000;
@@ -169,6 +170,7 @@ export function Detail({
 	const [range, setTime] = useState("1 小时");
 	const [metric, pick] = useState("CPU");
 	const [probe, choose] = useState<number>();
+	const [showAccess, setAccess] = useState(false);
 	const time = !admin && ranges[range][0] !== "1d" ? "1 小时" : range;
 	const [period, span] = ranges[time];
 	const key = metrics[metric] ?? more[metric];
@@ -291,6 +293,7 @@ export function Detail({
 				</div>
 				{admin && (
 					<div className="row">
+						{tasks && <button onClick={() => setAccess(true)}>访问 IP</button>}
 						{alert && (
 							<button onClick={alert}>
 								<BellPlus />
@@ -306,6 +309,9 @@ export function Detail({
 					</div>
 				)}
 			</div>
+			{admin && tasks && showAccess && (
+				<AccessIPs id={m.id} close={() => setAccess(false)} />
+			)}
 			<div className="details">
 				<article className="panel graph">
 					<div className="row wrap">

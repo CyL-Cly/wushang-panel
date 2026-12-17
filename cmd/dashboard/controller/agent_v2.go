@@ -112,18 +112,21 @@ func CloseGateway() {
 
 type deviceSession struct {
 	sync.Mutex
-	id      uint64
-	session string
-	hello   *pb.Hello
-	conn    *websocket.Conn
-	writeMu sync.Mutex
-	viewers map[string]viewRequest
-	wanted  map[string]bool
-	clock   uint32
-	tables  map[string]*table
-	partial map[string]*pb.Snapshot
-	pending map[string]bool
-	probes  map[uint64]probeLease
+	id          uint64
+	session     string
+	hello       *pb.Hello
+	conn        *websocket.Conn
+	writeMu     sync.Mutex
+	viewers     map[string]viewRequest
+	wanted      map[string]bool
+	clock       uint32
+	tables      map[string]*table
+	partial     map[string]*pb.Snapshot
+	pending     map[string]bool
+	probes      map[uint64]probeLease
+	accessMu    sync.Mutex
+	accessChina bool
+	accessReady bool
 }
 
 func (s *deviceSession) send(f *pb.Frame) error {
@@ -209,6 +212,7 @@ func connect(c *gin.Context) {
 		return
 	}
 	_ = recordAddress(id, c.GetString(model.CtxKeyRealIPStr))
+	s.initAccess(c.GetString(model.CtxKeyRealIPStr))
 	for {
 		f, e := readFrame(conn)
 		if e != nil || gateway.get(id) != s {
@@ -243,6 +247,8 @@ func connect(c *gin.Context) {
 			if s.acceptProbe(p.Report) {
 				singleton.ServiceSentinelShared.Dispatch(singleton.ReportData{Data: p.Report, Reporter: id})
 			}
+		case *pb.Frame_AccessReport:
+			s.receiveAccess(p.AccessReport)
 		default:
 			return
 		}
@@ -300,6 +306,9 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	})
 	nodes := api.Group("/servers/:id")
 	nodes.GET("/history", commonHandler(getServerMetrics))
+	nodes.GET("/access-ips", accessList)
+	nodes.GET("/access-ips/settings", accessSettings)
+	nodes.PUT("/access-ips/settings", accessSettings)
 	nodes.GET("/task-manager", watch)
 	nodes.GET("/capabilities", func(c *gin.Context) {
 		s := gateway.get(nodeID(c))

@@ -156,6 +156,11 @@ func batchDeleteServer(c *gin.Context) (any, error) {
 	}
 
 	err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+		for _, table := range []any{&model.AccessIP{}, &model.AccessSetting{}} {
+			if err := tx.Where("server_id IN ?", servers).Delete(table).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Where("server_id IN ?", servers).Delete(&model.Device{}).Error; err != nil {
 			return err
 		}
