@@ -65,6 +65,8 @@ try {
     }
     $token = Join-Path $root 'device.token'
     if (-not (Test-Path $token)) {
+        # A PowerShell profile may add a BOM or UTF-16 NULs to native stdin.
+        $OutputEncoding = [Text.Encoding]::ASCII
         $PairingCode | & $packageExe pair $config
         if ($LASTEXITCODE) {
             throw '配对失败'
