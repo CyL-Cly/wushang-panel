@@ -283,8 +283,16 @@ function Manager({ base }: { base: string }) {
         </select>
     )
     const status = seconds === 0 ? "已暂停" : online ? "在线" : "离线 · 正在重连"
-    const access = live?.hello.management ? "受限管理" : "只读"
-    const writable = !!(online && live?.hello.management && seconds && !busy)
+    const access = live?.hello.management ? "可控" : "只读"
+    function controlHint() {
+        if (!online) return "等待设备连接"
+        if (!live?.hello.management) return "请在设备端为此面板开启远程控制。"
+        if (!seconds) return "恢复刷新后即可操作。"
+        if (busy) return "正在执行操作…"
+        return ""
+    }
+    const hint = controlHint()
+    const writable = !hint
     async function act(row: Row, action: number) {
         if (!live || !writable || !row.allowed?.includes(action)) return
         const pid = field(row, "pid"),
@@ -493,9 +501,7 @@ function Manager({ base }: { base: string }) {
                                     )}
                                     {tab !== "connections" &&
                                         (!current.allowed?.length || !writable ? (
-                                            <small>
-                                                只读 · 操作受设备本地策略、对象保护或当前状态限制。
-                                            </small>
+                                            <small>{hint || "当前对象没有可用操作。"}</small>
                                         ) : (
                                             current.allowed
                                                 .filter((n) => n !== 1)
@@ -665,14 +671,9 @@ function Manager({ base }: { base: string }) {
             <>
                 {card(
                     ShieldCheck,
-                    "管理权限",
-                    "由设备端 Agent 上报；只读时无法执行结束进程、服务控制等操作。",
+                    "远程控制",
+                    "在设备端 Agent 按 F 切换。开启后可结束进程、启停和重启服务、管理服务自启动。",
                     <span>{access}</span>,
-                )}
-                {card(
-                    Lock,
-                    "受保护对象",
-                    "系统关键进程与受保护服务始终只读，即使拥有管理权限。",
                 )}
             </>
         ),
