@@ -64,6 +64,7 @@ export interface OpenWrtRadio {
 }
 
 export interface OpenWrtClient {
+	day?: OpenWrtDay;
 	mac: string;
 	name: string;
 	ip: string;
@@ -113,6 +114,7 @@ export interface OpenWrtAlert {
 }
 
 export interface OpenWrtDashboardData {
+	now?: number;
 	server_id: number;
 	available: boolean;
 	complete: boolean;
@@ -172,6 +174,12 @@ export interface OpenWrtDay {
 }
 
 export interface OpenWrtTimeline {
+	samples?: {
+		at: number;
+		signal?: number;
+		rx_rate?: number;
+		tx_rate?: number;
+	}[];
 	server_id: number;
 	mac: string;
 	client?: OpenWrtClient;

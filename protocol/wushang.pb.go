@@ -2515,19 +2515,21 @@ func (x *OpenWrtClient) GetConnection() string {
 // One online/offline transition. seq is monotonic per boot and is the unit of
 // acknowledgement and de-duplication.
 type OpenWrtEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	At            int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
-	Mac           string                 `protobuf:"bytes,3,opt,name=mac,proto3" json:"mac,omitempty"`
-	Online        bool                   `protobuf:"varint,4,opt,name=online,proto3" json:"online,omitempty"`
-	Kind          string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
-	Name          string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
-	Ip            string                 `protobuf:"bytes,7,opt,name=ip,proto3" json:"ip,omitempty"`
-	Radio         string                 `protobuf:"bytes,8,opt,name=radio,proto3" json:"radio,omitempty"`
-	Band          string                 `protobuf:"bytes,9,opt,name=band,proto3" json:"band,omitempty"`
-	Ssid          string                 `protobuf:"bytes,10,opt,name=ssid,proto3" json:"ssid,omitempty"`
-	Port          string                 `protobuf:"bytes,11,opt,name=port,proto3" json:"port,omitempty"`
-	Signal        *int32                 `protobuf:"varint,12,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Seq    uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	At     int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
+	Mac    string                 `protobuf:"bytes,3,opt,name=mac,proto3" json:"mac,omitempty"`
+	Online bool                   `protobuf:"varint,4,opt,name=online,proto3" json:"online,omitempty"`
+	Kind   string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name   string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
+	Ip     string                 `protobuf:"bytes,7,opt,name=ip,proto3" json:"ip,omitempty"`
+	Radio  string                 `protobuf:"bytes,8,opt,name=radio,proto3" json:"radio,omitempty"`
+	Band   string                 `protobuf:"bytes,9,opt,name=band,proto3" json:"band,omitempty"`
+	Ssid   string                 `protobuf:"bytes,10,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Port   string                 `protobuf:"bytes,11,opt,name=port,proto3" json:"port,omitempty"`
+	Signal *int32                 `protobuf:"varint,12,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
+	// If nonzero this is a missing collection interval [gap_from, at), without a MAC.
+	GapFrom       int64 `protobuf:"varint,13,opt,name=gap_from,json=gapFrom,proto3" json:"gap_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2642,6 +2644,13 @@ func (x *OpenWrtEvent) GetPort() string {
 func (x *OpenWrtEvent) GetSignal() int32 {
 	if x != nil && x.Signal != nil {
 		return *x.Signal
+	}
+	return 0
+}
+
+func (x *OpenWrtEvent) GetGapFrom() int64 {
+	if x != nil {
+		return x.GapFrom
 	}
 	return 0
 }
@@ -3631,7 +3640,7 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\n" +
 	"\b_retriesB\n" +
 	"\n" +
-	"\b_quality\"\x8c\x02\n" +
+	"\b_quality\"\xa7\x02\n" +
 	"\fOpenWrtEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x0e\n" +
 	"\x02at\x18\x02 \x01(\x03R\x02at\x12\x10\n" +
@@ -3645,7 +3654,8 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x04ssid\x18\n" +
 	" \x01(\tR\x04ssid\x12\x12\n" +
 	"\x04port\x18\v \x01(\tR\x04port\x12\x1b\n" +
-	"\x06signal\x18\f \x01(\x05H\x00R\x06signal\x88\x01\x01B\t\n" +
+	"\x06signal\x18\f \x01(\x05H\x00R\x06signal\x88\x01\x01\x12\x19\n" +
+	"\bgap_from\x18\r \x01(\x03R\agapFromB\t\n" +
 	"\a_signal\"\xc6\x03\n" +
 	"\x0eOpenWrtNetwork\x12*\n" +
 	"\x06system\x18\x01 \x01(\v2\x12.ws2.OpenWrtSystemR\x06system\x125\n" +

@@ -169,7 +169,7 @@ export function clockArcPath(
 	const start = from * Math.PI * 2 - Math.PI / 2;
 	const end = to * Math.PI * 2 - Math.PI / 2;
 	// 整圈无法用单段弧表示，拆成两段。
-	if (to - from >= 0.9999) {
+	if (to - from >= 1) {
 		const middle = start + Math.PI;
 		return [
 			`M ${cx + radius * Math.cos(start)} ${cy + radius * Math.sin(start)}`,

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
@@ -15,23 +16,29 @@ import (
 // openWrtDashboard 返回节点概览、状态卡片、网络路径、实时曲线与客户端摘要。
 // @Router /api/v2/servers/{id}/openwrt/dashboard [get]
 func openWrtDashboard(c *gin.Context) {
-	id := nodeID(c)
+	id := accessNode(c)
 	if id == 0 {
-		c.AbortWithStatus(404)
 		return
 	}
-	c.JSON(200, singleton.OpenWrtShared.Dashboard(id))
+	date, _, ok := openWrtDate(c)
+	if !ok {
+		return
+	}
+	c.JSON(200, singleton.OpenWrtShared.DashboardDay(id, date))
 }
 
 // openWrtClients 返回带筛选的客户端列表。
 // @Router /api/v2/servers/{id}/openwrt/clients [get]
 func openWrtClients(c *gin.Context) {
-	id := nodeID(c)
+	id := accessNode(c)
 	if id == 0 {
-		c.AbortWithStatus(404)
 		return
 	}
-	query := singleton.OpenWrtClientQuery{
+	date, _, ok := openWrtDate(c)
+	if !ok {
+		return
+	}
+	query := singleton.OpenWrtClientQuery{Date: date,
 		Online: c.Query("online"),
 		Kind:   c.Query("kind"),
 		Band:   c.Query("band"),
@@ -50,29 +57,37 @@ func openWrtClients(c *gin.Context) {
 // openWrtClientTimeline 返回某台设备的 24 小时在线时钟。
 // @Router /api/v2/servers/{id}/openwrt/clients/{mac}/timeline [get]
 func openWrtClientTimeline(c *gin.Context) {
-	id := nodeID(c)
+	id := accessNode(c)
 	if id == 0 || c.Param("mac") == "" {
+		return
+	}
+	date, days, ok := openWrtDate(c)
+	if !ok {
+		return
+	}
+	result := singleton.OpenWrtShared.ClientTimeline(id, c.Param("mac"), date, days)
+	if result.Client == nil {
 		c.AbortWithStatus(404)
 		return
 	}
+	c.JSON(200, result)
+}
+
+func openWrtDate(c *gin.Context) (time.Time, int, bool) {
 	loc := singleton.Loc
 	if loc == nil {
 		loc = time.UTC
 	}
-	date := time.Now().In(loc)
-	if raw := c.Query("date"); raw != "" {
-		parsed, err := time.ParseInLocation("2006-01-02", raw, loc)
-		if err != nil {
-			c.AbortWithStatus(400)
-			return
-		}
-		date = parsed
+	now := time.Now().In(loc)
+	date, err := time.ParseInLocation(time.DateOnly, c.DefaultQuery("date", now.Format(time.DateOnly)), loc)
+	days, parseErr := strconv.Atoi(c.DefaultQuery("days", "1"))
+	keep := singleton.Conf.OnlineHistoryRetentionDays()
+	if keep < 1 {
+		keep = model.DefaultOnlineStatsDays
 	}
-	days := 1
-	if raw := c.Query("days"); raw != "" {
-		if value, err := strconv.Atoi(raw); err == nil && value > 0 && value <= 366 {
-			days = value
-		}
+	if err != nil || parseErr != nil || days < 1 || days > 366 || date.After(now) || date.AddDate(0, 0, 1-days).Format(time.DateOnly) < now.AddDate(0, 0, 1-keep).Format(time.DateOnly) {
+		c.AbortWithStatus(400)
+		return time.Time{}, 0, false
 	}
-	c.JSON(200, singleton.OpenWrtShared.ClientTimeline(id, c.Param("mac"), date, days))
+	return date, days, true
 }

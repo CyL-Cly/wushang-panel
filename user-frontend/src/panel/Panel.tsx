@@ -182,7 +182,20 @@ export default function Panel({
 	// OpenWrt 节点默认进入网络仪表盘，可切回原有监控详情；切换服务器时自动复位。
 	const [viewState, setViewState] = useState({ id: 0, name: "仪表盘" });
 	const currentId = current?.id ?? 0;
-	const openwrt = privileged && !!current?.os.toLowerCase().includes("openwrt");
+	// Host data is memory-only. After a Dashboard restart an offline router
+	// can still have a persisted inventory and clocks.
+	const { data: archivedRouter } = useQuery({
+		queryKey: ["openwrt-archive", currentId],
+		enabled: privileged && currentId > 0 && !server?.host?.platform,
+		retry: false,
+		queryFn: async ({ signal }) => {
+			const response = await fetch(`/api/v2/servers/${currentId}/openwrt/dashboard`, { signal });
+			return response.ok && (await response.json()).available === true;
+		},
+	});
+	const openwrt = privileged && (server?.host?.platform
+		? server.host.platform.toLowerCase() === "openwrt"
+		: archivedRouter === true);
 	const view = viewState.id === currentId ? viewState.name : "仪表盘";
 	const setView = (name: string) => setViewState({ id: currentId, name });
 	const index = keys.indexOf(hash);

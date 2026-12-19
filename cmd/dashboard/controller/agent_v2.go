@@ -221,7 +221,7 @@ func connect(c *gin.Context) {
 	s.initAccess(c.GetString(model.CtxKeyRealIPStr))
 	s.syncSSH(true)
 	// 能力协商：agent 声明支持网络仪表盘后由面板显式开启，采集才会启动。
-	if slices.Contains(first.GetHello().Capabilities, singleton.OpenWrtCapability) {
+	if s.hello.Platform == "openwrt" && slices.Contains(first.GetHello().Capabilities, singleton.OpenWrtCapability) {
 		if s.send(&pb.Frame{Body: &pb.Frame_OpenwrtSettings{OpenwrtSettings: &pb.OpenWrtSettings{Enabled: true}}}) != nil {
 			return
 		}
@@ -262,6 +262,9 @@ func connect(c *gin.Context) {
 		case *pb.Frame_AccessReport:
 			s.receiveAccess(p.AccessReport)
 		case *pb.Frame_OpenwrtReport:
+			if s.hello.Platform != "openwrt" || !slices.Contains(s.hello.Capabilities, singleton.OpenWrtCapability) {
+				return
+			}
 			if ack := singleton.OpenWrtShared.ApplyReport(id, p.OpenwrtReport); ack != nil {
 				if s.send(ack) != nil {
 					return
@@ -332,6 +335,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	registerWakeRoutes(nodes)
 	nodes.GET("/openwrt/dashboard", openWrtDashboard)
 	nodes.GET("/openwrt/clients", openWrtClients)
+	nodes.GET("/openwrt/clients/:mac", openWrtClientTimeline)
 	nodes.GET("/openwrt/clients/:mac/timeline", openWrtClientTimeline)
 	nodes.GET("/ssh-logins", sshLogins)
 	nodes.PUT("/ssh-logins", sshLogins)

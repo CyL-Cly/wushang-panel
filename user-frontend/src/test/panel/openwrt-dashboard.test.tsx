@@ -238,7 +238,9 @@ describe("OpenWrt 网络仪表盘", () => {
 		render(<OpenWrtDashboard serverId={1} name="主路由" />);
 
 		await waitFor(() =>
-			expect(screen.getByText(/数据未知：邻居表或网桥转发表不可用/)).toBeTruthy(),
+			expect(
+				screen.getByText(/数据未知：邻居表或网桥转发表不可用/),
+			).toBeTruthy(),
 		);
 	});
 
@@ -250,4 +252,34 @@ describe("OpenWrt 网络仪表盘", () => {
 			expect(screen.getByText(/尚未上报网络仪表盘数据/)).toBeTruthy(),
 		);
 	});
+});
+
+it("shows clocks in both groups and opens the offline device on the panel day", async () => {
+	const user = userEvent.setup();
+	const day = timeline.days[0];
+	mockFetch({
+		...dashboard,
+		now: Date.parse("2026-12-18T18:00:00Z") / 1000,
+		clients: dashboard.clients.map((c) => ({ ...c, day })),
+	});
+	render(<OpenWrtDashboard serverId={1} name="路由器" />);
+	expect(
+		await screen.findAllByRole("img", { name: "当日在线时段" }),
+	).toHaveLength(2);
+	expect(screen.getByLabelText("在线记录日期")).toHaveValue("2026-12-19");
+	await user.click(screen.getByRole("button", { name: "离线" }));
+	expect(screen.getAllByRole("img", { name: "当日在线时段" })).toHaveLength(1);
+	await user.click(screen.getByRole("button", { name: /查看在线时段 aa:bb/ }));
+	expect(await screen.findByText("在线时段 · 1 段")).toBeVisible();
+	expect(screen.getByText("最长 01:00:00")).toBeVisible();
+	await user.keyboard("{Escape}");
+	await user.click(screen.getByRole("button", { name: "前一天" }));
+	expect(screen.getByLabelText("在线记录日期")).toHaveValue("2026-12-18");
+	expect(
+		vi
+			.mocked(fetch)
+			.mock.calls.some(([url]) =>
+				String(url).endsWith("/dashboard?date=2026-12-18"),
+			),
+	).toBe(true);
 });

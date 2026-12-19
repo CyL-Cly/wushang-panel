@@ -184,7 +184,8 @@ func BuildOpenWrtTimeline(sessions []OpenWrtSession, gaps []OpenWrtGap, from, to
 			unknown = append(unknown, interval)
 		}
 	}
-	online = subtractOpenWrtIntervals(mergeOpenWrtIntervals(online), mergeOpenWrtIntervals(unknown))
+	unknown = mergeOpenWrtIntervals(unknown)
+	online = subtractOpenWrtIntervals(mergeOpenWrtIntervals(online), unknown)
 	known := append(online, unknown...)
 	sort.Slice(known, func(i, j int) bool { return known[i].start < known[j].start })
 

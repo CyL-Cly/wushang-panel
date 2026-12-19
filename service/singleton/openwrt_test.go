@@ -124,7 +124,7 @@ func TestOpenWrtIncompleteRoundNeverMarksDevicesOffline(t *testing.T) {
 	var gap model.OpenWrtGap
 	require.NoError(t, DB.Where("server_id = ?", 1).First(&gap).Error)
 	require.Equal(t, int64(1000), gap.StartedAt)
-	require.Less(t, gap.EndedAt, int64(1100))
+	require.Equal(t, int64(1100), gap.EndedAt)
 }
 
 func TestOpenWrtSnapshotReconcilesSessions(t *testing.T) {
@@ -163,7 +163,7 @@ func TestOpenWrtRecordsGapWhenCoverageRestarts(t *testing.T) {
 func TestOpenWrtClientTimelineMarksUnknownOutsideCoverage(t *testing.T) {
 	setupOpenWrtTest(t)
 
-	day := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	day, _ := model.OpenWrtDayBounds(time.Now().UTC().AddDate(0, 0, -1), time.UTC)
 	start := day.Unix()
 	// 采集从设备上线那一刻才开始：更早的时间没有任何数据。
 	require.NotNil(t, OpenWrtShared.ApplyReport(1, openWrtReport("boot-a", start+3600, start+3600, start+3600, true,
@@ -208,4 +208,52 @@ func TestOpenWrtPruneKeepsProfiles(t *testing.T) {
 	require.Equal(t, int64(0), countOpenWrtRows(t, &model.OpenWrtSession{}, "server_id = ?", 1))
 	require.Equal(t, int64(0), countOpenWrtRows(t, &model.OpenWrtGap{}, "server_id = ?", 1))
 	require.Equal(t, int64(1), countOpenWrtRows(t, &model.OpenWrtClientProfile{}, "server_id = ?", 1))
+}
+
+func TestOpenWrtDayClocksWithReplayAndArchivedDevices(t *testing.T) {
+	setupOpenWrtTest(t)
+	day, _ := model.OpenWrtDayBounds(time.Now().UTC().AddDate(0, 0, -1), time.UTC)
+	start := day.Unix()
+	a, b := "aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"
+	report := openWrtReport("a", start+50, start-10, start-10, true, []*pb.OpenWrtEvent{
+		openWrtEvent(1, start-10, a, true), openWrtEvent(2, start, b, true),
+	}, openWrtNetwork(a))
+	report.Seq = 4
+	require.NotNil(t, OpenWrtShared.ApplyReport(1, report))
+	require.Equal(t, int64(2), countOpenWrtRows(t, &model.OpenWrtSession{}, "ongoing=?", true))
+	report.Events = []*pb.OpenWrtEvent{{Seq: 3, At: start + 20, GapFrom: start + 10}, openWrtEvent(4, start+30, b, false)}
+	for range 2 {
+		require.NotNil(t, OpenWrtShared.ApplyReport(1, report))
+	}
+	require.Equal(t, int64(1), countOpenWrtRows(t, &model.OpenWrtGap{}, "server_id=?", 1))
+	data := OpenWrtShared.DashboardDay(1, day)
+	require.Len(t, data.Clients, 2)
+	require.Equal(t, uint32(1), data.OfflineClients)
+	require.Equal(t, uint64(40), data.Clients[0].Day.Summary.OnlineSeconds)
+	require.Equal(t, uint64(20), data.Clients[1].Day.Summary.OnlineSeconds)
+	require.Equal(t, int64(10), data.Clients[1].Day.Segments[1].End-data.Clients[1].Day.Segments[1].Start)
+	archived := OpenWrtShared.Clients(1, OpenWrtClientQuery{Date: day.AddDate(0, 0, -2), Online: "offline"})
+	require.Len(t, archived.Clients, 1)
+	require.Equal(t, uint64(86400), archived.Clients[0].Day.Summary.UnknownSeconds)
+}
+
+func TestOpenWrtExpiredQueueAndRestart(t *testing.T) {
+	setupOpenWrtTest(t)
+	m := "aa:bb:cc:dd:ee:01"
+	r := openWrtReport("boot", 1000, 1000, 1000, true, []*pb.OpenWrtEvent{openWrtEvent(1, 1000, m, true)}, openWrtNetwork(m))
+	r.Seq = 1
+	require.NotNil(t, OpenWrtShared.ApplyReport(1, r))
+	store := &OpenWrtStore{runtimes: make(map[uint64]*openWrtRuntime)}
+	r = openWrtReport("boot", 1600, 1000, 1000, true, nil, openWrtNetwork(m))
+	r.Seq = 1
+	require.NotNil(t, store.ApplyReport(1, r))
+	require.Equal(t, int64(0), countOpenWrtRows(t, &model.OpenWrtGap{}, "server_id=?", 1))
+	r = openWrtReport("boot", 6000, 2400, 0, true, nil, openWrtNetwork())
+	r.Seq = 2
+	require.Equal(t, uint64(2), store.ApplyReport(1, r).GetOpenwrtAck().Seq)
+	var gap model.OpenWrtGap
+	require.NoError(t, DB.First(&gap).Error)
+	require.Equal(t, int64(1600), gap.StartedAt)
+	require.Equal(t, int64(2400), gap.EndedAt)
+	require.Equal(t, uint32(1), store.Dashboard(1).OfflineClients)
 }
