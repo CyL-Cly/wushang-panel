@@ -15,7 +15,7 @@ import {
 	Sun,
 	UserRound,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
@@ -158,16 +158,23 @@ export default function Panel({
 	});
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
-		if (connected) return;
 		const timer = setInterval(() => setClock(Date.now()), 1000);
 		return () => clearInterval(timer);
-	}, [connected]);
+	}, []);
+	// 仅用于页头时钟与告警耗时展示：帧内 now 来自服务端，用它校准偏移，
+	// 让时钟在断流期间继续走时。在线状态不依赖它，由服务端直接下发。
+	const skew = useRef(0);
+	useEffect(() => {
+		if (lastData?.now) skew.current = lastData.now - Date.now();
+	}, [lastData]);
+	const time = lastData?.now ? clock + skew.current : clock;
 	const machines = (lastData?.servers || []).map((s) =>
 		machine(
 			s,
-			connected ? lastData?.now || Date.now() : clock,
+			s.online === true,
 			groups?.data || [],
 			overview?.[s.id],
+			lastData?.now ?? time,
 		),
 	);
 	const active = machines.filter((m) => m.alerts);
@@ -214,7 +221,6 @@ export default function Panel({
 	const [expanded, expand] = useState(false);
 	const [modal, show] = useState("");
 	const close = () => show("");
-	const time = connected ? lastData?.now || Date.now() : clock;
 	useEffect(() => {
 		document.title = `${title} · ${pages[page]}`;
 	}, [title, page]);
@@ -415,37 +421,40 @@ export default function Panel({
 								onOpened={() => setAlertTarget(undefined)}
 							/>
 						)}
-						{page === 5 && openwrt && current && view !== "仪表盘" && (
-							<Tabs
-								items={["仪表盘", "监控详情"]}
-								current={view}
-								choose={setView}
-							/>
-						)}
-						{page === 5 && openwrt && current && view === "仪表盘" && (
-							<OpenWrtDashboard
-								key={current.id}
-								serverId={current.id}
-								name={current.name}
-							/>
-						)}
-						{page === 5 && !(openwrt && view === "仪表盘") &&
+						{page === 5 &&
 							(server && current ? (
-								<Detail
-									key={current.id}
-									m={current}
-									server={server}
-									admin={admin}
-									tasks={
-										privileged
-											? () =>
-													location.assign(
-														`/dashboard/server/${current.id}/task-manager`,
-													)
-											: undefined
-									}
-									alert={admin ? () => go(2, current.id) : undefined}
-								/>
+								<>
+									{openwrt && view !== "仪表盘" && (
+										<Tabs
+											items={["仪表盘", "监控详情"]}
+											current={view}
+											choose={setView}
+										/>
+									)}
+									{openwrt && view === "仪表盘" ? (
+										<OpenWrtDashboard
+											key={current.id}
+											serverId={current.id}
+											name={current.name}
+										/>
+									) : (
+										<Detail
+											key={current.id}
+											m={current}
+											server={server}
+											admin={admin}
+											tasks={
+												privileged
+													? () =>
+															location.assign(
+																`/dashboard/server/${current.id}/task-manager`,
+															)
+													: undefined
+											}
+											alert={admin ? () => go(2, current.id) : undefined}
+										/>
+									)}
+								</>
 							) : (
 								<p className="panel item">
 									{lastData

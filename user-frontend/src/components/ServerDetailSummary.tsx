@@ -27,10 +27,8 @@ export default function ServerDetailSummary({
 		return null;
 	}
 
-	const { cpu, mem, disk, up, down, tcp, udp, process } = formatNezhaInfo(
-		nezhaWsData.now,
-		server,
-	);
+	const { cpu, mem, disk, up, down, tcp, udp, process } =
+		formatNezhaInfo(server);
 
 	return (
 		<div className="mb-2 flex flex-wrap items-center gap-4 server-detail-summary">

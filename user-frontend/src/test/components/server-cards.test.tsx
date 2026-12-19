@@ -41,15 +41,14 @@ describe("Task manager links", () => {
 			configurable: true,
 			value: "session=1",
 		});
-		const now = Date.parse("2025-01-01T00:00:20.000Z");
 		renderWithProviders(
 			<>
-				<Card now={now} serverInfo={createServer({ id: 7 })} />
+				<Card serverInfo={createServer({ id: 7 })} />
 				<Card
-					now={now}
 					serverInfo={createServer({
 						id: 8,
 						last_active: "2024-12-31T23:00:00.000Z",
+						online: false,
 					})}
 				/>
 				<LocationProbe />
@@ -93,10 +92,7 @@ describe("ServerCard", () => {
 
 		renderWithProviders(
 			<>
-				<ServerCard
-					now={Date.parse("2025-01-01T00:00:20.000Z")}
-					serverInfo={server}
-				/>
+				<ServerCard serverInfo={server} />
 				<LocationProbe />
 			</>,
 		);
@@ -132,13 +128,11 @@ describe("ServerCard", () => {
 			name: "edge-offline",
 			public_note: publicNote,
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 
 		renderWithProviders(
-			<ServerCard
-				now={Date.parse("2025-01-01T00:00:20.000Z")}
-				serverInfo={server}
-			/>,
+			<ServerCard serverInfo={server} />,
 		);
 
 		expect(screen.getByText("edge-offline")).toBeInTheDocument();
@@ -161,10 +155,7 @@ describe("ServerCardInline", () => {
 		});
 
 		renderWithProviders(
-			<ServerCardInline
-				now={Date.parse("2025-01-01T00:00:20.000Z")}
-				serverInfo={server}
-			/>,
+			<ServerCardInline serverInfo={server} />,
 		);
 
 		expect(screen.getByText("edge-inline")).toBeInTheDocument();
@@ -180,13 +171,11 @@ describe("ServerCardInline", () => {
 			name: "edge-inline-offline",
 			public_note: publicNote,
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 
 		renderWithProviders(
-			<ServerCardInline
-				now={Date.parse("2025-01-01T00:00:20.000Z")}
-				serverInfo={server}
-			/>,
+			<ServerCardInline serverInfo={server} />,
 		);
 
 		expect(screen.getByText("edge-inline-offline")).toBeInTheDocument();

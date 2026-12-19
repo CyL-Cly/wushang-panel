@@ -82,7 +82,7 @@ export function DashCommand() {
 		return (nezhaWsData.servers ?? []).map((server) => ({
 			id: server.id,
 			name: server.name,
-			online: formatNezhaInfo(nezhaWsData.now, server).online,
+			online: formatNezhaInfo(server).online,
 		}));
 	}, [isOpen, nezhaWsData]);
 

@@ -18,13 +18,7 @@ import PlanInfo from "./PlanInfo";
 import { Badge } from "./ui/badge";
 import { Card } from "./ui/card";
 
-function ServerCard({
-	now,
-	serverInfo,
-}: {
-	now: number;
-	serverInfo: NezhaServer;
-}) {
+function ServerCard({ serverInfo }: { serverInfo: NezhaServer }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const {
@@ -40,7 +34,7 @@ function ServerCard({
 		net_out_transfer,
 		public_note,
 		platform,
-	} = formatNezhaInfo(now, serverInfo);
+	} = formatNezhaInfo(serverInfo);
 
 	const cardClick = () => {
 		saveMainPageScrollPosition();

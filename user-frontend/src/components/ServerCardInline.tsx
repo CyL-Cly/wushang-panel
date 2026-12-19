@@ -18,13 +18,7 @@ import PlanInfo from "./PlanInfo";
 import { Card } from "./ui/card";
 import { Separator } from "./ui/separator";
 
-function ServerCardInline({
-	now,
-	serverInfo,
-}: {
-	now: number;
-	serverInfo: NezhaServer;
-}) {
+function ServerCardInline({ serverInfo }: { serverInfo: NezhaServer }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const {
@@ -41,7 +35,7 @@ function ServerCardInline({
 		net_in_transfer,
 		net_out_transfer,
 		public_note,
-	} = formatNezhaInfo(now, serverInfo);
+	} = formatNezhaInfo(serverInfo);
 
 	const cardClick = () => {
 		saveMainPageScrollPosition();

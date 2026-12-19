@@ -18,6 +18,7 @@ vi.mock("@/hooks/use-websocket-context", () => ({
 					id: 2,
 					name: "路由器",
 					last_active: new Date().toISOString(),
+					online: true,
 					host: { platform: "openwrt", mem_total: 1024 },
 					state: { cpu: 7, mem_used: 512 },
 				},

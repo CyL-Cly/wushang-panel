@@ -19,6 +19,7 @@ const serverFixture: NezhaServer = {
 	public_note: '{"planDataMod":{"bandwidth":"1Gbps"}}',
 	last_active: "2025-01-01T00:00:00.000Z",
 	country_code: "US",
+	online: true,
 	host: {
 		platform: "linux",
 		platform_version: "6.8",
@@ -227,9 +228,7 @@ describe("public note helpers", () => {
 
 describe("nezha data formatting", () => {
 	it("maps websocket server state into view-friendly metrics", () => {
-		const now = new Date("2025-01-01T00:00:20.000Z").getTime();
-
-		const result = formatNezhaInfo(now, serverFixture);
+		const result = formatNezhaInfo(serverFixture);
 
 		expect(result.online).toBe(true);
 		expect(result.up).toBe(2);
@@ -242,9 +241,10 @@ describe("nezha data formatting", () => {
 	});
 
 	it("falls back safely for offline timestamps and empty host totals", () => {
-		const result = formatNezhaInfo(Date.now(), {
+		const result = formatNezhaInfo({
 			...serverFixture,
 			public_note: "",
+			online: false,
 			last_active: "0001-01-01T00:00:00.000Z",
 			host: {
 				...serverFixture.host,

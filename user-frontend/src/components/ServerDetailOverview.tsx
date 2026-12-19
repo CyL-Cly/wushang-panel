@@ -95,7 +95,7 @@ export default function ServerDetailOverview({
 		net_in_transfer,
 		last_active_time_string,
 		boot_time_string,
-	} = formatNezhaInfo(nezhaWsData.now, server);
+	} = formatNezhaInfo(server);
 
 	const customBackgroundImage =
 		(window.CustomBackgroundImage as string) !== ""

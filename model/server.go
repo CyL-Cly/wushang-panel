@@ -35,6 +35,8 @@ type Server struct {
 	State      *HostState `gorm:"-" json:"state,omitempty"`
 	GeoIP      *GeoIP     `gorm:"-" json:"geoip,omitempty"`
 	LastActive time.Time  `gorm:"-" json:"last_active,omitempty"`
+	// Online 由服务端根据 agent 会话判定，前端不再自行计算。
+	Online bool `gorm:"-" json:"online"`
 
 	runtime atomic.Pointer[serverRuntimeHolder]
 
@@ -263,9 +265,27 @@ type RuntimeSnapshot struct {
 	State                   *HostState
 	Host                    *Host
 	LastActive              time.Time
+	Online                  bool
 	ReportSequence          uint64
 	PrevTransferInSnapshot  uint64
 	PrevTransferOutSnapshot uint64
+}
+
+// IsOnline reports whether an agent session currently owns this server's state
+// stream. It is the single source of truth for the online/offline status: the
+// session is attached when the agent connects and cleared when it disconnects
+// (including the read-deadline timeout), so the status never depends on
+// comparing timestamps against a viewer's clock.
+func (s *Server) IsOnline() bool {
+	runtimeHolderInitMu.Lock()
+	holder := s.runtime.Load()
+	runtimeHolderInitMu.Unlock()
+	if holder == nil {
+		return false
+	}
+	holder.mu.Lock()
+	defer holder.mu.Unlock()
+	return holder.stream != nil
 }
 
 func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
@@ -290,7 +310,7 @@ func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
 			holder.host = cloneHost(s.Host)
 		}
 	}
-	return RuntimeSnapshot{State: cloneHostState(holder.state), Host: cloneHost(holder.host), LastActive: holder.lastActive, ReportSequence: holder.reportSequence, PrevTransferInSnapshot: holder.prevIn, PrevTransferOutSnapshot: holder.prevOut}
+	return RuntimeSnapshot{State: cloneHostState(holder.state), Host: cloneHost(holder.host), LastActive: holder.lastActive, Online: holder.stream != nil, ReportSequence: holder.reportSequence, PrevTransferInSnapshot: holder.prevIn, PrevTransferOutSnapshot: holder.prevOut}
 }
 
 func (s *Server) SetTransferSnapshots(inbound, outbound uint64) bool {
@@ -443,6 +463,13 @@ func (s *Server) AfterFind(tx *gorm.DB) error {
 type serverJSON Server
 
 func (s *Server) MarshalJSON() ([]byte, error) {
+	// Detached copies returned by RuntimeCopy already carry a point-in-time
+	// snapshot, including Online. Taking a snapshot here would lazily create an
+	// empty runtime holder for the copy (stream == nil) and overwrite Online
+	// with false, so every server serialized from a copy would show as offline.
+	if s.runtime.Load() == nil {
+		return json.Marshal((*serverJSON)(s))
+	}
 	return json.Marshal((*serverJSON)(s.RuntimeCopy(s.RuntimeSnapshot())))
 }
 
@@ -469,6 +496,7 @@ func (s *Server) RuntimeCopy(runtime RuntimeSnapshot) *Server {
 		State:                   runtime.State,
 		GeoIP:                   s.GeoIP,
 		LastActive:              runtime.LastActive,
+		Online:                  runtime.Online,
 		PrevTransferInSnapshot:  runtime.PrevTransferInSnapshot,
 		PrevTransferOutSnapshot: runtime.PrevTransferOutSnapshot,
 	}

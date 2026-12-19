@@ -132,6 +132,9 @@ function WebSocketProbe() {
 		<div>
 			<p>{connected ? "connected" : "disconnected"}</p>
 			<p>{lastData?.servers[0]?.name ?? "none"}</p>
+			<p data-testid="first-server-online">
+				{lastData?.servers[0]?.online ? "online" : "offline"}
+			</p>
 			<p data-testid="message-count">{messageHistory.length}</p>
 			<p data-testid="history-server-count">
 				{messageHistory.reduce((total, item) => total + item.servers.length, 0)}
@@ -346,6 +349,36 @@ describe("WebSocketProvider", () => {
 			"Failed to parse WebSocket message:",
 			expect.any(TypeError),
 		);
+	});
+
+	it("applies server-pushed status changes without recording them as snapshots", () => {
+		renderWebSocketProvider(<WebSocketProbe />);
+		const socket = FakeWebSocket.instances[0];
+
+		act(() => {
+			socket.open();
+			socket.message(websocketPayload("first"));
+		});
+		expect(screen.getByTestId("first-server-online")).toHaveTextContent(
+			"online",
+		);
+
+		act(() => {
+			socket.message(
+				JSON.stringify({
+					type: "status",
+					now: Date.parse("2025-01-01T00:00:25.000Z"),
+					changes: [{ id: 1, online: false }],
+				}),
+			);
+		});
+
+		expect(screen.getByTestId("first-server-online")).toHaveTextContent(
+			"offline",
+		);
+		expect(screen.getByText("first")).toBeInTheDocument();
+		// 状态变更帧不是快照，不进历史。
+		expect(screen.getByTestId("message-count")).toHaveTextContent("1");
 	});
 
 	it("exposes manual reconnect state separately from socket state", async () => {

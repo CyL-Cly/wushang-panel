@@ -1,7 +1,7 @@
 import { swrFetcher } from "@/api/api"
 import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
-import { CheckAgentUpdate } from "@/components/check-agent-update"
+import { CheckAgentUpdate, CheckAllAgentUpdates } from "@/components/check-agent-update"
 import { InstallQwenWork } from "@/components/install-qwenwork"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NoteMenu } from "@/components/note-menu"
@@ -107,7 +107,8 @@ export default function ServerPage() {
         {
             header: "状态",
             id: "health",
-            accessorFn: (r) => (Date.now() - Date.parse(r.last_active) < 20000 ? "在线" : "离线"),
+            // 在线状态由服务端判定（agent 会话），前端不比较时间戳。
+            accessorFn: (r) => (r.online ? "在线" : "离线"),
         },
         { header: "CPU", id: "cpu", accessorFn: (r) => format("cpu", r.state?.cpu) },
         { header: "内存", id: "memory", accessorFn: (r) => format("memory", r.state?.mem_used) },
@@ -189,6 +190,7 @@ export default function ServerPage() {
                     }}
                 >
                     <PairDevice />
+                    <CheckAllAgentUpdates servers={dataCache} mutate={mutate} />
                 </HeaderButtonGroup>
             </div>
             <Table className="min-w-[960px]">

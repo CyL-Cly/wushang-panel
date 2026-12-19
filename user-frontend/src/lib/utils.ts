@@ -7,7 +7,7 @@ export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs));
 }
 
-export function formatNezhaInfo(now: number, serverInfo: NezhaServer) {
+export function formatNezhaInfo(serverInfo: NezhaServer) {
 	const lastActiveTime = serverInfo.last_active.startsWith("000")
 		? 0
 		: parseISOTimestamp(serverInfo.last_active);
@@ -21,7 +21,8 @@ export function formatNezhaInfo(now: number, serverInfo: NezhaServer) {
 		last_active_time_string: lastActiveTime
 			? dayjs(lastActiveTime).format("YYYY-MM-DD HH:mm:ss")
 			: "",
-		online: now - lastActiveTime <= 30000,
+		// 在线状态由服务端判定，前端不比较时间戳。
+		online: serverInfo.online === true,
 		uptime: serverInfo.state.uptime || 0,
 		version: serverInfo.host.version || null,
 		tcp: serverInfo.state.tcp_conn_count || 0,

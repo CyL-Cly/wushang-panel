@@ -33,10 +33,8 @@ type TooltipServer = {
 
 export default function GlobalMap({
 	serverList,
-	now,
 }: {
 	serverList: NezhaServer[];
-	now: number;
 }) {
 	const { t } = useTranslation();
 	const { countryList, countryServers, serverCounts } = useMemo(() => {
@@ -57,12 +55,12 @@ export default function GlobalMap({
 			countryServers[countryCode].push({
 				id: server.id,
 				name: server.name,
-				status: formatNezhaInfo(now, server).online,
+				status: formatNezhaInfo(server).online,
 			});
 		});
 
 		return { countryList, countryServers, serverCounts };
-	}, [now, serverList]);
+	}, [serverList]);
 
 	const customBackgroundImage =
 		(window.CustomBackgroundImage as string) !== ""

@@ -123,13 +123,15 @@ function percent(used: number, total: number) {
 }
 export function machine(
 	s: NezhaServer,
-	now: number,
+	online: boolean,
 	groups: ServerGroup[],
 	stats?: Stats,
+	sample: number = Date.now(),
 ) {
 	const h = s.host,
 		v = s.state;
-	const offline = !v || !(Date.parse(s.last_active) >= now - 6000);
+	// 在线状态完全由服务端判定（agent 会话），前端不再比较时间戳。
+	const offline = !online;
 	const gb = (n?: number | null) => Number(((n || 0) / GB).toFixed(2));
 	return {
 		id: s.id,
@@ -143,7 +145,7 @@ export function machine(
 		chip: h?.cpu?.join(" · ") || h?.arch || "—",
 		ram: gb(h?.mem_total),
 		disk: gb(h?.disk_total),
-		sample: now,
+		sample,
 		uptime:
 			v?.uptime >= 86400
 				? `${Math.floor(v.uptime / 86400)} 天`

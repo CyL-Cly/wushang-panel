@@ -136,8 +136,14 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.PATCH("/setting", adminHandler(updateConfig))
 	auth.POST("/maintenance", adminHandler(runMaintenance))
 
+	auth.GET("/app-store", adminHandler(listAppStoreApps))
+	auth.POST("/app-store", adminHandler(createAppStoreApp))
+	auth.PATCH("/app-store/:id", adminHandler(updateAppStoreApp))
+	auth.POST("/batch-delete/app-store", adminHandler(batchDeleteAppStoreApps))
+
 	registerV2(r, jwtMw)
 	registerAgentInstall(r)
+	registerAppStorePublic(r)
 	fallback := fallbackToFrontend(frontendDist)
 	r.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
@@ -486,6 +492,7 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		regexp.MustCompile(`^/dashboard/notification-group$`),
 		regexp.MustCompile(`^/dashboard/profile$`),
 		regexp.MustCompile(`^/dashboard/settings$`), regexp.MustCompile(`^/dashboard/server/\d+/task-manager$`),
+		regexp.MustCompile(`^/dashboard/app-store$`),
 		regexp.MustCompile(`^/dashboard/settings/online-user$`),
 		regexp.MustCompile(`^/dashboard/settings/waf$`),
 		// 注意：这里的白名单决定哪些 URL 走 index.html fallback；漏一条就会把

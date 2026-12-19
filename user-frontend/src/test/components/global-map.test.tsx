@@ -8,8 +8,6 @@ import { createServer } from "@/test/fixtures";
 
 type InteractiveMapProps = Parameters<typeof InteractiveMap>[0];
 
-const now = Date.parse("2025-01-01T00:00:20.000Z");
-
 function LocationProbe() {
 	const location = useLocation();
 	return <p>{location.pathname}</p>;
@@ -55,7 +53,6 @@ describe("GlobalMap", () => {
 
 		const { container } = renderMap(
 			<GlobalMap
-				now={now}
 				serverList={[
 					createServer({ country_code: "us" }),
 					createServer({ id: 2, country_code: "US" }),

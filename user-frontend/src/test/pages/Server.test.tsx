@@ -223,6 +223,7 @@ describe("Servers page", () => {
 			id: 2,
 			name: "beta",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 
 		renderServerPage({
@@ -262,6 +263,7 @@ describe("Servers page", () => {
 			id: 1,
 			name: "offline",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 		const user = userEvent.setup();
 
@@ -286,6 +288,7 @@ describe("Servers page", () => {
 			id: 2,
 			name: "beta",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 		const user = userEvent.setup();
 
@@ -335,6 +338,7 @@ describe("Servers page", () => {
 			id: 2,
 			name: "zeta",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 		const user = userEvent.setup();
 
@@ -465,6 +469,7 @@ describe("Servers page", () => {
 			id: 2,
 			name: "beta",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 
 		const { container } = renderServerPage({
@@ -521,6 +526,7 @@ describe("Servers page", () => {
 			id: 2,
 			name: "beta",
 			last_active: "2024-12-31T23:00:00.000Z",
+			online: false,
 		});
 		const user = userEvent.setup();
 

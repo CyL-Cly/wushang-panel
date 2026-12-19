@@ -32,13 +32,8 @@ type PreparedServer = {
 
 const EMPTY_SERVER_LIST: NezhaServer[] = [];
 
-const isServerOnline = (now: number, server: NezhaServer) => {
-	const lastActiveTime = server.last_active.startsWith("000")
-		? 0
-		: Date.parse(server.last_active);
-
-	return now - lastActiveTime <= 30000;
-};
+// 在线状态由服务端判定，前端不比较时间戳。
+const isServerOnline = (server: NezhaServer) => server.online === true;
 
 const getUsagePercent = (used = 0, total = 0) => {
 	if (!total) return 0;
@@ -273,7 +268,7 @@ export default function Servers({
 				continue;
 			}
 
-			const online = isServerOnline(nezhaWsData.now, server);
+			const online = isServerOnline(server);
 
 			groupFilteredServers.push({
 				online,
@@ -573,7 +568,7 @@ export default function Servers({
 				</div>
 			</div>
 			{hasServers && showMap === "1" && (
-				<GlobalMap now={nezhaWsData.now} serverList={nezhaWsData.servers} />
+				<GlobalMap serverList={nezhaWsData.servers} />
 			)}
 			{hasServers && showServices === "1" && (
 				<ServiceTracker serverList={filteredServers} />
@@ -586,7 +581,6 @@ export default function Servers({
 						{filteredServers.map((serverInfo) => (
 							<ServerCardInline
 								key={serverInfo.id}
-								now={nezhaWsData.now}
 								serverInfo={serverInfo}
 							/>
 						))}
@@ -596,7 +590,6 @@ export default function Servers({
 						{filteredServers.map((serverInfo) => (
 							<ServerCard
 								key={serverInfo.id}
-								now={nezhaWsData.now}
 								serverInfo={serverInfo}
 							/>
 						))}

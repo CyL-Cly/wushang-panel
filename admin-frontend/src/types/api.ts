@@ -423,6 +423,8 @@ export interface ModelServer {
     id: number
     last_active: string
     name: string
+    /** 由服务端判定：agent 会话在线即为 true */
+    online: boolean
     /** 管理员可见备注 */
     note: string
     override_ddns_domains?: Record<string, string[]>

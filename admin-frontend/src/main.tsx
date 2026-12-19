@@ -28,6 +28,7 @@ const LoginPage = lazy(() => import("./routes/login"))
 const ServerPage = lazy(() => import("./routes/server"))
 const ServicePage = lazy(() => import("./routes/service"))
 const DDNSPage = lazy(() => import("./routes/ddns"))
+const AppStorePage = lazy(() => import("./routes/app-store"))
 const NotificationGroupPage = lazy(() => import("./routes/notification-group"))
 const ServerGroupPage = lazy(() => import("./routes/server-group"))
 function Home({ hash = "" }: { hash?: string }) {
@@ -96,6 +97,10 @@ const router = createBrowserRouter([
             {
                 path: "/dashboard/ddns",
                 element: <DDNSPage />,
+            },
+            {
+                path: "/dashboard/app-store",
+                element: <AppStorePage />,
             },
             {
                 path: "/dashboard/server-group",

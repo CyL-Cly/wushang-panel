@@ -23,6 +23,7 @@ import {
     LogOut,
     Menu,
     Moon,
+    Package,
     Settings2,
     Sun,
     UserRound,
@@ -122,6 +123,12 @@ function Shell() {
         },
         ...(isAdmin
             ? [
+                  {
+                      to: "/dashboard/app-store",
+                      label: t("AppStore", { defaultValue: "应用商店" }),
+                      icon: Package,
+                      match: ["/dashboard/app-store"],
+                  },
                   {
                       to: "/dashboard/settings",
                       label: t("Settings"),

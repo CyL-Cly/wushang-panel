@@ -59,7 +59,7 @@ function AccessMap({ list, privileged }: Props) {
 					: detail
 						? "暂无省级访问数据"
 						: "暂无已定位访问";
-	const title = privileged ? "访问地图" : "服务器地图";
+	const title = privileged ? "服务器 web 访问量汇总图" : "服务器地图";
 	const content = (
 		<div className="flow-content">
 			<div className="flow-head">

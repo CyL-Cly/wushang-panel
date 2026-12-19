@@ -4,6 +4,13 @@ export interface NezhaWebsocketResponse {
 	servers: NezhaServer[];
 }
 
+/** 服务端推送的在线状态变更帧，与快照帧用 type 区分。 */
+export interface NezhaServerStatusFrame {
+	type: "status";
+	now: number;
+	changes: { id: number; online: boolean }[];
+}
+
 export interface NezhaServer {
 	id: number;
 	name: string;
@@ -12,6 +19,8 @@ export interface NezhaServer {
 	country_code: string;
 	host: NezhaServerHost;
 	state: NezhaServerStatus;
+	/** 由服务端判定：agent 会话在线即为 true，前端不自行计算。 */
+	online?: boolean;
 }
 
 export interface NezhaServerHost {

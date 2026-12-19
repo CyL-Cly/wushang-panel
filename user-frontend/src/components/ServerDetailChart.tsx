@@ -287,7 +287,6 @@ export default function ServerDetailChart({
 			/>
 			<section className="grid md:grid-cols-2 lg:grid-cols-3 grid-cols-1 gap-3 server-charts">
 				<CpuChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
@@ -297,7 +296,6 @@ export default function ServerDetailChart({
 							<GpuChart
 								index={index}
 								id={server.id}
-								now={nezhaWsData.now}
 								gpuStat={gpuStats[index]}
 								gpuName={gpu}
 								gpuMemory={gpuDetails[index]}
@@ -311,7 +309,6 @@ export default function ServerDetailChart({
 								<GpuChart
 									index={index}
 									id={server.id}
-									now={nezhaWsData.now}
 									gpuStat={gpu}
 									gpuName={`#${index + 1}`}
 									gpuMemory={gpuDetails[index]}
@@ -322,31 +319,26 @@ export default function ServerDetailChart({
 							))
 						: null}
 				<MemChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
 				/>
 				<DiskChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
 				/>
 				<ProcessChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
 				/>
 				<NetworkChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
 				/>
 				<ConnectChart
-					now={nezhaWsData.now}
 					data={server}
 					messageHistory={messageHistory}
 					period={selectedPeriod}
@@ -434,7 +426,6 @@ function GpuChart({
 	messageHistory,
 	period,
 }: {
-	now: number;
 	id: number;
 	index: number;
 	gpuStat: number;
@@ -474,7 +465,7 @@ function GpuChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === id);
 					if (!server) return null;
-					const { gpu } = formatNezhaInfo(wsData.now, server);
+					const { gpu } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						gpu: gpu[index],
@@ -634,12 +625,10 @@ function GpuChart({
 }
 
 function CpuChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -648,7 +637,7 @@ function CpuChart({
 	const hasInitialized = useRef(false);
 	const [historyLoaded, setHistoryLoaded] = useState(false);
 
-	const { cpu } = formatNezhaInfo(now, data);
+	const { cpu } = formatNezhaInfo(data);
 
 	const customBackgroundImage =
 		(window.CustomBackgroundImage as string) !== ""
@@ -677,7 +666,7 @@ function CpuChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { cpu } = formatNezhaInfo(wsData.now, server);
+					const { cpu } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						cpu: cpu,
@@ -827,12 +816,10 @@ function CpuChart({
 }
 
 function ProcessChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -849,7 +836,7 @@ function ProcessChart({
 			? window.CustomBackgroundImage
 			: undefined;
 
-	const { process } = formatNezhaInfo(now, data);
+	const { process } = formatNezhaInfo(data);
 
 	const transformProcessData = useMemo(
 		() => (timestamp: number, value: number) => ({
@@ -878,7 +865,7 @@ function ProcessChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { process } = formatNezhaInfo(wsData.now, server);
+					const { process } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						process,
@@ -1022,12 +1009,10 @@ function ProcessChart({
 }
 
 function MemChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -1042,7 +1027,7 @@ function MemChart({
 			? window.CustomBackgroundImage
 			: undefined;
 
-	const { mem, swap } = formatNezhaInfo(now, data);
+	const { mem, swap } = formatNezhaInfo(data);
 
 	// For memory, we fetch memory and swap separately and combine them
 	const [memHistoricalData, setMemHistoricalData] = useState<memChartData[]>(
@@ -1133,7 +1118,7 @@ function MemChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { mem, swap } = formatNezhaInfo(wsData.now, server);
+					const { mem, swap } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						mem,
@@ -1340,12 +1325,10 @@ function MemChart({
 }
 
 function DiskChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -1360,7 +1343,7 @@ function DiskChart({
 			? window.CustomBackgroundImage
 			: undefined;
 
-	const { disk } = formatNezhaInfo(now, data);
+	const { disk } = formatNezhaInfo(data);
 
 	const transformDiskData = useMemo(
 		() => (timestamp: number, value: number) => {
@@ -1394,7 +1377,7 @@ function DiskChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { disk } = formatNezhaInfo(wsData.now, server);
+					const { disk } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						disk,
@@ -1553,12 +1536,10 @@ function DiskChart({
 }
 
 function NetworkChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -1575,7 +1556,7 @@ function NetworkChart({
 			? window.CustomBackgroundImage
 			: undefined;
 
-	const { up, down } = formatNezhaInfo(now, data);
+	const { up, down } = formatNezhaInfo(data);
 
 	// For network, we fetch upload and download separately and combine them
 	const [networkHistoricalData, setNetworkHistoricalData] = useState<
@@ -1655,7 +1636,7 @@ function NetworkChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { up, down } = formatNezhaInfo(wsData.now, server);
+					const { up, down } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						upload: up,
@@ -1860,12 +1841,10 @@ function NetworkChart({
 }
 
 function ConnectChart({
-	now,
 	data,
 	messageHistory,
 	period,
 }: {
-	now: number;
 	data: NezhaServer;
 	messageHistory: NezhaWebsocketResponse[];
 	period: ChartPeriod;
@@ -1881,7 +1860,7 @@ function ConnectChart({
 			? window.CustomBackgroundImage
 			: undefined;
 
-	const { tcp, udp } = formatNezhaInfo(now, data);
+	const { tcp, udp } = formatNezhaInfo(data);
 
 	// For connections, we fetch TCP and UDP separately and combine them
 	const [connectHistoricalData, setConnectHistoricalData] = useState<
@@ -1960,7 +1939,7 @@ function ConnectChart({
 				.map((wsData) => {
 					const server = wsData.servers.find((s) => s.id === data.id);
 					if (!server) return null;
-					const { tcp, udp } = formatNezhaInfo(wsData.now, server);
+					const { tcp, udp } = formatNezhaInfo(server);
 					return {
 						timeStamp: wsData.now.toString(),
 						tcp,

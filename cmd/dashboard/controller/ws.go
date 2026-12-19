@@ -139,25 +139,74 @@ func serverStream(c *gin.Context) (any, error) {
 	})
 	defer singleton.RemoveOnlineUser(connId)
 
+	// 先订阅再发首帧：连接建立期间发生的状态变化会排队，在首帧之后送达。
+	subID, changes := serverStatus.subscribe()
+	defer serverStatus.unsubscribe(subID)
+
 	count := 0
-	for {
+	sendSnapshot := func() error {
 		stat, err := getServerStat(count == 0, userId, isAdmin)
 		if err != nil {
-			continue
+			// 序列化失败时跳过这一帧，等下一个 tick，避免空转。
+			return nil
 		}
 		if err := conn.WriteMessage(websocket.TextMessage, stat); err != nil {
-			break
+			return err
 		}
 		count += 1
 		if count%4 == 0 {
-			err = conn.WriteMessage(websocket.PingMessage, []byte{})
-			if err != nil {
-				break
+			if err := conn.WriteMessage(websocket.PingMessage, []byte{}); err != nil {
+				return err
 			}
 		}
-		time.Sleep(time.Second * 2)
+		return nil
 	}
-	return nil, newWsError("")
+
+	// 连接建立时下发一次全量状态（每台服务器的 online 由服务端判定）。
+	if err := sendSnapshot(); err != nil {
+		return nil, newWsError("")
+	}
+
+	ticker := time.NewTicker(time.Second * 2)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			// 快照继续按 2s 推送指标，并作为状态变更帧的兜底纠正。
+			if err := sendSnapshot(); err != nil {
+				return nil, newWsError("")
+			}
+		case batch, ok := <-changes:
+			if !ok {
+				return nil, newWsError("")
+			}
+			// 把同一时刻排队的变更合并成一帧。
+			for drained := false; !drained; {
+				select {
+				case more, moreOK := <-changes:
+					if !moreOK {
+						return nil, newWsError("")
+					}
+					batch = append(batch, more...)
+				default:
+					drained = true
+				}
+			}
+			visible := statusChangesForViewer(batch, userId, isAdmin)
+			if len(visible) == 0 {
+				continue
+			}
+			body, err := json.Marshal(newServerStatusFrame(visible))
+			if err != nil {
+				continue
+			}
+			// 状态变更立即推送，不等下一个快照周期。
+			if err := conn.WriteMessage(websocket.TextMessage, body); err != nil {
+				return nil, newWsError("")
+			}
+		}
+	}
 }
 
 var requestGroup singleflight.Group
@@ -180,15 +229,26 @@ func getServerStat(withPublicNote bool, viewerUserID uint64, viewerIsAdmin bool)
 			Servers: servers,
 		})
 	})
+	if err != nil {
+		return nil, err
+	}
 
-	return v.([]byte), err
+	return v.([]byte), nil
+}
+
+func viewerIsOwnerOrAdmin(server *model.Server, viewerUserID uint64, viewerIsAdmin bool) bool {
+	return viewerIsAdmin || (viewerUserID != 0 && server.GetUserID() == viewerUserID)
+}
+
+func viewerCanSeeServer(server *model.Server, viewerUserID uint64, viewerIsAdmin bool) bool {
+	return !server.HideForGuest || viewerIsOwnerOrAdmin(server, viewerUserID, viewerIsAdmin)
 }
 
 func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewerIsAdmin bool, withPublicNote bool) []model.StreamServer {
 	out := make([]model.StreamServer, 0, len(servers))
 	for _, server := range servers {
 		runtime := server.RuntimeSnapshot()
-		isOwnerOrAdmin := viewerIsAdmin || (viewerUserID != 0 && server.GetUserID() == viewerUserID)
+		isOwnerOrAdmin := viewerIsOwnerOrAdmin(server, viewerUserID, viewerIsAdmin)
 		if server.HideForGuest && !isOwnerOrAdmin {
 			continue
 		}
@@ -209,6 +269,7 @@ func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewer
 			State:        runtime.State,
 			CountryCode:  countryCode,
 			LastActive:   runtime.LastActive,
+			Online:       runtime.Online,
 		})
 	}
 	return out

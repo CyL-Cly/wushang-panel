@@ -98,12 +98,16 @@ func InitDBFromPath(path string) error {
 		model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.JWTSession{},
 		model.OnlineSession{}, model.AccessIP{}, model.AccessSetting{}, model.SSHSetting{}, model.SSHLogin{},
-		model.OpenWrtClientProfile{}, model.OpenWrtSession{}, model.OpenWrtGap{}, model.OpenWrtState{}, model.OpenWrtWakeTarget{})
+		model.OpenWrtClientProfile{}, model.OpenWrtSession{}, model.OpenWrtGap{}, model.OpenWrtState{}, model.OpenWrtWakeTarget{},
+		model.AppStoreApp{})
 	if err != nil {
 		return err
 	}
 	if err := DB.Unscoped().Delete(&model.Oauth2Bind{}, "open_id IS NULL OR TRIM(open_id) = ''").Error; err != nil {
 		return fmt.Errorf("remove invalid empty OAuth2 bindings: %w", err)
+	}
+	if err := SeedDefaultAppStoreApps(DB); err != nil {
+		return err
 	}
 
 	return nil

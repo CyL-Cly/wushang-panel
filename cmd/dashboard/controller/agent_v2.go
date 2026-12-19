@@ -194,17 +194,22 @@ func connect(c *gin.Context) {
 	lease := node.AttachStateStream(s)
 	gateway.nodes[id] = s
 	gateway.Unlock()
+	// 会话接管状态流即上线，立即通知所有查看端。
+	serverStatus.publish(ServerStatusChange{ID: id, Online: true})
 	defer func() {
 		gateway.Lock()
 		if gateway.nodes[id] == s {
 			delete(gateway.nodes, id)
 		}
 		gateway.Unlock()
-		lease.ClearWithSideEffect(func() {
+		// 只有真正持有状态流的会话断开才算下线；被新会话顶替的旧会话不会误报。
+		if lease.ClearWithSideEffect(func() {
 			if singleton.OnlineHistoryShared != nil {
 				singleton.OnlineHistoryShared.RecordOffline(id, time.Now())
 			}
-		})
+		}) {
+			serverStatus.publish(ServerStatusChange{ID: id, Online: false})
+		}
 		s.Lock()
 		defer s.Unlock()
 		if s.update != nil {
@@ -317,6 +322,8 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 		c.Status(204)
 	})
 	api.POST("/pairing-codes", newPairing)
+	api.POST("/servers/check-update", checkAllAgentUpdates)
+	api.GET("/ws/update-checks", updateCheckStream)
 	api.DELETE("/pairing-codes/:code", func(c *gin.Context) {
 		if singleton.DB.Where("id = ?", c.Param("code")).Delete(&model.Pairing{}).Error != nil {
 			c.AbortWithStatus(500)

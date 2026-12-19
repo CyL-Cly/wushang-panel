@@ -47,6 +47,8 @@ export function createServer(
 		public_note: "",
 		last_active: "2025-01-01T00:00:00.000Z",
 		country_code: "us",
+		// 在线状态由服务端下发，测试里默认在线，需要离线的用例显式传 false。
+		online: true,
 		...overrides,
 		host: {
 			...baseHost,

@@ -4,7 +4,7 @@ import { freshRule, machine, metrics } from "@/panel/data";
 import type { NezhaServer } from "@/types/nezha-api";
 
 const list = [3, 7, 9].map((id) =>
-	machine({ id, name: String(id) } as NezhaServer, Date.now(), []),
+	machine({ id, name: String(id) } as NezhaServer, true, []),
 );
 describe("Visual alert editor", () => {
 	it("preserves thresholds and selections when editing rules", () => {
@@ -48,18 +48,26 @@ describe("Visual alert editor", () => {
 		expect(record.hold_seconds).toBe(120);
 		expect(decode(record, list).ids).toEqual([3, 9]);
 	});
-	it("does not present stale speeds or missing probes as real readings", () => {
-		const server = machine(
+	it("trusts the server-decided status and hides speeds when offline", () => {
+		const offline = machine(
 			{
-				last_active: new Date(0).toISOString(),
+				last_active: new Date().toISOString(),
 				state: { net_out_speed: 256 },
 			} as NezhaServer,
-			20000,
+			false,
 			[],
 		);
-		expect(server.offline).toBe(true);
-		expect(server.up).toBe(0);
-		expect(server.loss).toBe("—");
-		expect(server.latency).toBe("—");
+		expect(offline.offline).toBe(true);
+		expect(offline.up).toBe(0);
+		expect(offline.loss).toBe("—");
+		expect(offline.latency).toBe("—");
+
+		const online = machine(
+			{ state: { net_out_speed: 256 } } as NezhaServer,
+			true,
+			[],
+		);
+		expect(online.offline).toBe(false);
+		expect(online.up).toBeCloseTo(256 / 1048576);
 	});
 });
