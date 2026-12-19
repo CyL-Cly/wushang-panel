@@ -257,3 +257,15 @@ func TestOpenWrtExpiredQueueAndRestart(t *testing.T) {
 	require.Equal(t, int64(2400), gap.EndedAt)
 	require.Equal(t, uint32(1), store.Dashboard(1).OfflineClients)
 }
+
+func TestOpenWrtSampleIncludesIdleCPUAndOmitsMissingSystem(t *testing.T) {
+	var rt openWrtRuntime
+	net := &pb.OpenWrtNetwork{System: &pb.OpenWrtSystem{Cpu: 0}}
+	rt.appendSample(net, 1)
+	net.System.Cpu = 12.5
+	rt.appendSample(net, 6)
+	rt.appendSample(&pb.OpenWrtNetwork{}, 11)
+	require.Equal(t, 0.0, *rt.samples[0].CPU)
+	require.Equal(t, 12.5, *rt.samples[1].CPU)
+	require.Nil(t, rt.samples[2].CPU)
+}

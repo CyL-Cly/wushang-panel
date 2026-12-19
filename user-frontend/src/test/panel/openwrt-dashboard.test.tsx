@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { OnlineClock, PanelClock } from "@/panel/OpenWrtClock";
 import { OpenWrtDashboard } from "@/panel/OpenWrtDashboard";
 import type {
 	OpenWrtDashboardData,
@@ -203,8 +204,12 @@ describe("OpenWrt 网络仪表盘", () => {
 		render(<OpenWrtDashboard serverId={1} name="主路由" />);
 
 		await waitFor(() => expect(screen.getByText("GL-MT6000")).toBeTruthy());
-		expect(screen.getAllByText("1 台在线").length).toBeGreaterThan(0);
-		expect(screen.getByText("互联网正常")).toBeTruthy();
+		expect(
+			screen.getByText(/1 个客户端/, { selector: ".owrt-hero p" }),
+		).toBeVisible();
+		expect(screen.getByText("在线设备")).toBeVisible();
+		expect(screen.getByText("离线设备")).toBeVisible();
+		expect(screen.getByText("一切正常")).toBeTruthy();
 		expect(screen.getByText("网络路径")).toBeTruthy();
 		expect(screen.getByText("吞吐量")).toBeTruthy();
 		expect(screen.getByText("流量大户")).toBeTruthy();
@@ -282,4 +287,71 @@ it("shows clocks in both groups and opens the offline device on the panel day", 
 				String(url).endsWith("/dashboard?date=2026-12-18"),
 			),
 	).toBe(true);
+});
+
+it("ticks all hands across panel midnight without altering historic intervals", () => {
+	vi.useFakeTimers();
+	try {
+		const now = Date.parse("2026-12-19T15:59:59Z") / 1000;
+		vi.setSystemTime(new Date("2026-12-17T06:00:00Z"));
+		const day = timeline.days[0];
+		const { container, unmount } = render(
+			<PanelClock now={now} timezone="Asia/Shanghai">
+				<OnlineClock day={day} timezone="Asia/Shanghai" small />
+				<OnlineClock day={day} timezone="Asia/Shanghai" />
+			</PanelClock>,
+		);
+		const rotations = () =>
+			Array.from(container.querySelectorAll(".owrt-hands path"), (p) =>
+				Number(p.getAttribute("transform")?.split(" ")[0].slice(7)),
+			);
+		expect(screen.getByText("23:59:59", { selector: "time" })).toBeVisible();
+		expect(rotations()[0]).toBeCloseTo(359.99167);
+		expect(rotations()[1]).toBeCloseTo(359.9);
+		expect(rotations()[2]).toBe(354);
+		const arc = container.querySelector(".owrt-ring.online")?.getAttribute("d");
+		act(() => vi.advanceTimersByTime(1000));
+		expect(screen.getByText("00:00:00", { selector: "time" })).toBeVisible();
+		expect(rotations()).toEqual([0, 0, 0, 0, 0, 0]);
+		act(() => vi.advanceTimersByTime(15000));
+		expect(rotations()).toEqual([0.125, 1.5, 90, 0.125, 1.5, 90]);
+		expect(container.querySelector(".owrt-ring.online")).toHaveAttribute(
+			"d",
+			arc,
+		);
+		unmount();
+		expect(vi.getTimerCount()).toBe(0);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+it("keeps the reference overview and independent radio charts backed by samples", async () => {
+	mockFetch({
+		...dashboard,
+		samples: dashboard.samples.map((s) => ({
+			...s,
+			cpu: 0,
+			radios: [{ name: "wlan0", rx_rate: 1, tx_rate: 2 }],
+		})),
+	});
+	const user = userEvent.setup();
+	const { container } = render(<OpenWrtDashboard serverId={1} name="主路由" />);
+	expect(
+		await screen.findByText("上行链路", { selector: ".owrt-card b" }),
+	).toBeVisible();
+	expect(container.querySelectorAll(".owrt-card")).toHaveLength(6);
+	expect(screen.getAllByRole("img", { name: "CPU 使用率趋势" })).toHaveLength(
+		2,
+	);
+	expect(screen.getAllByRole("img", { name: /上下行速率曲线/ })).toHaveLength(
+		3,
+	);
+	await user.selectOptions(screen.getByLabelText("吞吐量来源"), "wlan0");
+	expect(
+		screen.queryByRole("img", { name: "上行链路 上下行速率曲线" }),
+	).toBeNull();
+	await user.click(screen.getByRole("button", { name: "镜像" }));
+	await user.click(screen.getByRole("button", { name: "自定义" }));
+	await user.click(screen.getByRole("button", { name: "网络路径" }));
+	expect(screen.queryByRole("heading", { name: "网络路径" })).toBeNull();
 });

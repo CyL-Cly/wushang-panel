@@ -99,6 +99,7 @@ export interface OpenWrtSeriesPoint {
 }
 
 export interface OpenWrtSample {
+	cpu?: number;
 	at: number;
 	rx_rate: number;
 	tx_rate: number;

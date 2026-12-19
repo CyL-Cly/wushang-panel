@@ -1,10 +1,12 @@
-import { useState } from "react";
 import {
-	clockArcPath,
-	clockArcs,
-	formatClockTime,
-	formatDuration,
-} from "./openwrt-format";
+	createContext,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
+import { clockArcPath, clockArcs, formatDuration } from "./openwrt-format";
 import type { OpenWrtDay, OpenWrtSegment } from "./openwrt-types";
 
 function shift(day: string, delta: number) {
@@ -77,23 +79,161 @@ function duration(seconds: number) {
 		.join(":");
 }
 
+const WallTime = createContext("00:00:00");
+
+// Only the hands and time readout subscribe. A single clock drives every row,
+// including archived devices. Polling timestamps never advance the history.
+export function PanelClock({
+	now,
+	timezone,
+	children,
+}: {
+	now?: number;
+	timezone: string;
+	children: ReactNode;
+}) {
+	const formatter = useMemo(
+		() =>
+			new Intl.DateTimeFormat("en-GB", {
+				hourCycle: "h23",
+				timeZone: timezone,
+				hour: "2-digit",
+				minute: "2-digit",
+				second: "2-digit",
+			}),
+		[timezone],
+	);
+	const [instant, setInstant] = useState(
+		() => now ?? Math.floor(Date.now() / 1000),
+	);
+	useEffect(() => {
+		const offset = now === undefined ? 0 : now - Math.floor(Date.now() / 1000);
+		let timer: number;
+		function tick() {
+			const ms = Date.now();
+			setInstant(Math.floor(ms / 1000) + offset);
+			timer = window.setTimeout(tick, 1000 - (ms % 1000));
+		}
+		tick();
+		return () => window.clearTimeout(timer);
+	}, [now]);
+	return (
+		<WallTime.Provider value={formatter.format(instant * 1000)}>
+			{children}
+		</WallTime.Provider>
+	);
+}
+
+function Hands({ small }: { small: boolean }) {
+	const time = useContext(WallTime);
+	const [h, m, s] = time.split(":").map(Number);
+	const minute = m + s / 60;
+	return (
+		<g strokeLinecap="round" className="owrt-hands">
+			<title>{time}</title>
+			<path
+				d="M110 116V76"
+				stroke="var(--ink)"
+				strokeWidth={small ? 9 : 5}
+				transform={"rotate(" + ((h % 12) * 30 + minute / 2) + " 110 110)"}
+			/>
+			<path
+				d="M110 117V59"
+				stroke="var(--ink)"
+				strokeWidth={small ? 6 : 3.4}
+				transform={"rotate(" + minute * 6 + " 110 110)"}
+			/>
+			<path
+				d="M110 122V47"
+				stroke="var(--accent)"
+				strokeWidth={small ? 3.5 : 1.6}
+				transform={"rotate(" + s * 6 + " 110 110)"}
+			/>
+			<circle cx="110" cy="110" r={small ? 6 : 4} fill="var(--accent)" />
+		</g>
+	);
+}
+function Readout() {
+	return <time>{useContext(WallTime)}</time>;
+}
+
+function Dial({ small }: { small: boolean }) {
+	return (
+		<>
+			<circle cx="110" cy="110" r="71" fill="var(--dim)" />
+			<circle
+				cx="110"
+				cy="110"
+				r="65"
+				fill="none"
+				stroke="var(--mute)"
+				pathLength="60"
+				strokeDasharray=".12 .88"
+				strokeWidth="3"
+			/>
+			{Array.from({ length: 12 }, (_, i) => {
+				const a = (i * Math.PI) / 6;
+				return (
+					<g key={i}>
+						<path
+							d="M110 42V49"
+							stroke="var(--sub)"
+							strokeWidth={small ? 4 : 2}
+							transform={"rotate(" + i * 30 + " 110 110)"}
+						/>
+						{(!small || i % 3 === 0) && (
+							<text
+								x={110 + Math.sin(a) * 50}
+								y={110 - Math.cos(a) * 50}
+								textAnchor="middle"
+								dominantBaseline="central"
+								fill="var(--ink)"
+								fontSize={small ? 22 : 12}
+								fontWeight="600"
+							>
+								{i || 12}
+							</text>
+						)}
+					</g>
+				);
+			})}
+			<Hands small={small} />
+		</>
+	);
+}
+export function MissingDayClock() {
+	return (
+		<div className="owrt-clock owrt-mini">
+			<svg
+				role="img"
+				aria-label="当前时间，暂无时段数据"
+				viewBox="13 13 194 194"
+			>
+				<circle cx="110" cy="110" r="84" className="owrt-ring-bg" />
+				<Dial small />
+			</svg>
+		</div>
+	);
+}
+
 export function OnlineClock({
 	day,
 	timezone,
-	now,
 	small = false,
 }: {
 	day: OpenWrtDay;
 	timezone: string;
-	now: number;
 	small?: boolean;
 }) {
 	const [active, highlight] = useState<number>();
 	const segments = day.segments ?? [];
-	const arcs = clockArcs(segments, day.day_start, day.day_end);
+	const arcs = segments.flatMap((segment) =>
+		clockArcs([segment], day.day_start, day.day_end).map((arc) => ({
+			...arc,
+			segment,
+		})),
+	);
 	const online = segments.filter((s) => s.kind === "online");
-	const current = now >= day.day_start && now < day.day_end;
-	const angle = (360 * (now - day.day_start)) / (day.day_end - day.day_start);
 	const formatter = new Intl.DateTimeFormat("zh-CN", {
 		hour12: false,
 		timeZone: timezone,
@@ -117,7 +257,7 @@ export function OnlineClock({
 	return (
 		<div className={small ? "owrt-clock owrt-mini" : "owrt-clock"}>
 			<svg
-				viewBox="0 0 220 220"
+				viewBox={small ? "13 13 194 194" : "0 0 220 220"}
 				role="img"
 				aria-label={small ? "当日在线时段" : "24 小时在线时钟"}
 			>
@@ -130,7 +270,7 @@ export function OnlineClock({
 						onPointerEnter={() => highlight(i)}
 						onClick={() => highlight(i)}
 					>
-						<title>{describe(segments[i])}</title>
+						<title>{describe(arc.segment)}</title>
 					</path>
 				))}
 				{!small &&
@@ -149,34 +289,17 @@ export function OnlineClock({
 							</text>
 						);
 					})}
-				{current && (
-					<g transform={"rotate(" + angle + " 110 110)"}>
-						<path
-							d="M110 47V14"
-							stroke="var(--blue)"
-							strokeWidth={small ? 6 : 3}
-						/>
-						<circle cx="110" cy="26" r="5" fill="var(--blue)" />
-					</g>
-				)}
-				<text
-					x="110"
-					y={small ? 120 : 108}
-					className="owrt-ring-center"
-					textAnchor="middle"
-				>
-					{small
-						? duration(day.summary.online_seconds).slice(0, 5)
-						: duration(day.summary.online_seconds)}
-				</text>
-				{!small && (
-					<text x="110" y="130" className="owrt-ring-sub" textAnchor="middle">
-						{current ? formatClockTime(now, timezone) : day.date}
-					</text>
-				)}
+				<Dial small={small} />
 			</svg>
 			{!small && (
 				<>
+					<div className="owrt-time">
+						<Readout /> · {timezone}
+					</div>
+					<div className="owrt-muted">
+						{day.date} · 外圈 24 小时 · 累计在线{" "}
+						{duration(day.summary.online_seconds)}
+					</div>
 					<ul className="owrt-legend">
 						<li>
 							<i className="owrt-dot online" /> 在线{" "}
@@ -192,8 +315,8 @@ export function OnlineClock({
 						</li>
 					</ul>
 					<div className="owrt-muted" aria-live="polite">
-						{active !== undefined && segments[active]
-							? describe(segments[active])
+						{active !== undefined && arcs[active]
+							? describe(arcs[active].segment)
 							: "点击圆弧查看起止时间"}
 					</div>
 					<section className="owrt-periods">

@@ -1,5 +1,35 @@
+import {
+	Activity,
+	Cpu,
+	LayoutDashboard,
+	Monitor,
+	Search,
+	Smartphone,
+	Users,
+	Wifi,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { DayPicker, OnlineClock } from "./OpenWrtClock";
+import { createPortal } from "react-dom";
+import {
+	DayPicker,
+	MissingDayClock,
+	OnlineClock,
+	PanelClock,
+} from "./OpenWrtClock";
+import {
+	Band,
+	elapsed,
+	Memory,
+	Meter,
+	NetworkPath,
+	pct,
+	rate,
+	Spark,
+	StatusCards,
+	size,
+	standard,
+	Throughput,
+} from "./OpenWrtOverview";
 import { OpenWrtWake, useWakeTargets } from "./OpenWrtWake";
 import styles from "./openwrt.css?inline";
 import {
@@ -11,25 +41,19 @@ import {
 	formatDuration,
 	formatLinkRate,
 	formatPercent,
-	formatRate,
 	formatSignal,
-	formatUptime,
 	percentOf,
 	signalQuality,
-	sparkArea,
 	sparkPath,
 } from "./openwrt-format";
 import type {
 	OpenWrtClient,
 	OpenWrtDashboardData,
-	OpenWrtInterface,
 	OpenWrtRadio,
 	OpenWrtTimeline,
 } from "./openwrt-types";
 
 const REFRESH_MS = 5000;
-const CHART_WIDTH = 640;
-const CHART_HEIGHT = 120;
 
 async function getJson<T>(path: string): Promise<T> {
 	const response = await fetch(path, {
@@ -44,380 +68,120 @@ function clientTraffic(client: OpenWrtClient): number {
 	return (client.rx_rate ?? 0) + (client.tx_rate ?? 0);
 }
 
-function StatusCard({
-	title,
-	value,
-	hint,
-	tone,
-}: {
-	title: string;
-	value: string;
-	hint?: string;
-	tone?: "good" | "warn" | "bad";
-}) {
+function Avatar({ client: c }: { client: OpenWrtClient }) {
+	const Icon =
+		c.kind === "wired" || /desktop|laptop|pc-/i.test(c.name)
+			? Monitor
+			: Smartphone;
 	return (
-		<div className="owrt-card" data-tone={tone}>
-			<span className="owrt-card-title">{title}</span>
-			<strong className="owrt-card-value">{value}</strong>
-			{hint && <span className="owrt-card-hint">{hint}</span>}
-		</div>
-	);
-}
-
-function PathNode({
-	title,
-	subtitle,
-	rate,
-	up,
-	kind,
-}: {
-	title: string;
-	subtitle: string;
-	rate?: string;
-	up: boolean;
-	kind: string;
-}) {
-	return (
-		<div className="owrt-node" data-kind={kind} data-up={up}>
-			<span className="owrt-node-title">{title}</span>
-			<span className="owrt-node-sub">{subtitle}</span>
-			{rate && <span className="owrt-node-rate">{rate}</span>}
-		</div>
-	);
-}
-
-function Throughput({ data }: { data: OpenWrtDashboardData }) {
-	const [mode, setMode] = useState("叠加");
-	const [source, setSource] = useState("");
-	const { down, up, max } = useMemo(() => {
-		const samples = (data.samples ?? []).flatMap<{
-			rx_rate: number;
-			tx_rate: number;
-		}>((point) =>
-			source ? (point.radios?.filter((r) => r.name === source) ?? []) : [point],
-		);
-		const downValues = samples.map((s) => s.rx_rate ?? 0);
-		const upValues = samples.map((s) => s.tx_rate ?? 0);
-		const peak = Math.max(1, ...downValues, ...upValues);
-		return { down: downValues, up: upValues, max: peak };
-	}, [data.samples, source]);
-	const empty = down.length === 0;
-	const height = mode === "叠加" ? CHART_HEIGHT : CHART_HEIGHT / 2 - 4;
-	const peakDown = mode === "叠加" ? max : Math.max(1, ...down);
-	const peakUp = mode === "叠加" ? max : Math.max(1, ...up);
-	return (
-		<section className="owrt-panel">
-			<header className="owrt-panel-head">
-				<h2>吞吐量</h2>
-				<span className="owrt-muted">最近 5 分钟</span>
-				<div className="owrt-filters">
-					<select
-						aria-label="吞吐量来源"
-						value={source}
-						onChange={(e) => setSource(e.target.value)}
-					>
-						<option value="">上行链路</option>
-						{data.radios?.map((r) => (
-							<option key={r.name} value={r.name}>
-								{bandLabel(r.band)} · {r.name}
-							</option>
-						))}
-					</select>
-					{["叠加", "镜像", "分开显示"].map((m) => (
-						<button
-							type="button"
-							key={m}
-							data-current={mode === m}
-							onClick={() => setMode(m)}
-						>
-							{m}
-						</button>
-					))}
-				</div>
-			</header>
-			{empty ? (
-				<p className="owrt-empty">暂无曲线数据</p>
-			) : (
-				<svg
-					className="owrt-chart"
-					viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-					preserveAspectRatio="none"
-					role="img"
-					aria-label="上下行速率曲线"
-				>
-					<path
-						d={sparkArea(down, CHART_WIDTH, height, peakDown)}
-						className="owrt-area down"
-					/>
-					<path
-						d={sparkPath(down, CHART_WIDTH, height, peakDown)}
-						className="owrt-line down"
-					/>
-					<path
-						transform={
-							mode === "镜像"
-								? "translate(0 64) scale(1 -1)"
-								: mode === "分开显示"
-									? "translate(0 64)"
-									: undefined
-						}
-						d={sparkPath(up, CHART_WIDTH, height, peakUp)}
-						className="owrt-line up"
-					/>
-				</svg>
-			)}
-			<footer className="owrt-legend">
-				<span>
-					<i className="owrt-dot down" /> 下行{" "}
-					{formatRate(down[down.length - 1])}
-				</span>
-				<span>
-					<i className="owrt-dot up" /> 上行 {formatRate(up[up.length - 1])}
-				</span>
-				<span className="owrt-muted">
-					峰值 {formatRate(empty ? undefined : Math.max(...down, ...up))}
-				</span>
-			</footer>
-		</section>
-	);
-}
-
-function Radios({
-	radios,
-	samples,
-}: {
-	radios: OpenWrtRadio[];
-	samples: OpenWrtDashboardData["samples"];
-}) {
-	if (radios.length === 0) {
-		return (
-			<section className="owrt-panel">
-				<header className="owrt-panel-head">
-					<h2>射频</h2>
-				</header>
-				<p className="owrt-empty">该节点没有上报无线射频</p>
-			</section>
-		);
-	}
-	return (
-		<section className="owrt-panel">
-			<header className="owrt-panel-head">
-				<h2>射频</h2>
-				<span className="owrt-muted">{radios.length} 个</span>
-			</header>
-			<ul className="owrt-list">
-				{radios.map((radio) => {
-					const points = samples.flatMap(
-						(s) => s.radios?.filter((r) => r.name === radio.name) ?? [],
-					);
-					const down = points.map((p) => p.rx_rate);
-					const up = points.map((p) => p.tx_rate);
-					const peak = Math.max(1, ...down, ...up);
-					return (
-						<li key={radio.name} className="owrt-row" data-up={radio.up}>
-							<div className="owrt-row-main">
-								<strong>{radio.ssid || radio.name}</strong>
-								<span className="owrt-muted">
-									{bandLabel(radio.band)} · {radio.name}
-								</span>
-							</div>
-							<div className="owrt-row-meta">
-								<span>信道 {radio.channel ? radio.channel : DASH}</span>
-								<span>频宽 {radio.width ? `${radio.width} MHz` : DASH}</span>
-								<span>
-									功率 {radio.tx_power ? `${radio.tx_power} dBm` : DASH}
-								</span>
-								<span>底噪 {formatSignal(radio.noise)}</span>
-								<span>终端 {radio.clients ?? 0}</span>
-								<span>空口 {formatPercent(radio.airtime)}</span>
-								<span>{radio.standard ? "802.11" + radio.standard : DASH}</span>
-								<span>
-									↓ {formatRate(radio.rx_rate)} ↑ {formatRate(radio.tx_rate)}
-								</span>
-							</div>
-							{points.length > 1 && (
-								<svg
-									role="img"
-									aria-label={radio.name + " 吞吐量"}
-									className="owrt-trend"
-									viewBox="0 0 320 48"
-									preserveAspectRatio="none"
-								>
-									<path
-										d={sparkPath(down, 320, 48, peak)}
-										className="owrt-line down"
-									/>
-									<path
-										d={sparkPath(up, 320, 48, peak)}
-										className="owrt-line up"
-									/>
-								</svg>
-							)}
-						</li>
-					);
-				})}
-			</ul>
-		</section>
-	);
-}
-
-function NetworkPath({
-	data,
-	name,
-}: {
-	data: OpenWrtDashboardData;
-	name: string;
-}) {
-	const interfaces = data.interfaces ?? [];
-	const wan = interfaces.find((item) => item.kind === "wan");
-	const gateway = interfaces.find((item) => item.kind === "gateway");
-	const ports = interfaces.filter((item) => item.kind === "port");
-	return (
-		<section className="owrt-panel">
-			<header className="owrt-panel-head">
-				<h2>网络路径</h2>
-				<span className="owrt-muted">
-					{!data.live || !data.complete
-						? "上行状态未知"
-						: data.internet
-							? "上行链路已连接"
-							: "上行链路未连接"}
-				</span>
-			</header>
-			<div className="owrt-path">
-				<PathNode
-					kind="internet"
-					title="互联网"
-					subtitle={data.wan_ip || DASH}
-					rate={
-						wan
-							? `↓ ${formatRate(wan.rx_rate)} ↑ ${formatRate(wan.tx_rate)}`
-							: undefined
-					}
-					up={data.internet}
-				/>
-				<PathNode
-					kind="gateway"
-					title="网关"
-					subtitle={data.gateway || DASH}
-					rate={gateway?.mac ? gateway.mac : undefined}
-					up={gateway ? gateway.up : false}
-				/>
-				<PathNode
-					kind="router"
-					title={name}
-					subtitle={data.system?.model || DASH}
-					rate={`${data.online_clients} 台在线`}
-					up={data.available}
-				/>
-				{(data.radios ?? []).map((radio) => (
-					<PathNode
-						key={radio.name}
-						kind="wifi"
-						title={`${bandLabel(radio.band)}`}
-						subtitle={radio.ssid || radio.name}
-						rate={`${radio.clients ?? 0} 台 · ↓ ${formatRate(radio.rx_rate)}`}
-						up={radio.up}
-					/>
-				))}
-				{ports.map((port: OpenWrtInterface) => (
-					<PathNode
-						key={port.name}
-						kind="port"
-						title={port.name}
-						subtitle={port.link || DASH}
-						rate={
-							port.up
-								? "↓ " +
-									formatRate(port.tx_rate) +
-									" ↑ " +
-									formatRate(port.rx_rate)
-								: "未连接"
-						}
-						up={port.up}
-					/>
-				))}
-			</div>
-		</section>
+		<span
+			className="owrt-avatar"
+			style={{
+				color:
+					"hsl(" +
+					(((Number.parseInt(c.mac.slice(-4).replace(":", ""), 16) || 0) *
+						137) %
+						360) +
+					" 52% 76%)",
+			}}
+		>
+			<Icon size={17} />
+		</span>
 	);
 }
 
 function SystemPanel({ data }: { data: OpenWrtDashboardData }) {
-	const system = data.system;
-	if (!system) {
+	const s = data.system;
+	if (!s)
 		return (
 			<section className="owrt-panel">
-				<header className="owrt-panel-head">
-					<h2>系统</h2>
-				</header>
+				<h2>
+					<Cpu />
+					系统
+				</h2>
 				<p className="owrt-empty">暂无系统数据</p>
 			</section>
 		);
-	}
-	const memory = percentOf(system.mem_used, system.mem_total);
+	const used = percentOf(s.mem_used, s.mem_total);
+	const samples = (data.samples ?? []).flatMap((p) => p.cpu ?? []);
 	return (
-		<section className="owrt-panel">
+		<section className="owrt-panel owrt-sys">
 			<header className="owrt-panel-head">
-				<h2>系统</h2>
-				<span className="owrt-muted">运行 {formatUptime(system.uptime)}</span>
+				<h2>
+					<Cpu />
+					系统
+				</h2>
+				<span className="owrt-muted">已运行 {elapsed(s.uptime)}</span>
 			</header>
-			<div className="owrt-kv">
-				<span>固件</span>
-				<strong>{system.firmware || DASH}</strong>
-				<span>内核</span>
-				<strong>{system.kernel || DASH}</strong>
-				<span>负载</span>
-				<strong>
-					{system.load1?.toFixed(2) ?? DASH} /{" "}
-					{system.load5?.toFixed(2) ?? DASH} /{" "}
-					{system.load15?.toFixed(2) ?? DASH}
-				</strong>
-				<span>温度</span>
-				<strong>
-					{system.temperature === undefined
-						? DASH
-						: `${system.temperature.toFixed(1)} °C`}
-				</strong>
-				<span>内存</span>
-				<strong>
-					{formatBytes(system.mem_used)} / {formatBytes(system.mem_total)}
-					{memory === null ? "" : `（${formatPercent(memory)}）`}
-				</strong>
+			<h4>CPU</h4>
+			<strong>{pct(s.cpu ?? 0)}</strong>
+			<div>
+				平均负载{" "}
+				{[s.load1, s.load5, s.load15]
+					.map((v) => (v ?? 0).toFixed(2))
+					.join(" · ")}
 			</div>
-			<div className="owrt-cores">
-				{(system.cpu_cores ?? []).map((usage, index) => (
-					<div key={index} className="owrt-core">
-						<span>CPU{index}</span>
-						<div className="owrt-bar">
-							<i style={{ width: `${Math.min(100, Math.max(0, usage))}%` }} />
-						</div>
-						<span>{formatPercent(usage)}</span>
+			<div>
+				温度 {s.temperature == null ? DASH : Math.round(s.temperature) + " °C"}
+			</div>
+			<div className="owrt-cpu">
+				<Spark cpu values={samples} />
+				{s.cpu_cores?.map((v, i) => (
+					<div key={i} title={"CPU" + i + " " + pct(v)}>
+						<span style={{ height: pct(v) }} />
 					</div>
 				))}
 			</div>
-			<ul className="owrt-list">
-				{(system.mounts ?? []).map((mount) => {
-					const used = percentOf(mount.used, mount.total);
-					return (
-						<li key={mount.mount} className="owrt-row">
-							<div className="owrt-row-main">
-								<strong>{mount.mount}</strong>
-								<span className="owrt-muted">{mount.filesystem || DASH}</span>
-							</div>
-							<div className="owrt-row-meta">
-								<span>
-									{formatBytes(mount.used)} / {formatBytes(mount.total)}
-								</span>
-								<span>{used === null ? DASH : formatPercent(used)}</span>
-							</div>
-						</li>
-					);
-				})}
-			</ul>
+			<div className="owrt-row-main">
+				<small>最近 5 分钟</small>
+				<small>每核</small>
+			</div>
+			<h4>内存</h4>
+			<div className="owrt-row-main">
+				<strong>可用 {used == null ? DASH : pct(100 - used)}</strong>
+				<code>
+					{size(s.mem_total ? s.mem_total - (s.mem_used ?? 0) : undefined)} /{" "}
+					{size(s.mem_total)}
+				</code>
+			</div>
+			<Memory data={data} />
+			<div className="owrt-ram">
+				<span>
+					已用 <b>{size(s.mem_used)}</b>
+				</span>
+				<span>
+					缓存（可回收） <b>{size(s.mem_cache)}</b>
+				</span>
+				<span>
+					空闲 <b>{size(s.mem_free)}</b>
+				</span>
+			</div>
+			<h4>存储</h4>
+			{s.mounts?.map((m) => (
+				<div key={m.mount}>
+					<div className="owrt-row-main">
+						<b title={m.filesystem}>
+							{m.mount === "/overlay"
+								? "Root（overlay）"
+								: m.mount === "/tmp"
+									? "临时（RAM）"
+									: m.mount}
+						</b>
+						<code>
+							已用 {size(m.used)} / 共 {size(m.total)}
+						</code>
+					</div>
+					<Meter value={percentOf(m.used, m.total)} />
+				</div>
+			))}
+			<footer>
+				{s.firmware || DASH}
+				<br />
+				内核 {s.kernel || DASH}
+			</footer>
 		</section>
 	);
 }
-
 function TopTalkers({ clients }: { clients: OpenWrtClient[] }) {
 	const ranked = useMemo(() => {
 		const withTraffic = clients
@@ -434,40 +198,31 @@ function TopTalkers({ clients }: { clients: OpenWrtClient[] }) {
 	return (
 		<section className="owrt-panel">
 			<header className="owrt-panel-head">
-				<h2>流量大户</h2>
-				<span className="owrt-muted">实时速率占比</span>
+				<h2>
+					<Activity />
+					流量大户
+				</h2>
 			</header>
-			{ranked.items.length === 0 ? (
-				<p className="owrt-empty">固件未提供按设备的流量统计</p>
-			) : (
-				<ul className="owrt-list">
-					{ranked.items.map(({ client, total }) => (
-						<li key={client.mac} className="owrt-row">
-							<div className="owrt-row-main">
-								<strong>{client.name || client.mac}</strong>
-								<span className="owrt-muted">{client.connection || DASH}</span>
-							</div>
-							<div className="owrt-row-meta">
-								<span>
-									↓ {formatRate(client.rx_rate)} ↑ {formatRate(client.tx_rate)}
-								</span>
-								<span>
-									{ranked.sum > 0
-										? formatPercent((total / ranked.sum) * 100)
-										: DASH}
-								</span>
-							</div>
-							<div className="owrt-bar">
-								<i
-									style={{
-										width: `${ranked.sum > 0 ? Math.round((total / ranked.sum) * 100) : 0}%`,
-									}}
-								/>
-							</div>
-						</li>
-					))}
-				</ul>
+			{!ranked.items.length && (
+				<p className="owrt-empty">暂无按设备的流量统计</p>
 			)}
+			{ranked.items.map(({ client: c, total }, i) => {
+				const share = percentOf(total, ranked.sum);
+				return (
+					<div className="owrt-ranked" key={c.mac}>
+						{i + 1}
+						<Avatar client={c} />
+						<div>
+							<strong>{c.name || c.mac}</strong>
+							<Meter value={share} />
+							<small>
+								<b>{rate(total)}</b>　{pct(share)}　↓ {rate(c.rx_rate)} ↑{" "}
+								{rate(c.tx_rate)}
+							</small>
+						</div>
+					</div>
+				);
+			})}
 		</section>
 	);
 }
@@ -476,41 +231,91 @@ function Ssids({ radios }: { radios: OpenWrtRadio[] }) {
 	return (
 		<section className="owrt-panel">
 			<header className="owrt-panel-head">
-				<h2>无线网络</h2>
-				<span className="owrt-muted">{radios.length} 个</span>
+				<h2>
+					<Wifi />
+					无线网络
+				</h2>
 			</header>
-			{radios.length === 0 ? (
-				<p className="owrt-empty">没有无线网络</p>
-			) : (
-				<ul className="owrt-list">
-					{radios.map((radio) => (
-						<li key={radio.name} className="owrt-row">
-							<div className="owrt-row-main">
-								<strong>{radio.ssid || DASH}</strong>
-								<span className="owrt-muted">
-									{bandLabel(radio.band)} · {radio.encryption || DASH}
-								</span>
-							</div>
-							<div className="owrt-row-meta">
-								<span>{radio.clients ?? 0} 台</span>
-								<span>
-									累计{" "}
-									{formatBytes((radio.rx_total ?? 0) + (radio.tx_total ?? 0))}
-								</span>
-							</div>
-						</li>
-					))}
-				</ul>
-			)}
+			{!radios.length && <p className="owrt-empty">没有无线网络</p>}
+			{radios.map((r) => (
+				<div
+					key={r.name}
+					className="owrt-ssid"
+					title={"累计 " + formatBytes((r.rx_total ?? 0) + (r.tx_total ?? 0))}
+				>
+					<div>
+						<strong>{r.ssid || r.name}</strong>
+						<Band band={r.band} /> {r.encryption || DASH}
+					</div>
+					<div>
+						<strong>{r.clients ?? 0}</strong>
+						{!r.up
+							? "已下线"
+							: !r.clients
+								? "空闲"
+								: "↓ " + rate(r.rx_rate ?? 0)}
+					</div>
+				</div>
+			))}
 		</section>
 	);
 }
 
+function focusSearch() {
+	const input = document.getElementById("owrt-client-search");
+	input?.scrollIntoView?.({ block: "center" });
+	input?.focus();
+}
+
+function Toolbar({
+	data,
+	refresh,
+}: {
+	data: OpenWrtDashboardData;
+	refresh: () => void;
+}) {
+	const host = document.getElementById("owrt-toolbar");
+	useEffect(() => {
+		function shortcut(e: KeyboardEvent) {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+				e.preventDefault();
+				focusSearch();
+			}
+		}
+		window.addEventListener("keydown", shortcut);
+		return () => window.removeEventListener("keydown", shortcut);
+	}, []);
+	const controls = (
+		<div className="owrt-controls">
+			<button type="button" onClick={focusSearch}>
+				<Search size={14} />
+				搜索客户端<kbd>Ctrl K</kbd>
+			</button>
+			<button
+				type="button"
+				onClick={refresh}
+				title={"更新 " + formatClockTime(data.at, data.timezone)}
+			>
+				<i
+					className={
+						"owrt-dot " + (data.live && data.complete ? "online" : "offline")
+					}
+				/>
+				刷新
+			</button>
+			{data.system && (
+				<span>
+					<b>{data.system.hostname}</b> · {data.system.model}
+				</span>
+			)}
+		</div>
+	);
+	return host ? createPortal(controls, host) : controls;
+}
 function ClientDrawer({
 	date,
 	today,
 	onDate,
-	now,
 	stale,
 	serverId,
 	client,
@@ -523,7 +328,6 @@ function ClientDrawer({
 	date: string;
 	today: string;
 	onDate: (date: string) => void;
-	now: number;
 	stale: boolean;
 	client: OpenWrtClient;
 	timezone: string;
@@ -592,6 +396,7 @@ function ClientDrawer({
 		>
 			<div className="owrt-drawer-body">
 				<header className="owrt-drawer-head">
+					<Avatar client={client} />
 					<div>
 						<h2>{client.name || client.mac}</h2>
 						<p className="owrt-muted">{client.mac}</p>
@@ -617,7 +422,7 @@ function ClientDrawer({
 				</div>
 				{error && <p role="alert">{error}</p>}
 				{day ? (
-					<OnlineClock key={day.date} day={day} timezone={timezone} now={now} />
+					<OnlineClock key={day.date} day={day} timezone={timezone} />
 				) : (
 					<p className="owrt-empty">正在加载在线时钟…</p>
 				)}
@@ -673,10 +478,7 @@ function ClientDrawer({
 						{stale
 							? "未知"
 							: client.online
-								? "↓ " +
-									formatRate(client.rx_rate) +
-									" ↑ " +
-									formatRate(client.tx_rate)
+								? "↓ " + rate(client.rx_rate) + " ↑ " + rate(client.tx_rate)
 								: "离线"}
 					</strong>
 					<span>累计流量</span>
@@ -717,6 +519,8 @@ export function OpenWrtDashboard({
 	const [date, setDate] = useState("");
 	const [sort, setSort] = useState("traffic");
 	const [kind, setKind] = useState("");
+	const [customize, setCustomize] = useState(false);
+	const [hidden, setHidden] = useState<string[]>([]);
 	const [refresh, setRefresh] = useState(0);
 
 	useEffect(() => {
@@ -811,351 +615,420 @@ export function OpenWrtDashboard({
 		timeZone: data.timezone,
 	}).format(new Date(now * 1000));
 	const stale = !!error || !data.live || !data.complete;
-	const memory = data.system
-		? percentOf(data.system.mem_used, data.system.mem_total)
-		: null;
-	const disk =
-		data.system?.mounts?.find((m) => m.mount === "/overlay") ??
-		data.system?.mounts?.find((m) => m.mount === "/") ??
-		data.system?.mounts?.[0];
-	const storage = disk ? percentOf(disk.used, disk.total) : null;
-	const weakest = (data.clients ?? [])
-		.filter((client) => client.online && client.signal !== undefined)
-		.sort((a, b) => (a.signal ?? -200) - (b.signal ?? -200))[0];
-
+	const radios = [...(data.radios ?? [])].sort((a, b) =>
+		(a.band || "").localeCompare(b.band || ""),
+	);
+	const peak = Math.max(
+		0,
+		...clients.filter((c) => c.online).map(clientTraffic),
+	);
+	const issues = data.alerts?.length || 0;
+	const status = stale
+		? "状态未知"
+		: issues
+			? issues + " 项需要关注"
+			: data.internet
+				? "一切正常"
+				: "互联网异常";
 	return (
-		<section className="owrt">
-			<style>{styles}</style>
-			{error && (
-				<p className="owrt-banner" role="alert">
-					刷新失败，显示上次数据 · {error}
-				</p>
-			)}
-			{!data.complete && (
-				<p className="owrt-banner" role="status">
-					数据未知：{data.error || "最近一次采集失败"}
-					。以下为最后一次成功采集的快照。
-				</p>
-			)}
-			{!data.live && data.complete && (
-				<p className="owrt-banner" role="status">
-					节点已超过 20 秒没有上报，实时数据可能过期。
-				</p>
-			)}
-			{(data.alerts ?? []).length > 0 && (
-				<ul className="owrt-alerts">
-					{data.alerts.map((alert, index) => (
-						<li
-							key={`${alert.key}-${alert.target ?? index}`}
-							data-level={alert.level}
-						>
-							{alert.key === "cpu_high" &&
-								`CPU 使用率 ${formatPercent(alert.value)}`}
-							{alert.key === "memory_high" &&
-								`内存使用率 ${formatPercent(alert.value)}`}
-							{alert.key === "storage_high" &&
-								`存储 ${alert.target} 使用率 ${formatPercent(alert.value)}`}
-							{alert.key === "wan_down" && "互联网连接不可用"}
-							{alert.key === "radio_down" && `射频 ${alert.target} 未启用`}
-							{alert.key === "collect_failed" && "采集失败，数据未知"}
-						</li>
-					))}
-				</ul>
-			)}
-
-			<section className="owrt-hero">
-				<div>
-					<h2>{data.system?.hostname || name}</h2>
-					<p className="owrt-muted">
-						{data.system?.model || DASH} · 固件 {data.system?.firmware || DASH}{" "}
-						· 内核 {data.system?.kernel || DASH}
+		<PanelClock now={data.now} timezone={data.timezone}>
+			<section className="owrt">
+				<Toolbar data={data} refresh={() => setRefresh((v) => v + 1)} />
+				<style>{styles}</style>
+				{error && (
+					<p className="owrt-banner" role="alert">
+						刷新失败，显示上次数据 · {error}
 					</p>
-				</div>
-				<div className="owrt-chips">
-					<button type="button" onClick={() => setRefresh((v) => v + 1)}>
-						刷新
-					</button>
-					<span
-						className="owrt-chip"
-						data-tone={data.internet ? "good" : "bad"}
+				)}
+				{!data.complete && (
+					<p className="owrt-banner" role="status">
+						数据未知：{data.error || "最近一次采集失败"}
+						。以下为最后一次成功采集的快照。
+					</p>
+				)}
+				{!data.live && data.complete && (
+					<p className="owrt-banner" role="status">
+						节点已超过 20 秒没有上报，实时数据可能过期。
+					</p>
+				)}
+				{(data.alerts ?? []).length > 0 && (
+					<ul className="owrt-alerts">
+						{data.alerts.map((alert, index) => (
+							<li
+								key={`${alert.key}-${alert.target ?? index}`}
+								data-level={alert.level}
+							>
+								{alert.key === "cpu_high" &&
+									`CPU 使用率 ${formatPercent(alert.value)}`}
+								{alert.key === "memory_high" &&
+									`内存使用率 ${formatPercent(alert.value)}`}
+								{alert.key === "storage_high" &&
+									`存储 ${alert.target} 使用率 ${formatPercent(alert.value)}`}
+								{alert.key === "wan_down" && "互联网连接不可用"}
+								{alert.key === "radio_down" && `射频 ${alert.target} 未启用`}
+								{alert.key === "collect_failed" && "采集失败，数据未知"}
+							</li>
+						))}
+					</ul>
+				)}
+
+				<section
+					className="owrt-hero"
+					data-warn={stale || !!issues || !data.internet}
+				>
+					<span className="owrt-beacon" />
+					<div>
+						<h2>{status}</h2>
+						<p className="owrt-muted">
+							{data.system?.model || DASH} · {data.system?.hostname || name} ·{" "}
+							{data.online_clients} 个客户端
+						</p>
+					</div>
+					<button
+						type="button"
+						onClick={() => setCustomize(!customize)}
+						aria-expanded={customize}
 					>
-						{stale ? "状态未知" : data.internet ? "互联网正常" : "互联网异常"}
-					</span>
-					<span className="owrt-chip">{data.online_clients} 台在线</span>
-					<span className="owrt-chip">{data.offline_clients} 台离线</span>
-					<span className="owrt-chip">
-						运行 {formatUptime(data.system?.uptime)}
-					</span>
-					<span className="owrt-chip">
-						更新 {data.at ? formatClockTime(data.at, data.timezone) : DASH}
-					</span>
-				</div>
-			</section>
-
-			{wake.items.length > 0 && (
-				<OpenWrtWake wake={wake} data={data} stale={!!error} />
-			)}
-			<div className="owrt-cards">
-				<StatusCard
-					title="下行"
-					value={formatRate(data.rx_rate)}
-					hint="互联网入口"
-				/>
-				<StatusCard
-					title="上行"
-					value={formatRate(data.tx_rate)}
-					hint="互联网出口"
-				/>
-				<StatusCard
-					title="CPU"
-					value={formatPercent(data.system?.cpu)}
-					hint={`负载 ${data.system?.load1?.toFixed(2) ?? DASH}`}
-					tone={(data.system?.cpu ?? 0) >= 90 ? "warn" : undefined}
-				/>
-				<StatusCard
-					title="内存"
-					value={memory === null ? DASH : formatPercent(memory)}
-					hint={`${formatBytes(data.system?.mem_used)} / ${formatBytes(data.system?.mem_total)}`}
-					tone={(memory ?? 0) >= 90 ? "warn" : undefined}
-				/>
-				<StatusCard
-					title="存储"
-					value={storage === null ? DASH : formatPercent(storage)}
-					hint={disk?.mount ?? DASH}
-					tone={(storage ?? 0) >= 90 ? "warn" : undefined}
-				/>
-				<StatusCard
-					title="无线"
-					value={`${(data.radios ?? []).filter((radio) => radio.up).length} / ${(data.radios ?? []).length}`}
-					hint={`最弱信号 ${formatSignal(weakest?.signal)}`}
-				/>
-			</div>
-
-			<NetworkPath data={data} name={name} />
-
-			<div className="owrt-split owrt-charts">
-				<Throughput data={data} />
-				<Radios radios={data.radios ?? []} samples={data.samples ?? []} />
-			</div>
-
-			<div className="owrt-split">
-				<section className="owrt-panel">
-					<header className="owrt-panel-head">
-						<h2>客户端</h2>
-						<DayPicker
-							today={today}
-							keep={data.retention_days}
-							value={date}
-							onChange={setDate}
-						/>
-						<span className="owrt-muted">{data.timezone} · 24 小时</span>
-					</header>
-					<header className="owrt-panel-head">
-						<div className="owrt-filters">
-							{(["all", "online", "offline"] as const).map((value) => (
-								<button
-									key={value}
-									type="button"
-									data-current={filter === value}
-									onClick={() => setFilter(value)}
-								>
-									{value === "all"
-										? "全部"
-										: value === "online"
-											? "在线"
-											: "离线"}
-								</button>
-							))}
-							<select
-								aria-label="连接筛选"
-								value={kind}
-								onChange={(e) => setKind(e.target.value)}
+						<LayoutDashboard size={14} />
+						自定义
+					</button>
+				</section>
+				{customize && (
+					<div className="owrt-filters">
+						{["概览", "网络路径", "吞吐量与射频", "系统与排行"].map((title) => (
+							<button
+								type="button"
+								key={title}
+								data-current={!hidden.includes(title)}
+								onClick={() =>
+									setHidden((v) =>
+										v.includes(title)
+											? v.filter((t) => t !== title)
+											: [...v, title],
+									)
+								}
 							>
-								<option value="">所有网络</option>
-								<option value="wifi">Wi-Fi</option>
-								<option value="wired">有线</option>
-								{Array.from(
-									new Set(
-										(data.radios ?? []).map((r) => r.band).filter(Boolean),
-									),
-								).map((b) => (
-									<option key={b} value={b}>
-										{bandLabel(b)}
-									</option>
+								{title}
+							</button>
+						))}
+					</div>
+				)}
+				{!hidden.includes("概览") && (
+					<StatusCards data={data} radios={radios} />
+				)}
+				{!hidden.includes("网络路径") && (
+					<NetworkPath data={data} name={name} radios={radios} stale={stale} />
+				)}
+				{!hidden.includes("吞吐量与射频") && (
+					<Throughput data={data} radios={radios} />
+				)}
+				{wake.items.length > 0 && (
+					<OpenWrtWake wake={wake} data={data} stale={!!error} />
+				)}
+				<div className="owrt-split">
+					<section className="owrt-panel owrt-clients">
+						<header className="owrt-panel-head">
+							<h2>
+								<Users />
+								客户端
+							</h2>
+							<div className="owrt-filters owrt-tabs owrt-states">
+								{(["all", "online", "offline"] as const).map((value) => (
+									<button
+										key={value}
+										type="button"
+										aria-pressed={filter === value}
+										data-current={filter === value}
+										onClick={() => setFilter(value)}
+									>
+										{value === "all"
+											? "全部"
+											: value === "online"
+												? "在线"
+												: "离线"}
+										<small aria-hidden="true">
+											{value === "all"
+												? data.clients?.length
+												: value === "online"
+													? data.online_clients
+													: data.offline_clients}
+										</small>
+									</button>
 								))}
-							</select>
-							<select
-								aria-label="设备排序"
-								value={sort}
-								onChange={(e) => setSort(e.target.value)}
-							>
-								<option value="traffic">实时流量</option>
-								<option value="duration">当日在线</option>
-								<option value="seen">最后在线</option>
-								<option value="name">设备名称</option>
-							</select>
-							<input
-								type="search"
-								value={search}
-								placeholder="搜索名称 / MAC / IP"
-								onChange={(event) => setSearch(event.target.value)}
-								aria-label="搜索客户端"
+							</div>
+							<div className="owrt-filters owrt-tabs owrt-kinds">
+								{["wifi", "wired"].map((k) => (
+									<button
+										key={k}
+										type="button"
+										aria-pressed={kind === k}
+										data-current={kind === k}
+										onClick={() => setKind((v) => (v === k ? "" : k))}
+									>
+										{k === "wifi" ? "Wi-Fi" : "有线"}
+										<small aria-hidden="true">
+											{
+												(data.clients ?? []).filter(
+													(c) =>
+														c.kind === k &&
+														(filter === "all" ||
+															c.online === (filter === "online")),
+												).length
+											}
+										</small>
+									</button>
+								))}
+							</div>
+						</header>
+						<div className="owrt-tools">
+							<div className="owrt-filters">
+								<label>
+									<Search size={14} />
+									<input
+										type="search"
+										id="owrt-client-search"
+										placeholder="按名称、地址、SSID…筛选"
+										aria-label="搜索客户端"
+										value={search}
+										onChange={(e) => setSearch(e.target.value)}
+									/>
+								</label>
+								<select
+									aria-label="连接筛选"
+									value={kind}
+									onChange={(e) => setKind(e.target.value)}
+								>
+									<option value="">所有网络</option>
+									<option value="wifi">Wi-Fi</option>
+									<option value="wired">有线</option>
+									{Array.from(
+										new Set(
+											(data.radios ?? []).map((r) => r.band).filter(Boolean),
+										),
+									).map((b) => (
+										<option key={b} value={b}>
+											{bandLabel(b)}
+										</option>
+									))}
+								</select>
+								<select
+									aria-label="设备排序"
+									value={sort}
+									onChange={(e) => setSort(e.target.value)}
+								>
+									<option value="traffic">实时流量</option>
+									<option value="duration">当日在线</option>
+									<option value="seen">最后在线</option>
+									<option value="name">设备名称</option>
+								</select>
+							</div>
+							<DayPicker
+								today={today}
+								keep={data.retention_days}
+								value={date}
+								onChange={setDate}
 							/>
 						</div>
-					</header>
-					<div className="owrt-legend">
-						<span>
-							<i className="owrt-dot online" /> 在线
-						</span>
-						<span>
-							<i className="owrt-dot offline" /> 离线
-						</span>
-						<span>
-							<i className="owrt-dot unknown" /> 未知
-						</span>
-						{stale && <span>以下为最后已知状态</span>}
-					</div>
-					{[true, false].map((online) => {
-						const group = clients.filter((c) => c.online === online);
-						if (filter !== "all" && online !== (filter === "online"))
-							return null;
-						return (
-							<section key={String(online)} className="owrt-group">
-								<h3>
-									<i
-										className={"owrt-dot " + (online ? "online" : "offline")}
-									/>
-									{online ? "在线设备" : "离线设备"} <span>{group.length}</span>
-								</h3>
-								{!group.length && (
-									<p className="owrt-empty">没有符合条件的设备</p>
-								)}
-								{group.map((c) => {
-									const quality = signalQuality(c.signal);
-									const day =
-										c.day?.date === (date || today) ? c.day : undefined;
-									const open = () => setSelected(c.mac);
-									return (
-										<article key={c.mac} className="owrt-device">
-											<div>
+						{stale && <span className="owrt-muted">以下为最后已知状态</span>}
+						{[true, false].map((online) => {
+							const group = clients.filter((c) => c.online === online);
+							if (filter !== "all" && online !== (filter === "online"))
+								return null;
+							return (
+								<section key={String(online)} className="owrt-group">
+									<h3>
+										{online ? "在线设备" : "离线设备"}{" "}
+										<span>{group.length}</span>
+									</h3>
+									{group.length > 0 && (
+										<div className="owrt-columns">
+											<span>设备</span>
+											<span>信号强度</span>
+											<span>网络</span>
+											<span>链路速率</span>
+											<span>实时 {sort === "traffic" && <b>↓</b>}</span>
+											<span>体验</span>
+											<span>{online ? "在线" : "离线"}</span>
+											<span>在线时钟</span>
+										</div>
+									)}
+									{!group.length && (
+										<p className="owrt-empty">没有符合条件的设备</p>
+									)}
+									{group.map((c) => {
+										const day =
+											c.day?.date === (date || today) ? c.day : undefined;
+										const open = () => setSelected(c.mac);
+										const wifi = radios.find((r) => r.name === c.radio);
+										const quality = signalQuality(c.signal);
+										const total =
+											c.rx_rate == null && c.tx_rate == null
+												? undefined
+												: clientTraffic(c);
+										const since = online ? c.online_since : c.last_seen;
+										return (
+											<article key={c.mac} className="owrt-device">
+												<div className="owrt-id">
+													<Avatar client={c} />
+													<div>
+														<button
+															type="button"
+															className="owrt-link"
+															onClick={open}
+														>
+															{c.name || c.mac}
+														</button>
+														<code title={c.mac}>{c.ip || c.mac}</code>
+													</div>
+												</div>
+												<div className="owrt-signal" data-tone={quality.tone}>
+													{online && c.signal != null && (
+														<span aria-hidden="true">
+															{[-90, -77, -67, -55].map((v) => (
+																<i key={v} data-on={(c.signal ?? -120) >= v} />
+															))}
+														</span>
+													)}
+													{online ? formatSignal(c.signal) : "离线"}
+												</div>
+												<div>
+													<strong>
+														{c.ssid || c.port || c.connection || DASH}
+													</strong>
+													<small>
+														{c.kind === "wired" ? (
+															"有线"
+														) : (
+															<>
+																<Band band={c.band} /> {standard(wifi)}
+															</>
+														)}
+													</small>
+												</div>
+												<div>
+													<b>
+														{online && c.link_rate
+															? "↓ " + rate(c.link_rate / 8)
+															: DASH}
+													</b>
+													{wifi?.width && online ? (
+														<small>{wifi.width} MHz</small>
+													) : null}
+												</div>
+												<div>
+													{online ? (
+														<>
+															<b>{stale ? "数据未知" : rate(total)}</b>
+															{!stale && total != null && (
+																<>
+																	<Meter value={percentOf(total, peak)} />
+																	<small>
+																		{total
+																			? "↓ " +
+																				rate(c.rx_rate) +
+																				" ↑ " +
+																				rate(c.tx_rate)
+																			: "空闲"}
+																	</small>
+																</>
+															)}
+														</>
+													) : (
+														<>
+															<b>最后在线</b>
+															<small>
+																{formatDateTime(c.last_seen, data.timezone)}
+															</small>
+														</>
+													)}
+												</div>
+												<div className="owrt-quality">
+													{online && c.quality != null && <b>{c.quality}</b>}
+													<div>
+														{online ? quality.label : DASH}
+														{online && c.retries != null && (
+															<small>重试 {c.retries}</small>
+														)}
+													</div>
+												</div>
+												<div className="owrt-connected">
+													{online
+														? elapsed(
+																since
+																	? (data.covered_until || data.at) - since
+																	: undefined,
+															)
+														: "已离线 " +
+															elapsed(
+																since
+																	? (stale
+																			? data.covered_until || data.at
+																			: now) - since
+																	: undefined,
+															)}
+													<div className="owrt-device-action">
+														{wake.addButton(c)}
+													</div>
+												</div>
 												<button
 													type="button"
-													className="owrt-link"
+													className="owrt-dial"
 													onClick={open}
+													aria-label={"查看在线时段 " + (c.name || c.mac)}
+													title={
+														(date || today) +
+														" · 累计在线 " +
+														formatDuration(
+															day?.summary.online_seconds ??
+																(date ? null : c.today_online_seconds),
+														)
+													}
 												>
-													{c.name || c.mac}
+													{day ? (
+														<OnlineClock
+															day={day}
+															timezone={data.timezone}
+															small
+														/>
+													) : (
+														<MissingDayClock />
+													)}
 												</button>
-												<span>{c.ip || DASH}</span>
-												{c.name && <small>{c.mac}</small>}
-											</div>
-											<div>
-												<strong>
-													{c.ssid || c.port || c.connection || DASH}
-												</strong>
-												<span>
-													{c.kind === "wired" ? "有线" : bandLabel(c.band)}{" "}
-													{online && formatLinkRate(c.link_rate)}
-												</span>
-												{online && c.signal !== undefined && (
-													<span data-tone={quality.tone}>
-														{formatSignal(c.signal)} · {quality.label}
-													</span>
-												)}
-											</div>
-											<div>
-												{online ? (
-													<>
-														<strong>
-															{stale
-																? "数据未知"
-																: "↓ " + formatRate(c.rx_rate)}
-														</strong>
-														<span>
-															{!stale && "↑ " + formatRate(c.tx_rate)}
-														</span>
-														<small>
-															已连接{" "}
-															{formatDuration(
-																c.online_since
-																	? (data.covered_until || data.at) -
-																			c.online_since
-																	: null,
-															)}
-														</small>
-													</>
-												) : (
-													<>
-														<strong>最后在线</strong>
-														<span>
-															{formatDateTime(c.last_seen, data.timezone)}
-														</span>
-														<small>
-															已离线{" "}
-															{formatDuration(
-																c.last_seen
-																	? (data.covered_until || data.at) -
-																			c.last_seen
-																	: null,
-															)}
-														</small>
-													</>
-												)}
-											</div>
-											<button
-												type="button"
-												className="owrt-dial"
-												onClick={open}
-												aria-label={"查看在线时段 " + (c.name || c.mac)}
-											>
-												{day ? (
-													<OnlineClock
-														day={day}
-														timezone={data.timezone}
-														small
-														now={now}
-													/>
-												) : c.day ? (
-													"加载中"
-												) : (
-													formatDuration(c.today_online_seconds)
-												)}
-											</button>
-											<div className="owrt-device-action">
-												{wake.addButton(c)}
-											</div>
-										</article>
-									);
-								})}
-							</section>
-						);
-					})}
-				</section>
-				<div className="owrt-side">
-					<SystemPanel data={data} />
-					<TopTalkers clients={stale ? [] : (data.clients ?? [])} />
-					<Ssids radios={data.radios ?? []} />
+											</article>
+										);
+									})}
+								</section>
+							);
+						})}
+					</section>
+					{!hidden.includes("系统与排行") && (
+						<div className="owrt-side">
+							<SystemPanel data={data} />
+							<TopTalkers clients={stale ? [] : (data.clients ?? [])} />
+							<Ssids radios={radios} />
+						</div>
+					)}
 				</div>
-			</div>
 
-			{!wake.items.length && (
-				<OpenWrtWake wake={wake} data={data} stale={!!error} />
-			)}
-			{current && (
-				<ClientDrawer
-					wake={wake}
-					serverId={serverId}
-					client={current}
-					key={current.mac}
-					now={now}
-					today={today}
-					date={date}
-					onDate={setDate}
-					stale={stale}
-					timezone={data.timezone}
-					retentionDays={data.retention_days}
-					onClose={() => setSelected(null)}
-				/>
-			)}
-		</section>
+				{!wake.items.length && (
+					<OpenWrtWake wake={wake} data={data} stale={!!error} />
+				)}
+				{current && (
+					<ClientDrawer
+						wake={wake}
+						serverId={serverId}
+						client={current}
+						key={current.mac}
+						today={today}
+						date={date}
+						onDate={setDate}
+						stale={stale}
+						timezone={data.timezone}
+						retentionDays={data.retention_days}
+						onClose={() => setSelected(null)}
+					/>
+				)}
+			</section>
+		</PanelClock>
 	);
 }

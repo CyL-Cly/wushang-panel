@@ -316,7 +316,15 @@ export default function Panel({
 							<ArrowLeft />
 						</button>
 					)}
-					<h1>{pages[page]}</h1>
+					{page === 5 && openwrt && current && view === "仪表盘" ? (
+						<Tabs
+							items={["仪表盘", "监控详情"]}
+							current={view}
+							choose={setView}
+						/>
+					) : (
+						<h1>{pages[page]}</h1>
+					)}
 					<div className="live" data-connected={connected}>
 						<i />
 						{connected ? "实时监控" : "正在连接"}
@@ -327,6 +335,9 @@ export default function Panel({
 						</span>
 					</div>
 					<div className="spacer" />
+					{page === 5 && openwrt && view === "仪表盘" && (
+						<div id="owrt-toolbar" />
+					)}
 					<button
 						className="icon bell"
 						aria-label={`当前告警 ${count}`}
@@ -404,7 +415,7 @@ export default function Panel({
 								onOpened={() => setAlertTarget(undefined)}
 							/>
 						)}
-						{page === 5 && openwrt && current && (
+						{page === 5 && openwrt && current && view !== "仪表盘" && (
 							<Tabs
 								items={["仪表盘", "监控详情"]}
 								current={view}

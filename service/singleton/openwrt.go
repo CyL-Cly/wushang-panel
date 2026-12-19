@@ -44,6 +44,7 @@ type OpenWrtClientPoint struct {
 }
 
 type OpenWrtSample struct {
+	CPU        *float64 `json:"cpu,omitempty"`
 	clients    map[string]OpenWrtClientPoint
 	At         int64                `json:"at"`
 	RxRate     uint64               `json:"rx_rate"`
@@ -202,6 +203,10 @@ func (s *OpenWrtStore) runtime(serverID uint64) *openWrtRuntime {
 
 func (rt *openWrtRuntime) appendSample(net *pb.OpenWrtNetwork, at int64) {
 	sample := OpenWrtSample{At: at, RxRate: net.GetRxRate(), TxRate: net.GetTxRate()}
+	if sys := net.GetSystem(); sys != nil {
+		cpu := sys.GetCpu()
+		sample.CPU = &cpu
+	}
 	sample.clients = make(map[string]OpenWrtClientPoint)
 	for _, c := range net.Clients {
 		if c.Online && (c.Signal != nil || c.RxRate != nil || c.TxRate != nil) {
