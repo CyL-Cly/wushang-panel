@@ -27,7 +27,7 @@ func setupOpenWrtTest(t *testing.T) {
 			t.Errorf("close openwrt test database: %v", err)
 		}
 	})
-	require.NoError(t, DB.AutoMigrate(&model.Server{}, &model.OpenWrtClientProfile{}, &model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtState{}))
+	require.NoError(t, DB.AutoMigrate(&model.Server{}, &model.OpenWrtClientProfile{}, &model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtState{}, &model.OpenWrtWakeTarget{}))
 	require.NoError(t, DB.Exec("INSERT INTO servers (id, name, uuid) VALUES (1, 'router', 'openwrt-test-1')").Error)
 
 	previousStore := OpenWrtShared
@@ -184,6 +184,15 @@ func TestOpenWrtClientTimelineMarksUnknownOutsideCoverage(t *testing.T) {
 	require.Equal(t, model.OpenWrtSegmentUnknown, segments[2].Kind)
 	require.Equal(t, int64(7200), segments[2].Start-start)
 	require.Equal(t, uint64(3600), timeline.Days[0].Summary.OnlineSeconds)
+}
+
+func TestOpenWrtWakeTargetsFollowRouterLifetime(t *testing.T) {
+	setupOpenWrtTest(t)
+	require.NoError(t, DB.Create(&model.OpenWrtWakeTarget{ServerID: 1, Mac: "02:00:00:00:00:12", Name: "NAS"}).Error)
+	PruneOpenWrt()
+	require.Equal(t, int64(1), countOpenWrtRows(t, &model.OpenWrtWakeTarget{}, "server_id = ?", 1))
+	require.NoError(t, OpenWrtShared.DeleteServers(DB, []uint64{1}))
+	require.Equal(t, int64(0), countOpenWrtRows(t, &model.OpenWrtWakeTarget{}, "server_id = ?", 1))
 }
 
 func TestOpenWrtPruneKeepsProfiles(t *testing.T) {

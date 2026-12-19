@@ -259,6 +259,22 @@ func (s *deviceSession) completeLocked(id, status string) {
 	if !ok {
 		return
 	}
+	if p.action == pb.Action_WAKE_ON_LAN {
+		// "sent" only acknowledges the frame. Keep the timeout and session
+		// binding until the LAN check completes or the peer disconnects.
+		op := singleton.DB.Model(&model.Operation{}).Where("id=? AND server_id=?", id, s.id)
+		if status == "sent" {
+			op.Where("status=?", "pending").Update("status", status)
+			return
+		}
+		p.timer.Stop()
+		delete(s.pending, id)
+		if !slices.Contains([]string{"busy", "denied", "failed", "unsupported", "lan_unavailable", "verified", "unconfirmed"}, status) {
+			status = "unknown"
+		}
+		op.Where("status IN ?", []string{"pending", "sent"}).Update("status", status)
+		return
+	}
 	p.timer.Stop()
 	delete(s.pending, id)
 	installStatus := p.action == pb.Action_INSTALL_QWENWORK && slices.Contains([]string{"busy", "download_failed", "verify_failed", "launch_failed", "install_failed"}, status)

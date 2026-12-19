@@ -526,7 +526,7 @@ func (s *OpenWrtStore) DeleteServers(tx *gorm.DB, serverIDs []uint64) error {
 		delete(s.runtimes, id)
 	}
 	s.mu.Unlock()
-	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}} {
+	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}, &model.OpenWrtWakeTarget{}} {
 		if err := tx.Where("server_id IN ?", serverIDs).Delete(table).Error; err != nil {
 			return err
 		}
@@ -559,7 +559,7 @@ func PruneOpenWrt() {
 	if err := DB.Where("ended_at < ?", cutoff).Delete(&model.OpenWrtGap{}).Error; err != nil {
 		log.Printf("NEZHA>> 清理 OpenWrt 缺失记录失败: %v", err)
 	}
-	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}} {
+	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}, &model.OpenWrtWakeTarget{}} {
 		if err := DB.Where("server_id NOT IN (SELECT id FROM servers)").Delete(table).Error; err != nil {
 			log.Printf("NEZHA>> 清理 OpenWrt 残留数据失败: %v", err)
 		}

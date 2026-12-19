@@ -71,6 +71,8 @@ it("opens /server/2 in the shared panel and limits guest history", async () => {
 	).toBeVisible();
 	expect(screen.getByText("设备信息")).toBeVisible();
 	expect(screen.queryByText("7 天")).toBeNull();
+	expect(screen.queryByText("快捷远程开机")).toBeNull();
+	expect(screen.queryByText("仪表盘")).toBeNull();
 	expect(screen.queryByText("新建告警")).toBeNull();
 	expect(await screen.findByRole("img", { name: /共 1 个样本/ })).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "24 小时" }));
@@ -88,8 +90,10 @@ it("opens an alert for the current machine and requests authenticated history", 
 	};
 	const user = userEvent.setup();
 	const fetch = openDetail(true);
-	// 管理员进入 OpenWrt 节点默认显示网络仪表盘，先切回原有监控详情。
-	await user.click(await screen.findByRole("button", { name: "监控详情" }));
+	expect(
+		await screen.findByText("快捷远程开机", {}, { timeout: 5000 }),
+	).toBeVisible();
+	await user.click(screen.getByRole("button", { name: "监控详情" }));
 	const range = await screen.findByRole("button", { name: "7 天" });
 	await user.click(range);
 	expect(fetch).toHaveBeenCalledWith(

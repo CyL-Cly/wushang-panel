@@ -329,6 +329,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	api.GET("/access-map", accessMap)
 	nodes := api.Group("/servers/:id")
 	nodes.GET("/history", commonHandler(getServerMetrics))
+	registerWakeRoutes(nodes)
 	nodes.GET("/openwrt/dashboard", openWrtDashboard)
 	nodes.GET("/openwrt/clients", openWrtClients)
 	nodes.GET("/openwrt/clients/:mac/timeline", openWrtClientTimeline)

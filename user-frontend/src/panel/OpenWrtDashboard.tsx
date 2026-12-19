@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { OpenWrtWake, useWakeTargets } from "./OpenWrtWake";
 import styles from "./openwrt.css?inline";
 import {
 	bandLabel,
@@ -498,12 +499,14 @@ function ClientDrawer({
 	client,
 	timezone,
 	retentionDays,
+	wake,
 	onClose,
 }: {
 	serverId: number;
 	client: OpenWrtClient;
 	timezone: string;
 	retentionDays: number;
+	wake: ReturnType<typeof useWakeTargets>;
 	onClose: () => void;
 }) {
 	const [timeline, setTimeline] = useState<OpenWrtTimeline | null>(null);
@@ -569,6 +572,7 @@ function ClientDrawer({
 					</button>
 				</header>
 				<div className="owrt-drawer-actions">
+					{wake.addButton(client, onClose)}
 					<button type="button" onClick={() => shift(-1)}>
 						前一天
 					</button>
@@ -638,6 +642,7 @@ export function OpenWrtDashboard({
 	serverId: number;
 	name: string;
 }) {
+	const wake = useWakeTargets(serverId);
 	const [data, setData] = useState<OpenWrtDashboardData | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [filter, setFilter] = useState<"all" | "online" | "offline">("all");
@@ -700,6 +705,7 @@ export function OpenWrtDashboard({
 		return (
 			<section className="owrt">
 				<style>{styles}</style>
+				<OpenWrtWake wake={wake} data={data} stale />
 				<p className="owrt-panel owrt-empty">
 					该节点尚未上报网络仪表盘数据。请确认 agent 支持 openwrt-dashboard-v1
 					并已连接。
@@ -779,6 +785,7 @@ export function OpenWrtDashboard({
 				</div>
 			</section>
 
+			<OpenWrtWake wake={wake} data={data} stale={!!error} />
 			<div className="owrt-cards">
 				<StatusCard
 					title="下行"
@@ -860,6 +867,7 @@ export function OpenWrtDashboard({
 									<th>速率</th>
 									<th>今日在线</th>
 									<th>状态</th>
+									<th>快捷开机</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -889,12 +897,13 @@ export function OpenWrtDashboard({
 											</td>
 											<td>{formatDuration(client.today_online_seconds)}</td>
 											<td>{client.online ? "在线" : "离线"}</td>
+											<td>{wake.addButton(client)}</td>
 										</tr>
 									);
 								})}
 								{clients.length === 0 && (
 									<tr>
-										<td colSpan={6} className="owrt-empty">
+										<td colSpan={7} className="owrt-empty">
 											没有符合条件的设备
 										</td>
 									</tr>
@@ -912,6 +921,7 @@ export function OpenWrtDashboard({
 
 			{selected && (
 				<ClientDrawer
+					wake={wake}
 					serverId={serverId}
 					client={selected}
 					timezone={data.timezone}

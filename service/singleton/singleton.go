@@ -98,7 +98,7 @@ func InitDBFromPath(path string) error {
 		model.DDNSProfile{}, model.NotificationGroupNotification{},
 		model.WAF{}, model.Oauth2Bind{}, model.JWTSession{},
 		model.OnlineSession{}, model.AccessIP{}, model.AccessSetting{}, model.SSHSetting{}, model.SSHLogin{},
-		model.OpenWrtClientProfile{}, model.OpenWrtSession{}, model.OpenWrtGap{}, model.OpenWrtState{})
+		model.OpenWrtClientProfile{}, model.OpenWrtSession{}, model.OpenWrtGap{}, model.OpenWrtState{}, model.OpenWrtWakeTarget{})
 	if err != nil {
 		return err
 	}

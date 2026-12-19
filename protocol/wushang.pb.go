@@ -32,6 +32,7 @@ const (
 	Action_ENABLE           Action = 5
 	Action_DISABLE          Action = 6
 	Action_INSTALL_QWENWORK Action = 7
+	Action_WAKE_ON_LAN      Action = 8
 )
 
 // Enum value maps for Action.
@@ -45,6 +46,7 @@ var (
 		5: "ENABLE",
 		6: "DISABLE",
 		7: "INSTALL_QWENWORK",
+		8: "WAKE_ON_LAN",
 	}
 	Action_value = map[string]int32{
 		"INVALID":          0,
@@ -55,6 +57,7 @@ var (
 		"ENABLE":           5,
 		"DISABLE":          6,
 		"INSTALL_QWENWORK": 7,
+		"WAKE_ON_LAN":      8,
 	}
 )
 
@@ -866,6 +869,7 @@ type ManagementAction struct {
 	Action        Action                 `protobuf:"varint,2,opt,name=action,proto3,enum=ws2.Action" json:"action,omitempty"`
 	Key           string                 `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`
 	Session       string                 `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
+	WolIpv4       string                 `protobuf:"bytes,5,opt,name=wol_ipv4,json=wolIpv4,proto3" json:"wol_ipv4,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -924,6 +928,13 @@ func (x *ManagementAction) GetKey() string {
 func (x *ManagementAction) GetSession() string {
 	if x != nil {
 		return x.Session
+	}
+	return ""
+}
+
+func (x *ManagementAction) GetWolIpv4() string {
+	if x != nil {
+		return x.WolIpv4
 	}
 	return ""
 }
@@ -3446,12 +3457,13 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x05delta\x18\x04 \x01(\bR\x05delta\x12 \n" +
 	"\vunavailable\x18\x05 \x01(\tR\vunavailable\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12\x12\n" +
-	"\x04more\x18\a \x01(\bR\x04more\"s\n" +
+	"\x04more\x18\a \x01(\bR\x04more\"\x8e\x01\n" +
 	"\x10ManagementAction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\x06action\x18\x02 \x01(\x0e2\v.ws2.ActionR\x06action\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x18\n" +
-	"\asession\x18\x04 \x01(\tR\asession\":\n" +
+	"\asession\x18\x04 \x01(\tR\asession\x12\x19\n" +
+	"\bwol_ipv4\x18\x05 \x01(\tR\awolIpv4\":\n" +
 	"\x10ManagementResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\"C\n" +
@@ -3699,7 +3711,7 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x0eopenwrt_report\x18\x14 \x01(\v2\x12.ws2.OpenWrtReportH\x00R\ropenwrtReport\x122\n" +
 	"\vopenwrt_ack\x18\x15 \x01(\v2\x0f.ws2.OpenWrtAckH\x00R\n" +
 	"openwrtAckB\x06\n" +
-	"\x04body*u\n" +
+	"\x04body*\x86\x01\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
 	"\tTERMINATE\x10\x01\x12\t\n" +
@@ -3709,7 +3721,8 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\n" +
 	"\x06ENABLE\x10\x05\x12\v\n" +
 	"\aDISABLE\x10\x06\x12\x14\n" +
-	"\x10INSTALL_QWENWORK\x10\aB6H\x03Z2github.com/CyL-Cly/wushang-panel/protocol;protocolb\x06proto3"
+	"\x10INSTALL_QWENWORK\x10\a\x12\x0f\n" +
+	"\vWAKE_ON_LAN\x10\bB6H\x03Z2github.com/CyL-Cly/wushang-panel/protocol;protocolb\x06proto3"
 
 var (
 	file_protocol_wushang_proto_rawDescOnce sync.Once
