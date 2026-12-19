@@ -1,0 +1,902 @@
+package singleton
+
+import (
+	"errors"
+	"log"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/CyL-Cly/wushang-panel/model"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
+)
+
+// OpenWrt 网络仪表盘（openwrt-dashboard-v1）的接收与查询。
+// 实时快照与最近 5 分钟曲线只放内存；设备档案、在线会话与采集缺失记录落库。
+// 所有接口仅管理员可调用，客户端信息不进入游客首页与公开 WebSocket 数据。
+
+const (
+	// OpenWrtCapability 是 agent 声明支持网络仪表盘的能力名。
+	OpenWrtCapability = "openwrt-dashboard-v1"
+	// openWrtSampleWindow 是实时曲线的滑动窗口。
+	openWrtSampleWindow = 5 * time.Minute
+	openWrtMaxSamples   = 240
+	// openWrtGapTolerance 吸收上报抖动，小于该间隔的断点不算缺失。
+	openWrtGapTolerance = int64(15)
+	// openWrtLiveWindow 超过该时间没有完整上报即视为数据未知。
+	openWrtLiveWindow = 20 * time.Second
+)
+
+// OpenWrtSeriesPoint 单条曲线上的一点。
+type OpenWrtSeriesPoint struct {
+	Name   string `json:"name"`
+	RxRate uint64 `json:"rx_rate"`
+	TxRate uint64 `json:"tx_rate"`
+}
+
+// OpenWrtSample 一次采样，用于实时曲线。
+type OpenWrtSample struct {
+	At         int64                 `json:"at"`
+	RxRate     uint64                `json:"rx_rate"`
+	TxRate     uint64                `json:"tx_rate"`
+	Radios     []OpenWrtSeriesPoint  `json:"radios,omitempty"`
+	Interfaces []OpenWrtSeriesPoint  `json:"interfaces,omitempty"`
+}
+
+// OpenWrtClientView 客户端列表与详情共用的一条设备记录。
+type OpenWrtClientView struct {
+	Mac        string   `json:"mac"`
+	Name       string   `json:"name"`
+	IP         string   `json:"ip"`
+	IPv6       []string `json:"ipv6"`
+	Kind       string   `json:"kind"`
+	Radio      string   `json:"radio"`
+	Band       string   `json:"band"`
+	SSID       string   `json:"ssid"`
+	Port       string   `json:"port"`
+	Connection string   `json:"connection"`
+	Online     bool     `json:"online"`
+	// OnlineSince 为 0 表示当前不在线。
+	OnlineSince int64    `json:"online_since"`
+	LastSeen    int64    `json:"last_seen"`
+	FirstSeen   int64    `json:"first_seen"`
+	Signal      *int32   `json:"signal,omitempty"`
+	Noise       *int32   `json:"noise,omitempty"`
+	LinkRate    *uint64  `json:"link_rate,omitempty"`
+	RxRate      *uint64  `json:"rx_rate,omitempty"`
+	TxRate      *uint64  `json:"tx_rate,omitempty"`
+	RxTotal     *uint64  `json:"rx_total,omitempty"`
+	TxTotal     *uint64  `json:"tx_total,omitempty"`
+	Retries     *uint32  `json:"retries,omitempty"`
+	Quality     *uint32  `json:"quality,omitempty"`
+	// TodayOnlineSeconds 是面板时区当天的累计在线秒数。
+	TodayOnlineSeconds uint64 `json:"today_online_seconds"`
+	TodayUnknownSeconds uint64 `json:"today_unknown_seconds"`
+}
+
+// OpenWrtAlert 概览区的异常提醒，前端按 Key 渲染文案。
+type OpenWrtAlert struct {
+	Key    string  `json:"key"`
+	Level  string  `json:"level"`
+	Target string  `json:"target,omitempty"`
+	Value  float64 `json:"value,omitempty"`
+}
+
+// OpenWrtDashboard 是仪表盘主接口的响应。
+type OpenWrtDashboard struct {
+	ServerID  uint64 `json:"server_id"`
+	Available bool   `json:"available"`
+	// Complete 为 false 表示最近一次采集失败，数据未知。
+	Complete bool   `json:"complete"`
+	Error    string `json:"error,omitempty"`
+	Live     bool   `json:"live"`
+	At       int64  `json:"at"`
+
+	CoverageFrom int64 `json:"coverage_from"`
+	CoveredUntil int64 `json:"covered_until"`
+
+	System     *pb.OpenWrtSystem      `json:"system,omitempty"`
+	Interfaces []*pb.OpenWrtInterface `json:"interfaces"`
+	Radios     []*pb.OpenWrtRadio     `json:"radios"`
+
+	RxRate uint64 `json:"rx_rate"`
+	TxRate uint64 `json:"tx_rate"`
+	Gateway string `json:"gateway"`
+	WanIP   string `json:"wan_ip"`
+	Internet bool  `json:"internet"`
+
+	OnlineClients  uint32 `json:"online_clients"`
+	OfflineClients uint32 `json:"offline_clients"`
+
+	Clients []OpenWrtClientView `json:"clients"`
+	Samples []OpenWrtSample     `json:"samples"`
+	Alerts  []OpenWrtAlert      `json:"alerts"`
+
+	Timezone      string `json:"timezone"`
+	RetentionDays int    `json:"retention_days"`
+}
+
+// OpenWrtClientQuery 客户端列表的筛选条件。
+type OpenWrtClientQuery struct {
+	Online  string // "" | "online" | "offline"
+	Kind    string // "" | "wifi" | "wired"
+	Band    string
+	Search  string
+	Sort    string // traffic | online | name | last_seen
+	Limit   int
+	Offset  int
+}
+
+// OpenWrtClientList 是客户端列表接口的响应。
+type OpenWrtClientList struct {
+	ServerID uint64              `json:"server_id"`
+	Total    int                 `json:"total"`
+	Clients  []OpenWrtClientView `json:"clients"`
+	Timezone string              `json:"timezone"`
+}
+
+// OpenWrtDayTimeline 单个自然日的 24 小时刻度。
+type OpenWrtDayTimeline struct {
+	Date     string                 `json:"date"`
+	DayStart int64                  `json:"day_start"`
+	DayEnd   int64                  `json:"day_end"`
+	Segments []model.OpenWrtSegment `json:"segments"`
+	Summary  model.OpenWrtDaySummary `json:"summary"`
+}
+
+// OpenWrtClientTimeline 是设备详情抽屉的在线时钟响应。
+type OpenWrtClientTimeline struct {
+	ServerID uint64            `json:"server_id"`
+	Mac      string            `json:"mac"`
+	Client   *OpenWrtClientView `json:"client,omitempty"`
+	Timezone string            `json:"timezone"`
+	Days     []OpenWrtDayTimeline `json:"days"`
+	// RetentionDays 是可查询的最大天数。
+	RetentionDays int `json:"retention_days"`
+}
+
+type openWrtRuntime struct {
+	mu           sync.Mutex
+	serverID     uint64
+	seen         bool
+	complete     bool
+	lastComplete bool
+	err          string
+	at           int64
+	latest       *pb.OpenWrtNetwork
+	samples      []OpenWrtSample
+}
+
+// OpenWrtStore 持有所有节点的实时状态。
+type OpenWrtStore struct {
+	mu       sync.Mutex
+	runtimes map[uint64]*openWrtRuntime
+}
+
+// OpenWrtShared 是全局唯一的接收与查询入口。
+var OpenWrtShared = &OpenWrtStore{runtimes: make(map[uint64]*openWrtRuntime)}
+
+func (s *OpenWrtStore) runtime(serverID uint64) *openWrtRuntime {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rt, ok := s.runtimes[serverID]
+	if !ok {
+		rt = &openWrtRuntime{serverID: serverID}
+		s.runtimes[serverID] = rt
+	}
+	return rt
+}
+
+func (rt *openWrtRuntime) appendSample(net *pb.OpenWrtNetwork, at int64) {
+	sample := OpenWrtSample{At: at, RxRate: net.GetRxRate(), TxRate: net.GetTxRate()}
+	for _, radio := range net.GetRadios() {
+		sample.Radios = append(sample.Radios, OpenWrtSeriesPoint{Name: radio.GetName(), RxRate: radio.GetRxRate(), TxRate: radio.GetTxRate()})
+	}
+	for _, node := range net.GetInterfaces() {
+		if node.GetKind() == "gateway" {
+			continue
+		}
+		sample.Interfaces = append(sample.Interfaces, OpenWrtSeriesPoint{Name: node.GetName(), RxRate: node.GetRxRate(), TxRate: node.GetTxRate()})
+	}
+	rt.samples = append(rt.samples, sample)
+	cutoff := at - int64(openWrtSampleWindow/time.Second)
+	kept := rt.samples[:0]
+	for _, item := range rt.samples {
+		if item.At >= cutoff {
+			kept = append(kept, item)
+		}
+	}
+	rt.samples = kept
+	if len(rt.samples) > openWrtMaxSamples {
+		rt.samples = rt.samples[len(rt.samples)-openWrtMaxSamples:]
+	}
+}
+
+func normalizeOpenWrtMac(mac string) string { return strings.ToLower(strings.TrimSpace(mac)) }
+
+func loadOpenWrtState(tx *gorm.DB, serverID uint64) (*model.OpenWrtState, error) {
+	var state model.OpenWrtState
+	err := tx.Where("server_id = ?", serverID).First(&state).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		state = model.OpenWrtState{ServerID: serverID}
+		return &state, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &state, nil
+}
+
+func saveOpenWrtState(tx *gorm.DB, state *model.OpenWrtState) error {
+	if state.ID == 0 {
+		return tx.Create(state).Error
+	}
+	return tx.Save(state).Error
+}
+
+func loadOpenWrtProfile(tx *gorm.DB, serverID uint64, mac string, at int64) (*model.OpenWrtClientProfile, error) {
+	var profile model.OpenWrtClientProfile
+	err := tx.Where("server_id = ? AND mac = ?", serverID, mac).First(&profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		profile = model.OpenWrtClientProfile{ServerID: serverID, Mac: mac, FirstSeen: at}
+		return &profile, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &profile, nil
+}
+
+func saveOpenWrtProfile(tx *gorm.DB, profile *model.OpenWrtClientProfile) error {
+	if profile.ID == 0 {
+		return tx.Create(profile).Error
+	}
+	return tx.Save(profile).Error
+}
+
+func closeOpenWrtSessions(tx *gorm.DB, serverID uint64, mac string, at int64) error {
+	return tx.Model(&model.OpenWrtSession{}).
+		Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
+		Updates(map[string]any{"ongoing": false, "ended_at": at}).Error
+}
+
+func openOpenWrtSession(tx *gorm.DB, serverID uint64, mac, boot string, seq uint64, at int64) error {
+	var open model.OpenWrtSession
+	err := tx.Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
+		Order("started_at DESC").First(&open).Error
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	session := model.OpenWrtSession{ServerID: serverID, Mac: mac, StartedAt: at, Ongoing: true, Boot: boot, Seq: seq}
+	return tx.Create(&session).Error
+}
+
+func applyOpenWrtEvent(tx *gorm.DB, serverID uint64, boot string, event *pb.OpenWrtEvent) error {
+	mac := normalizeOpenWrtMac(event.GetMac())
+	if mac == "" {
+		return nil
+	}
+	at := event.GetAt()
+	profile, err := loadOpenWrtProfile(tx, serverID, mac, at)
+	if err != nil {
+		return err
+	}
+	if value := event.GetName(); value != "" {
+		profile.Name = value
+	}
+	if value := event.GetIp(); value != "" {
+		profile.IP = value
+	}
+	if value := event.GetKind(); value != "" {
+		profile.Kind = value
+	}
+	if value := event.GetRadio(); value != "" {
+		profile.Radio = value
+	}
+	if value := event.GetBand(); value != "" {
+		profile.Band = value
+	}
+	if value := event.GetSsid(); value != "" {
+		profile.SSID = value
+	}
+	if value := event.GetPort(); value != "" {
+		profile.Port = value
+	}
+	if event.GetOnline() {
+		profile.Online = true
+		profile.OnlineSince = at
+		profile.LastSeen = at
+		if err := openOpenWrtSession(tx, serverID, mac, boot, event.GetSeq(), at); err != nil {
+			return err
+		}
+	} else {
+		profile.Online = false
+		profile.OnlineSince = 0
+		if err := closeOpenWrtSessions(tx, serverID, mac, at); err != nil {
+			return err
+		}
+	}
+	return saveOpenWrtProfile(tx, profile)
+}
+
+func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwork, at int64) error {
+	seen := make(map[string]bool, len(net.GetClients()))
+	for _, client := range net.GetClients() {
+		mac := normalizeOpenWrtMac(client.GetMac())
+		if mac == "" {
+			continue
+		}
+		seen[mac] = true
+		profile, err := loadOpenWrtProfile(tx, serverID, mac, at)
+		if err != nil {
+			return err
+		}
+		profile.Name = client.GetName()
+		profile.IP = client.GetIp()
+		profile.IPv6 = strings.Join(client.GetIpv6(), ",")
+		profile.Kind = client.GetKind()
+		profile.Radio = client.GetRadio()
+		profile.Band = client.GetBand()
+		profile.SSID = client.GetSsid()
+		profile.Port = client.GetPort()
+		profile.Connection = client.GetConnection()
+		profile.Signal = optionalInt32(client.Signal)
+		profile.Noise = optionalInt32(client.Noise)
+		profile.LinkRate = optionalUint64(client.LinkRate)
+		profile.RxRate = optionalUint64(client.RxRate)
+		profile.TxRate = optionalUint64(client.TxRate)
+		profile.RxTotal = optionalUint64(client.RxTotal)
+		profile.TxTotal = optionalUint64(client.TxTotal)
+		profile.Retries = optionalUint32(client.Retries)
+		profile.Quality = optionalUint32(client.Quality)
+		if client.GetFirstSeen() > 0 && (profile.FirstSeen == 0 || client.GetFirstSeen() < profile.FirstSeen) {
+			profile.FirstSeen = client.GetFirstSeen()
+		}
+		if client.GetLastSeen() > profile.LastSeen {
+			profile.LastSeen = client.GetLastSeen()
+		}
+		if client.GetOnline() {
+			profile.Online = true
+			if profile.OnlineSince == 0 {
+				if since := client.GetOnlineSince(); since > 0 && since <= at {
+					profile.OnlineSince = since
+				} else {
+					profile.OnlineSince = at
+				}
+			}
+			profile.LastSeen = at
+			if err := openOpenWrtSession(tx, serverID, mac, "", 0, profile.OnlineSince); err != nil {
+				return err
+			}
+		} else {
+			profile.Online = false
+			profile.OnlineSince = 0
+			if err := closeOpenWrtSessions(tx, serverID, mac, at); err != nil {
+				return err
+			}
+		}
+		if err := saveOpenWrtProfile(tx, profile); err != nil {
+			return err
+		}
+	}
+	// 完整的一轮里没有出现的设备即为离线；采集失败的轮次不会走到这里。
+	var online []model.OpenWrtClientProfile
+	if err := tx.Where("server_id = ? AND online = ?", serverID, true).Find(&online).Error; err != nil {
+		return err
+	}
+	for i := range online {
+		if seen[online[i].Mac] {
+			continue
+		}
+		online[i].Online = false
+		online[i].OnlineSince = 0
+		if err := closeOpenWrtSessions(tx, serverID, online[i].Mac, at); err != nil {
+			return err
+		}
+		if err := saveOpenWrtProfile(tx, &online[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// proto3 的 optional 字段在 Go 中是指针，直接复制指针即可保留"未提供"语义。
+func optionalInt32(value *int32) *int32 {
+	if value == nil {
+		return nil
+	}
+	out := *value
+	return &out
+}
+
+func optionalUint64(value *uint64) *uint64 {
+	if value == nil {
+		return nil
+	}
+	out := *value
+	return &out
+}
+
+func optionalUint32(value *uint32) *uint32 {
+	if value == nil {
+		return nil
+	}
+	out := *value
+	return &out
+}
+
+// ApplyReport 接收一次 agent 上报，返回需要回执的帧（无需回执时为 nil）。
+// 事件按 (boot, seq) 去重，重复补传不会产生重复会话。
+func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *pb.Frame {
+	if report == nil || DB == nil {
+		return nil
+	}
+	rt := s.runtime(serverID)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+
+	rt.seen = true
+	rt.at = report.GetAt()
+	rt.complete = report.GetComplete()
+	rt.err = report.GetError()
+	if net := report.GetNetwork(); net != nil {
+		rt.latest = net
+		if report.GetComplete() {
+			rt.appendSample(net, report.GetAt())
+		}
+	}
+
+	var ack uint64
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		state, err := loadOpenWrtState(tx, serverID)
+		if err != nil {
+			return err
+		}
+		if state.Boot != report.GetBoot() {
+			// 采集进程重启：序号重新计数，旧游标不再适用。
+			state.Boot = report.GetBoot()
+			state.Seq = 0
+		}
+		for _, event := range report.GetEvents() {
+			if event.GetSeq() <= state.Seq {
+				continue
+			}
+			if err := applyOpenWrtEvent(tx, serverID, state.Boot, event); err != nil {
+				return err
+			}
+			state.Seq = event.GetSeq()
+		}
+		if report.GetComplete() && report.GetNetwork() != nil {
+			if err := reconcileOpenWrtSnapshot(tx, serverID, report.GetNetwork(), report.GetAt()); err != nil {
+				return err
+			}
+			// agent 侧最早仍可证明的时间：采集起点与补传队列起点取较晚者。
+			earliest := report.GetCoverageFrom()
+			if queue := report.GetQueueFrom(); queue > 0 && (earliest == 0 || queue > earliest) {
+				earliest = queue
+			}
+			if earliest == 0 {
+				earliest = report.GetAt()
+			}
+			gapEnd := earliest
+			if !rt.lastComplete && state.CoveredUntil > 0 {
+				// 上一轮采集失败：这段时间没有任何数据，必须记为未知。
+				if fallback := report.GetAt() - int64(openWrtGapTolerance); fallback > gapEnd {
+					gapEnd = fallback
+				}
+			}
+			if state.CoveredUntil > 0 && gapEnd > state.CoveredUntil+openWrtGapTolerance {
+				gap := model.OpenWrtGap{ServerID: serverID, StartedAt: state.CoveredUntil, EndedAt: gapEnd}
+				if err := tx.Create(&gap).Error; err != nil {
+					return err
+				}
+			}
+			if state.CoverageFrom == 0 || earliest < state.CoverageFrom {
+				state.CoverageFrom = earliest
+			}
+			if report.GetAt() > state.CoveredUntil {
+				state.CoveredUntil = report.GetAt()
+			}
+		}
+		if err := saveOpenWrtState(tx, state); err != nil {
+			return err
+		}
+		ack = state.Seq
+		return nil
+	})
+	if err != nil {
+		log.Printf("NEZHA>> OpenWrt 上报处理失败（服务器 %d）: %v", serverID, err)
+		return nil
+	}
+	rt.lastComplete = report.GetComplete()
+	// 即使本轮没有新事件也要回执：agent 据此确认面板已收到该 boot 的上报。
+	return &pb.Frame{Body: &pb.Frame_OpenwrtAck{OpenwrtAck: &pb.OpenWrtAck{Boot: report.GetBoot(), Seq: ack}}}
+}
+
+// DeleteServers 清理被删除节点的全部数据。
+func (s *OpenWrtStore) DeleteServers(tx *gorm.DB, serverIDs []uint64) error {
+	s.mu.Lock()
+	for _, id := range serverIDs {
+		delete(s.runtimes, id)
+	}
+	s.mu.Unlock()
+	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}} {
+		if err := tx.Where("server_id IN ?", serverIDs).Delete(table).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PruneOpenWrt 清理超出在线统计窗口的会话与缺失记录。设备档案长期保留。
+func PruneOpenWrt() {
+	if DB == nil {
+		return
+	}
+	cutoff := model.OnlineHistoryWindowStart(time.Now(), openWrtRetentionDays(), Loc).Unix()
+	for {
+		var ids []uint64
+		if err := DB.Model(&model.OpenWrtSession{}).
+			Where("ongoing = ? AND ended_at < ?", false, cutoff).
+			Limit(500).Pluck("id", &ids).Error; err != nil {
+			log.Printf("NEZHA>> 清理 OpenWrt 会话失败: %v", err)
+			return
+		}
+		if len(ids) == 0 {
+			break
+		}
+		if err := DB.Unscoped().Delete(&model.OpenWrtSession{}, ids).Error; err != nil {
+			log.Printf("NEZHA>> 清理 OpenWrt 会话失败: %v", err)
+			return
+		}
+	}
+	if err := DB.Where("ended_at < ?", cutoff).Delete(&model.OpenWrtGap{}).Error; err != nil {
+		log.Printf("NEZHA>> 清理 OpenWrt 缺失记录失败: %v", err)
+	}
+	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}} {
+		if err := DB.Where("server_id NOT IN (SELECT id FROM servers)").Delete(table).Error; err != nil {
+			log.Printf("NEZHA>> 清理 OpenWrt 残留数据失败: %v", err)
+		}
+	}
+}
+
+func openWrtRetentionDays() int {
+	if Conf != nil && Conf.Config != nil && Conf.OnlineStatsDays > 0 {
+		return Conf.OnlineStatsDays
+	}
+	return model.DefaultOnlineStatsDays
+}
+
+func openWrtTimezone() string {
+	if Loc == nil {
+		return "UTC"
+	}
+	return Loc.String()
+}
+
+func profileToView(profile model.OpenWrtClientProfile) OpenWrtClientView {
+	view := OpenWrtClientView{
+		Mac: profile.Mac, Name: profile.Name, IP: profile.IP, Kind: profile.Kind,
+		Radio: profile.Radio, Band: profile.Band, SSID: profile.SSID, Port: profile.Port,
+		Connection: profile.Connection, Online: profile.Online,
+		OnlineSince: profile.OnlineSince, LastSeen: profile.LastSeen, FirstSeen: profile.FirstSeen,
+		Signal: profile.Signal, Noise: profile.Noise, LinkRate: profile.LinkRate,
+		RxRate: profile.RxRate, TxRate: profile.TxRate, RxTotal: profile.RxTotal, TxTotal: profile.TxTotal,
+		Retries: profile.Retries, Quality: profile.Quality,
+	}
+	if profile.IPv6 != "" {
+		view.IPv6 = strings.Split(profile.IPv6, ",")
+	}
+	return view
+}
+
+// openWrtKnownUntil 返回当前可信的覆盖末端：最近一次完整上报的时间。
+func openWrtKnownUntil(serverID uint64) (int64, int64) {
+	var state model.OpenWrtState
+	if DB == nil || DB.Where("server_id = ?", serverID).First(&state).Error != nil {
+		return 0, 0
+	}
+	return state.CoverageFrom, state.CoveredUntil
+}
+
+// capOngoingOpenWrtSessions 进行中的会话只能证明到最近一次完整上报为止，
+// 其后的时间按未知处理，不能把在线状态外推到查询窗口末端。
+func capOngoingOpenWrtSessions(sessions []model.OpenWrtSession, coveredUntil, to int64) {
+	for i := range sessions {
+		if !sessions[i].Ongoing && sessions[i].EndedAt > 0 {
+			continue
+		}
+		end := coveredUntil
+		if end <= 0 || end > to {
+			end = to
+		}
+		sessions[i].EndedAt = end
+		sessions[i].Ongoing = false
+	}
+}
+
+func openWrtDayTotals(serverID uint64, dayStart, dayEnd int64) map[string][2]uint64 {
+	totals := make(map[string][2]uint64)
+	var sessions []model.OpenWrtSession
+	if err := DB.Where("server_id = ? AND started_at < ? AND (ongoing = ? OR ended_at > ?)", serverID, dayEnd, true, dayStart).
+		Find(&sessions).Error; err != nil {
+		log.Printf("NEZHA>> 读取 OpenWrt 会话失败: %v", err)
+		return totals
+	}
+	coverageFrom, coveredUntil := openWrtKnownUntil(serverID)
+	var gaps []model.OpenWrtGap
+	if err := DB.Where("server_id = ? AND started_at < ? AND ended_at > ?", serverID, dayEnd, dayStart).Find(&gaps).Error; err != nil {
+		log.Printf("NEZHA>> 读取 OpenWrt 缺失记录失败: %v", err)
+	}
+	byMac := make(map[string][]model.OpenWrtSession)
+	for _, session := range sessions {
+		byMac[session.Mac] = append(byMac[session.Mac], session)
+	}
+	for mac, list := range byMac {
+		capOngoingOpenWrtSessions(list, coveredUntil, dayEnd)
+		segments := model.BuildOpenWrtTimeline(list, openWrtWindowGaps(gaps, coverageFrom, coveredUntil, dayStart, dayEnd), dayStart, dayEnd)
+		summary := model.SummarizeOpenWrtDay("", dayStart, dayEnd, segments)
+		totals[mac] = [2]uint64{summary.OnlineSeconds, summary.UnknownSeconds}
+	}
+	return totals
+}
+
+// openWrtWindowGaps 补上首尾两条隐含缺失：首次采集之前与最近一次完整上报之后。
+func openWrtWindowGaps(gaps []model.OpenWrtGap, coverageFrom, coveredUntil, from, to int64) []model.OpenWrtGap {
+	out := make([]model.OpenWrtGap, 0, len(gaps)+2)
+	out = append(out, gaps...)
+	if coverageFrom == 0 && coveredUntil == 0 {
+		out = append(out, model.OpenWrtGap{StartedAt: from, EndedAt: to})
+		return out
+	}
+	if coverageFrom > 0 {
+		out = append(out, model.OpenWrtGap{StartedAt: from, EndedAt: coverageFrom})
+	}
+	if coveredUntil > 0 && coveredUntil < to {
+		out = append(out, model.OpenWrtGap{StartedAt: coveredUntil, EndedAt: to})
+	}
+	return out
+}
+
+func openWrtAlerts(dashboard *OpenWrtDashboard) []OpenWrtAlert {
+	alerts := make([]OpenWrtAlert, 0, 4)
+	if !dashboard.Complete {
+		alerts = append(alerts, OpenWrtAlert{Key: "collect_failed", Level: "warning"})
+		return alerts
+	}
+	if dashboard.System != nil {
+		if dashboard.System.GetCpu() >= 90 {
+			alerts = append(alerts, OpenWrtAlert{Key: "cpu_high", Level: "warning", Value: dashboard.System.GetCpu()})
+		}
+		if total := dashboard.System.GetMemTotal(); total > 0 {
+			used := float64(dashboard.System.GetMemUsed()) / float64(total) * 100
+			if used >= 90 {
+				alerts = append(alerts, OpenWrtAlert{Key: "memory_high", Level: "warning", Value: used})
+			}
+		}
+		for _, mount := range dashboard.System.GetMounts() {
+			if mount.GetTotal() == 0 {
+				continue
+			}
+			used := float64(mount.GetUsed()) / float64(mount.GetTotal()) * 100
+			if used >= 90 {
+				alerts = append(alerts, OpenWrtAlert{Key: "storage_high", Level: "warning", Target: mount.GetMount(), Value: used})
+			}
+		}
+	}
+	if !dashboard.Internet {
+		alerts = append(alerts, OpenWrtAlert{Key: "wan_down", Level: "critical"})
+	}
+	for _, radio := range dashboard.Radios {
+		if !radio.GetUp() {
+			alerts = append(alerts, OpenWrtAlert{Key: "radio_down", Level: "warning", Target: radio.GetName()})
+		}
+	}
+	return alerts
+}
+
+// Dashboard 返回节点的实时仪表盘数据。
+func (s *OpenWrtStore) Dashboard(serverID uint64) *OpenWrtDashboard {
+	rt := s.runtime(serverID)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+
+	dashboard := &OpenWrtDashboard{
+		ServerID:      serverID,
+		Available:     rt.seen,
+		Complete:      rt.complete,
+		Error:         rt.err,
+		At:            rt.at,
+		Interfaces:    []*pb.OpenWrtInterface{},
+		Radios:        []*pb.OpenWrtRadio{},
+		Clients:       []OpenWrtClientView{},
+		Samples:       append([]OpenWrtSample{}, rt.samples...),
+		Timezone:      openWrtTimezone(),
+		RetentionDays: openWrtRetentionDays(),
+	}
+	dashboard.CoverageFrom, dashboard.CoveredUntil = openWrtKnownUntil(serverID)
+	if rt.seen && rt.at > 0 {
+		dashboard.Live = time.Since(time.Unix(rt.at, 0)) <= openWrtLiveWindow
+	}
+	if net := rt.latest; net != nil {
+		dashboard.System = net.GetSystem()
+		dashboard.Interfaces = net.GetInterfaces()
+		dashboard.Radios = net.GetRadios()
+		dashboard.RxRate = net.GetRxRate()
+		dashboard.TxRate = net.GetTxRate()
+		dashboard.Gateway = net.GetGateway()
+		dashboard.WanIP = net.GetWanIp()
+		dashboard.Internet = net.GetInternet()
+		dashboard.OnlineClients = net.GetOnlineClients()
+		dashboard.OfflineClients = net.GetOfflineClients()
+	}
+	var profiles []model.OpenWrtClientProfile
+	if DB != nil {
+		if err := DB.Where("server_id = ?", serverID).Order("online DESC, last_seen DESC").Find(&profiles).Error; err != nil {
+			log.Printf("NEZHA>> 读取 OpenWrt 设备档案失败: %v", err)
+		}
+	}
+	now := time.Now()
+	dayStart, dayEnd := model.OpenWrtDayBounds(now, Loc)
+	totals := openWrtDayTotals(serverID, dayStart.Unix(), dayEnd.Unix())
+	for _, profile := range profiles {
+		view := profileToView(profile)
+		if total, ok := totals[profile.Mac]; ok {
+			view.TodayOnlineSeconds = total[0]
+			view.TodayUnknownSeconds = total[1]
+		}
+		dashboard.Clients = append(dashboard.Clients, view)
+	}
+	dashboard.Alerts = openWrtAlerts(dashboard)
+	return dashboard
+}
+
+// Clients 返回带筛选的客户端列表。
+func (s *OpenWrtStore) Clients(serverID uint64, query OpenWrtClientQuery) *OpenWrtClientList {
+	list := &OpenWrtClientList{ServerID: serverID, Clients: []OpenWrtClientView{}, Timezone: openWrtTimezone()}
+	if DB == nil {
+		return list
+	}
+	var profiles []model.OpenWrtClientProfile
+	if err := DB.Where("server_id = ?", serverID).Find(&profiles).Error; err != nil {
+		log.Printf("NEZHA>> 读取 OpenWrt 设备档案失败: %v", err)
+		return list
+	}
+	search := strings.ToLower(strings.TrimSpace(query.Search))
+	filtered := make([]model.OpenWrtClientProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		switch query.Online {
+		case "online":
+			if !profile.Online {
+				continue
+			}
+		case "offline":
+			if profile.Online {
+				continue
+			}
+		}
+		if query.Kind != "" && profile.Kind != query.Kind {
+			continue
+		}
+		if query.Band != "" && profile.Band != query.Band {
+			continue
+		}
+		if search != "" {
+			haystack := strings.ToLower(profile.Mac + " " + profile.Name + " " + profile.IP + " " + profile.SSID + " " + profile.Port)
+			if !strings.Contains(haystack, search) {
+				continue
+			}
+		}
+		filtered = append(filtered, profile)
+	}
+	now := time.Now()
+	dayStart, dayEnd := model.OpenWrtDayBounds(now, Loc)
+	totals := openWrtDayTotals(serverID, dayStart.Unix(), dayEnd.Unix())
+	views := make([]OpenWrtClientView, 0, len(filtered))
+	for _, profile := range filtered {
+		view := profileToView(profile)
+		if total, ok := totals[profile.Mac]; ok {
+			view.TodayOnlineSeconds = total[0]
+			view.TodayUnknownSeconds = total[1]
+		}
+		views = append(views, view)
+	}
+	sort.SliceStable(views, func(i, j int) bool {
+		switch query.Sort {
+		case "name":
+			return views[i].Name < views[j].Name
+		case "last_seen":
+			return views[i].LastSeen > views[j].LastSeen
+		case "online":
+			if views[i].Online != views[j].Online {
+				return views[i].Online
+			}
+			return views[i].OnlineSince > views[j].OnlineSince
+		default: // traffic
+			left, right := uint64(0), uint64(0)
+			if views[i].RxRate != nil {
+				left += *views[i].RxRate
+			}
+			if views[i].TxRate != nil {
+				left += *views[i].TxRate
+			}
+			if views[j].RxRate != nil {
+				right += *views[j].RxRate
+			}
+			if views[j].TxRate != nil {
+				right += *views[j].TxRate
+			}
+			if left != right {
+				return left > right
+			}
+			return views[i].Online && !views[j].Online
+		}
+	})
+	list.Total = len(views)
+	if query.Offset > 0 {
+		if query.Offset >= len(views) {
+			return list
+		}
+		views = views[query.Offset:]
+	}
+	if query.Limit > 0 && len(views) > query.Limit {
+		views = views[:query.Limit]
+	}
+	list.Clients = views
+	return list
+}
+
+// ClientTimeline 返回某台设备在若干自然日内的 24 小时在线时钟。
+func (s *OpenWrtStore) ClientTimeline(serverID uint64, mac string, date time.Time, days int) *OpenWrtClientTimeline {
+	mac = normalizeOpenWrtMac(mac)
+	timeline := &OpenWrtClientTimeline{ServerID: serverID, Mac: mac, Timezone: openWrtTimezone(), RetentionDays: openWrtRetentionDays()}
+	if DB == nil {
+		return timeline
+	}
+	if days <= 0 {
+		days = 1
+	}
+	if days > timeline.RetentionDays {
+		days = timeline.RetentionDays
+	}
+	var profile model.OpenWrtClientProfile
+	if err := DB.Where("server_id = ? AND mac = ?", serverID, mac).First(&profile).Error; err == nil {
+		view := profileToView(profile)
+		timeline.Client = &view
+	}
+	coverageFrom, coveredUntil := openWrtKnownUntil(serverID)
+	firstStart, _ := model.OpenWrtDayBounds(date, Loc)
+	windowStart := firstStart.AddDate(0, 0, -(days - 1))
+	windowEnd := firstStart.AddDate(0, 0, 1)
+
+	var sessions []model.OpenWrtSession
+	if err := DB.Where("server_id = ? AND mac = ? AND started_at < ? AND (ongoing = ? OR ended_at > ?)",
+		serverID, mac, windowEnd.Unix(), true, windowStart.Unix()).Find(&sessions).Error; err != nil {
+		log.Printf("NEZHA>> 读取 OpenWrt 会话失败: %v", err)
+	}
+	var gaps []model.OpenWrtGap
+	if err := DB.Where("server_id = ? AND started_at < ? AND ended_at > ?", serverID, windowEnd.Unix(), windowStart.Unix()).
+		Find(&gaps).Error; err != nil {
+		log.Printf("NEZHA>> 读取 OpenWrt 缺失记录失败: %v", err)
+	}
+	// 进行中的会话只能证明到最近一次完整上报为止，其后的时间按未知处理。
+	capOngoingOpenWrtSessions(sessions, coveredUntil, windowEnd.Unix())
+	for offset := 0; offset < days; offset++ {
+		start, end := model.OpenWrtDayBounds(windowStart.AddDate(0, 0, offset), Loc)
+		daySegments := model.BuildOpenWrtTimeline(sessions, openWrtWindowGaps(gaps, coverageFrom, coveredUntil, start.Unix(), end.Unix()), start.Unix(), end.Unix())
+		timeline.Days = append(timeline.Days, OpenWrtDayTimeline{
+			Date:     start.Format("2006-01-02"),
+			DayStart: start.Unix(),
+			DayEnd:   end.Unix(),
+			Segments: daySegments,
+			Summary:  model.SummarizeOpenWrtDay(start.Format("2006-01-02"), start.Unix(), end.Unix(), daySegments),
+		})
+	}
+	return timeline
+}

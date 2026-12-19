@@ -1723,6 +1723,1256 @@ func (x *UpdateCheckResult) GetLatest() string {
 	return ""
 }
 
+// openwrt-dashboard-v1: read-only LAN inventory reported by OpenWrt routers.
+// Times are Unix seconds, rates are bytes per second, totals are bytes. A
+// metric the firmware cannot provide stays unset and is rendered as "—".
+type OpenWrtMount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mount         string                 `protobuf:"bytes,1,opt,name=mount,proto3" json:"mount,omitempty"`
+	Device        string                 `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	Filesystem    string                 `protobuf:"bytes,3,opt,name=filesystem,proto3" json:"filesystem,omitempty"`
+	Total         uint64                 `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
+	Used          uint64                 `protobuf:"varint,5,opt,name=used,proto3" json:"used,omitempty"`
+	Free          uint64                 `protobuf:"varint,6,opt,name=free,proto3" json:"free,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtMount) Reset() {
+	*x = OpenWrtMount{}
+	mi := &file_protocol_wushang_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtMount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtMount) ProtoMessage() {}
+
+func (x *OpenWrtMount) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtMount.ProtoReflect.Descriptor instead.
+func (*OpenWrtMount) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *OpenWrtMount) GetMount() string {
+	if x != nil {
+		return x.Mount
+	}
+	return ""
+}
+
+func (x *OpenWrtMount) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+func (x *OpenWrtMount) GetFilesystem() string {
+	if x != nil {
+		return x.Filesystem
+	}
+	return ""
+}
+
+func (x *OpenWrtMount) GetTotal() uint64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *OpenWrtMount) GetUsed() uint64 {
+	if x != nil {
+		return x.Used
+	}
+	return 0
+}
+
+func (x *OpenWrtMount) GetFree() uint64 {
+	if x != nil {
+		return x.Free
+	}
+	return 0
+}
+
+type OpenWrtSystem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Model         string                 `protobuf:"bytes,1,opt,name=model,proto3" json:"model,omitempty"`
+	Hostname      string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Firmware      string                 `protobuf:"bytes,3,opt,name=firmware,proto3" json:"firmware,omitempty"`
+	Kernel        string                 `protobuf:"bytes,4,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	Uptime        uint64                 `protobuf:"varint,5,opt,name=uptime,proto3" json:"uptime,omitempty"`
+	Cpu           float64                `protobuf:"fixed64,6,opt,name=cpu,proto3" json:"cpu,omitempty"`
+	CpuCores      []float64              `protobuf:"fixed64,7,rep,packed,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
+	Load1         float64                `protobuf:"fixed64,8,opt,name=load1,proto3" json:"load1,omitempty"`
+	Load5         float64                `protobuf:"fixed64,9,opt,name=load5,proto3" json:"load5,omitempty"`
+	Load15        float64                `protobuf:"fixed64,10,opt,name=load15,proto3" json:"load15,omitempty"`
+	Temperature   *float64               `protobuf:"fixed64,11,opt,name=temperature,proto3,oneof" json:"temperature,omitempty"`
+	MemTotal      uint64                 `protobuf:"varint,12,opt,name=mem_total,json=memTotal,proto3" json:"mem_total,omitempty"`
+	MemUsed       uint64                 `protobuf:"varint,13,opt,name=mem_used,json=memUsed,proto3" json:"mem_used,omitempty"`
+	MemFree       uint64                 `protobuf:"varint,14,opt,name=mem_free,json=memFree,proto3" json:"mem_free,omitempty"`
+	MemCache      uint64                 `protobuf:"varint,15,opt,name=mem_cache,json=memCache,proto3" json:"mem_cache,omitempty"`
+	Mounts        []*OpenWrtMount        `protobuf:"bytes,16,rep,name=mounts,proto3" json:"mounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtSystem) Reset() {
+	*x = OpenWrtSystem{}
+	mi := &file_protocol_wushang_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtSystem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtSystem) ProtoMessage() {}
+
+func (x *OpenWrtSystem) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtSystem.ProtoReflect.Descriptor instead.
+func (*OpenWrtSystem) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *OpenWrtSystem) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *OpenWrtSystem) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *OpenWrtSystem) GetFirmware() string {
+	if x != nil {
+		return x.Firmware
+	}
+	return ""
+}
+
+func (x *OpenWrtSystem) GetKernel() string {
+	if x != nil {
+		return x.Kernel
+	}
+	return ""
+}
+
+func (x *OpenWrtSystem) GetUptime() uint64 {
+	if x != nil {
+		return x.Uptime
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetCpu() float64 {
+	if x != nil {
+		return x.Cpu
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetCpuCores() []float64 {
+	if x != nil {
+		return x.CpuCores
+	}
+	return nil
+}
+
+func (x *OpenWrtSystem) GetLoad1() float64 {
+	if x != nil {
+		return x.Load1
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetLoad5() float64 {
+	if x != nil {
+		return x.Load5
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetLoad15() float64 {
+	if x != nil {
+		return x.Load15
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetTemperature() float64 {
+	if x != nil && x.Temperature != nil {
+		return *x.Temperature
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetMemTotal() uint64 {
+	if x != nil {
+		return x.MemTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetMemUsed() uint64 {
+	if x != nil {
+		return x.MemUsed
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetMemFree() uint64 {
+	if x != nil {
+		return x.MemFree
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetMemCache() uint64 {
+	if x != nil {
+		return x.MemCache
+	}
+	return 0
+}
+
+func (x *OpenWrtSystem) GetMounts() []*OpenWrtMount {
+	if x != nil {
+		return x.Mounts
+	}
+	return nil
+}
+
+// kind: wan | gateway | lan | port. peer carries the neighbour MAC of a port.
+type OpenWrtInterface struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Up            bool                   `protobuf:"varint,4,opt,name=up,proto3" json:"up,omitempty"`
+	Mac           string                 `protobuf:"bytes,5,opt,name=mac,proto3" json:"mac,omitempty"`
+	Ipv4          []string               `protobuf:"bytes,6,rep,name=ipv4,proto3" json:"ipv4,omitempty"`
+	Ipv6          []string               `protobuf:"bytes,7,rep,name=ipv6,proto3" json:"ipv6,omitempty"`
+	RxRate        uint64                 `protobuf:"varint,8,opt,name=rx_rate,json=rxRate,proto3" json:"rx_rate,omitempty"`
+	TxRate        uint64                 `protobuf:"varint,9,opt,name=tx_rate,json=txRate,proto3" json:"tx_rate,omitempty"`
+	RxTotal       uint64                 `protobuf:"varint,10,opt,name=rx_total,json=rxTotal,proto3" json:"rx_total,omitempty"`
+	TxTotal       uint64                 `protobuf:"varint,11,opt,name=tx_total,json=txTotal,proto3" json:"tx_total,omitempty"`
+	Link          string                 `protobuf:"bytes,12,opt,name=link,proto3" json:"link,omitempty"`
+	Peer          string                 `protobuf:"bytes,13,opt,name=peer,proto3" json:"peer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtInterface) Reset() {
+	*x = OpenWrtInterface{}
+	mi := &file_protocol_wushang_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtInterface) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtInterface) ProtoMessage() {}
+
+func (x *OpenWrtInterface) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtInterface.ProtoReflect.Descriptor instead.
+func (*OpenWrtInterface) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *OpenWrtInterface) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OpenWrtInterface) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *OpenWrtInterface) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *OpenWrtInterface) GetUp() bool {
+	if x != nil {
+		return x.Up
+	}
+	return false
+}
+
+func (x *OpenWrtInterface) GetMac() string {
+	if x != nil {
+		return x.Mac
+	}
+	return ""
+}
+
+func (x *OpenWrtInterface) GetIpv4() []string {
+	if x != nil {
+		return x.Ipv4
+	}
+	return nil
+}
+
+func (x *OpenWrtInterface) GetIpv6() []string {
+	if x != nil {
+		return x.Ipv6
+	}
+	return nil
+}
+
+func (x *OpenWrtInterface) GetRxRate() uint64 {
+	if x != nil {
+		return x.RxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtInterface) GetTxRate() uint64 {
+	if x != nil {
+		return x.TxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtInterface) GetRxTotal() uint64 {
+	if x != nil {
+		return x.RxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtInterface) GetTxTotal() uint64 {
+	if x != nil {
+		return x.TxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtInterface) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
+func (x *OpenWrtInterface) GetPeer() string {
+	if x != nil {
+		return x.Peer
+	}
+	return ""
+}
+
+type OpenWrtRadio struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Band          string                 `protobuf:"bytes,2,opt,name=band,proto3" json:"band,omitempty"`
+	Ssid          string                 `protobuf:"bytes,3,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Encryption    string                 `protobuf:"bytes,4,opt,name=encryption,proto3" json:"encryption,omitempty"`
+	Up            bool                   `protobuf:"varint,5,opt,name=up,proto3" json:"up,omitempty"`
+	Channel       int32                  `protobuf:"varint,6,opt,name=channel,proto3" json:"channel,omitempty"`
+	Width         int32                  `protobuf:"varint,7,opt,name=width,proto3" json:"width,omitempty"`
+	TxPower       int32                  `protobuf:"varint,8,opt,name=tx_power,json=txPower,proto3" json:"tx_power,omitempty"`
+	Noise         *int32                 `protobuf:"varint,9,opt,name=noise,proto3,oneof" json:"noise,omitempty"`
+	Airtime       *float64               `protobuf:"fixed64,10,opt,name=airtime,proto3,oneof" json:"airtime,omitempty"`
+	Clients       uint32                 `protobuf:"varint,11,opt,name=clients,proto3" json:"clients,omitempty"`
+	RxRate        uint64                 `protobuf:"varint,12,opt,name=rx_rate,json=rxRate,proto3" json:"rx_rate,omitempty"`
+	TxRate        uint64                 `protobuf:"varint,13,opt,name=tx_rate,json=txRate,proto3" json:"tx_rate,omitempty"`
+	RxTotal       uint64                 `protobuf:"varint,14,opt,name=rx_total,json=rxTotal,proto3" json:"rx_total,omitempty"`
+	TxTotal       uint64                 `protobuf:"varint,15,opt,name=tx_total,json=txTotal,proto3" json:"tx_total,omitempty"`
+	Standard      string                 `protobuf:"bytes,16,opt,name=standard,proto3" json:"standard,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtRadio) Reset() {
+	*x = OpenWrtRadio{}
+	mi := &file_protocol_wushang_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtRadio) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtRadio) ProtoMessage() {}
+
+func (x *OpenWrtRadio) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtRadio.ProtoReflect.Descriptor instead.
+func (*OpenWrtRadio) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *OpenWrtRadio) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OpenWrtRadio) GetBand() string {
+	if x != nil {
+		return x.Band
+	}
+	return ""
+}
+
+func (x *OpenWrtRadio) GetSsid() string {
+	if x != nil {
+		return x.Ssid
+	}
+	return ""
+}
+
+func (x *OpenWrtRadio) GetEncryption() string {
+	if x != nil {
+		return x.Encryption
+	}
+	return ""
+}
+
+func (x *OpenWrtRadio) GetUp() bool {
+	if x != nil {
+		return x.Up
+	}
+	return false
+}
+
+func (x *OpenWrtRadio) GetChannel() int32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetWidth() int32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetTxPower() int32 {
+	if x != nil {
+		return x.TxPower
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetNoise() int32 {
+	if x != nil && x.Noise != nil {
+		return *x.Noise
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetAirtime() float64 {
+	if x != nil && x.Airtime != nil {
+		return *x.Airtime
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetClients() uint32 {
+	if x != nil {
+		return x.Clients
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetRxRate() uint64 {
+	if x != nil {
+		return x.RxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetTxRate() uint64 {
+	if x != nil {
+		return x.TxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetRxTotal() uint64 {
+	if x != nil {
+		return x.RxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetTxTotal() uint64 {
+	if x != nil {
+		return x.TxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtRadio) GetStandard() string {
+	if x != nil {
+		return x.Standard
+	}
+	return ""
+}
+
+// kind: wifi | wired. online_since is 0 while the device is offline.
+type OpenWrtClient struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Mac      string                 `protobuf:"bytes,1,opt,name=mac,proto3" json:"mac,omitempty"`
+	Name     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Ip       string                 `protobuf:"bytes,3,opt,name=ip,proto3" json:"ip,omitempty"`
+	Ipv6     []string               `protobuf:"bytes,4,rep,name=ipv6,proto3" json:"ipv6,omitempty"`
+	Kind     string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Online   bool                   `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
+	Radio    string                 `protobuf:"bytes,7,opt,name=radio,proto3" json:"radio,omitempty"`
+	Band     string                 `protobuf:"bytes,8,opt,name=band,proto3" json:"band,omitempty"`
+	Ssid     string                 `protobuf:"bytes,9,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Port     string                 `protobuf:"bytes,10,opt,name=port,proto3" json:"port,omitempty"`
+	Signal   *int32                 `protobuf:"varint,11,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
+	Noise    *int32                 `protobuf:"varint,12,opt,name=noise,proto3,oneof" json:"noise,omitempty"`
+	LinkRate *uint64                `protobuf:"varint,13,opt,name=link_rate,json=linkRate,proto3,oneof" json:"link_rate,omitempty"`
+	// Unset when the firmware cannot account traffic per device.
+	RxRate        *uint64 `protobuf:"varint,14,opt,name=rx_rate,json=rxRate,proto3,oneof" json:"rx_rate,omitempty"`
+	TxRate        *uint64 `protobuf:"varint,15,opt,name=tx_rate,json=txRate,proto3,oneof" json:"tx_rate,omitempty"`
+	RxTotal       *uint64 `protobuf:"varint,16,opt,name=rx_total,json=rxTotal,proto3,oneof" json:"rx_total,omitempty"`
+	TxTotal       *uint64 `protobuf:"varint,17,opt,name=tx_total,json=txTotal,proto3,oneof" json:"tx_total,omitempty"`
+	OnlineSince   int64   `protobuf:"varint,18,opt,name=online_since,json=onlineSince,proto3" json:"online_since,omitempty"`
+	LastSeen      int64   `protobuf:"varint,19,opt,name=last_seen,json=lastSeen,proto3" json:"last_seen,omitempty"`
+	FirstSeen     int64   `protobuf:"varint,20,opt,name=first_seen,json=firstSeen,proto3" json:"first_seen,omitempty"`
+	Retries       *uint32 `protobuf:"varint,21,opt,name=retries,proto3,oneof" json:"retries,omitempty"`
+	Quality       *uint32 `protobuf:"varint,22,opt,name=quality,proto3,oneof" json:"quality,omitempty"`
+	Connection    string  `protobuf:"bytes,23,opt,name=connection,proto3" json:"connection,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtClient) Reset() {
+	*x = OpenWrtClient{}
+	mi := &file_protocol_wushang_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtClient) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtClient) ProtoMessage() {}
+
+func (x *OpenWrtClient) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtClient.ProtoReflect.Descriptor instead.
+func (*OpenWrtClient) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *OpenWrtClient) GetMac() string {
+	if x != nil {
+		return x.Mac
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetIpv6() []string {
+	if x != nil {
+		return x.Ipv6
+	}
+	return nil
+}
+
+func (x *OpenWrtClient) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetOnline() bool {
+	if x != nil {
+		return x.Online
+	}
+	return false
+}
+
+func (x *OpenWrtClient) GetRadio() string {
+	if x != nil {
+		return x.Radio
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetBand() string {
+	if x != nil {
+		return x.Band
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetSsid() string {
+	if x != nil {
+		return x.Ssid
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetPort() string {
+	if x != nil {
+		return x.Port
+	}
+	return ""
+}
+
+func (x *OpenWrtClient) GetSignal() int32 {
+	if x != nil && x.Signal != nil {
+		return *x.Signal
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetNoise() int32 {
+	if x != nil && x.Noise != nil {
+		return *x.Noise
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetLinkRate() uint64 {
+	if x != nil && x.LinkRate != nil {
+		return *x.LinkRate
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetRxRate() uint64 {
+	if x != nil && x.RxRate != nil {
+		return *x.RxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetTxRate() uint64 {
+	if x != nil && x.TxRate != nil {
+		return *x.TxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetRxTotal() uint64 {
+	if x != nil && x.RxTotal != nil {
+		return *x.RxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetTxTotal() uint64 {
+	if x != nil && x.TxTotal != nil {
+		return *x.TxTotal
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetOnlineSince() int64 {
+	if x != nil {
+		return x.OnlineSince
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetLastSeen() int64 {
+	if x != nil {
+		return x.LastSeen
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetFirstSeen() int64 {
+	if x != nil {
+		return x.FirstSeen
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetRetries() uint32 {
+	if x != nil && x.Retries != nil {
+		return *x.Retries
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetQuality() uint32 {
+	if x != nil && x.Quality != nil {
+		return *x.Quality
+	}
+	return 0
+}
+
+func (x *OpenWrtClient) GetConnection() string {
+	if x != nil {
+		return x.Connection
+	}
+	return ""
+}
+
+// One online/offline transition. seq is monotonic per boot and is the unit of
+// acknowledgement and de-duplication.
+type OpenWrtEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	At            int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"`
+	Mac           string                 `protobuf:"bytes,3,opt,name=mac,proto3" json:"mac,omitempty"`
+	Online        bool                   `protobuf:"varint,4,opt,name=online,proto3" json:"online,omitempty"`
+	Kind          string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name          string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
+	Ip            string                 `protobuf:"bytes,7,opt,name=ip,proto3" json:"ip,omitempty"`
+	Radio         string                 `protobuf:"bytes,8,opt,name=radio,proto3" json:"radio,omitempty"`
+	Band          string                 `protobuf:"bytes,9,opt,name=band,proto3" json:"band,omitempty"`
+	Ssid          string                 `protobuf:"bytes,10,opt,name=ssid,proto3" json:"ssid,omitempty"`
+	Port          string                 `protobuf:"bytes,11,opt,name=port,proto3" json:"port,omitempty"`
+	Signal        *int32                 `protobuf:"varint,12,opt,name=signal,proto3,oneof" json:"signal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtEvent) Reset() {
+	*x = OpenWrtEvent{}
+	mi := &file_protocol_wushang_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtEvent) ProtoMessage() {}
+
+func (x *OpenWrtEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtEvent.ProtoReflect.Descriptor instead.
+func (*OpenWrtEvent) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *OpenWrtEvent) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *OpenWrtEvent) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *OpenWrtEvent) GetMac() string {
+	if x != nil {
+		return x.Mac
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetOnline() bool {
+	if x != nil {
+		return x.Online
+	}
+	return false
+}
+
+func (x *OpenWrtEvent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetRadio() string {
+	if x != nil {
+		return x.Radio
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetBand() string {
+	if x != nil {
+		return x.Band
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetSsid() string {
+	if x != nil {
+		return x.Ssid
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetPort() string {
+	if x != nil {
+		return x.Port
+	}
+	return ""
+}
+
+func (x *OpenWrtEvent) GetSignal() int32 {
+	if x != nil && x.Signal != nil {
+		return *x.Signal
+	}
+	return 0
+}
+
+type OpenWrtNetwork struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	System         *OpenWrtSystem         `protobuf:"bytes,1,opt,name=system,proto3" json:"system,omitempty"`
+	Interfaces     []*OpenWrtInterface    `protobuf:"bytes,2,rep,name=interfaces,proto3" json:"interfaces,omitempty"`
+	Radios         []*OpenWrtRadio        `protobuf:"bytes,3,rep,name=radios,proto3" json:"radios,omitempty"`
+	Clients        []*OpenWrtClient       `protobuf:"bytes,4,rep,name=clients,proto3" json:"clients,omitempty"`
+	RxRate         uint64                 `protobuf:"varint,5,opt,name=rx_rate,json=rxRate,proto3" json:"rx_rate,omitempty"`
+	TxRate         uint64                 `protobuf:"varint,6,opt,name=tx_rate,json=txRate,proto3" json:"tx_rate,omitempty"`
+	Gateway        string                 `protobuf:"bytes,7,opt,name=gateway,proto3" json:"gateway,omitempty"`
+	WanIp          string                 `protobuf:"bytes,8,opt,name=wan_ip,json=wanIp,proto3" json:"wan_ip,omitempty"`
+	Internet       bool                   `protobuf:"varint,9,opt,name=internet,proto3" json:"internet,omitempty"`
+	Latency        *int32                 `protobuf:"varint,10,opt,name=latency,proto3,oneof" json:"latency,omitempty"`
+	OnlineClients  uint32                 `protobuf:"varint,11,opt,name=online_clients,json=onlineClients,proto3" json:"online_clients,omitempty"`
+	OfflineClients uint32                 `protobuf:"varint,12,opt,name=offline_clients,json=offlineClients,proto3" json:"offline_clients,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *OpenWrtNetwork) Reset() {
+	*x = OpenWrtNetwork{}
+	mi := &file_protocol_wushang_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtNetwork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtNetwork) ProtoMessage() {}
+
+func (x *OpenWrtNetwork) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtNetwork.ProtoReflect.Descriptor instead.
+func (*OpenWrtNetwork) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *OpenWrtNetwork) GetSystem() *OpenWrtSystem {
+	if x != nil {
+		return x.System
+	}
+	return nil
+}
+
+func (x *OpenWrtNetwork) GetInterfaces() []*OpenWrtInterface {
+	if x != nil {
+		return x.Interfaces
+	}
+	return nil
+}
+
+func (x *OpenWrtNetwork) GetRadios() []*OpenWrtRadio {
+	if x != nil {
+		return x.Radios
+	}
+	return nil
+}
+
+func (x *OpenWrtNetwork) GetClients() []*OpenWrtClient {
+	if x != nil {
+		return x.Clients
+	}
+	return nil
+}
+
+func (x *OpenWrtNetwork) GetRxRate() uint64 {
+	if x != nil {
+		return x.RxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtNetwork) GetTxRate() uint64 {
+	if x != nil {
+		return x.TxRate
+	}
+	return 0
+}
+
+func (x *OpenWrtNetwork) GetGateway() string {
+	if x != nil {
+		return x.Gateway
+	}
+	return ""
+}
+
+func (x *OpenWrtNetwork) GetWanIp() string {
+	if x != nil {
+		return x.WanIp
+	}
+	return ""
+}
+
+func (x *OpenWrtNetwork) GetInternet() bool {
+	if x != nil {
+		return x.Internet
+	}
+	return false
+}
+
+func (x *OpenWrtNetwork) GetLatency() int32 {
+	if x != nil && x.Latency != nil {
+		return *x.Latency
+	}
+	return 0
+}
+
+func (x *OpenWrtNetwork) GetOnlineClients() uint32 {
+	if x != nil {
+		return x.OnlineClients
+	}
+	return 0
+}
+
+func (x *OpenWrtNetwork) GetOfflineClients() uint32 {
+	if x != nil {
+		return x.OfflineClients
+	}
+	return 0
+}
+
+// coverage_from is when collection started, queue_from the oldest retained
+// event. Time outside [coverage_from, now] and before queue_from is unknown.
+type OpenWrtReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Boot          string                 `protobuf:"bytes,1,opt,name=boot,proto3" json:"boot,omitempty"`
+	Seq           uint64                 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	At            int64                  `protobuf:"varint,3,opt,name=at,proto3" json:"at,omitempty"`
+	CoverageFrom  int64                  `protobuf:"varint,4,opt,name=coverage_from,json=coverageFrom,proto3" json:"coverage_from,omitempty"`
+	QueueFrom     int64                  `protobuf:"varint,5,opt,name=queue_from,json=queueFrom,proto3" json:"queue_from,omitempty"`
+	Complete      bool                   `protobuf:"varint,6,opt,name=complete,proto3" json:"complete,omitempty"`
+	Error         string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	Network       *OpenWrtNetwork        `protobuf:"bytes,8,opt,name=network,proto3" json:"network,omitempty"`
+	Events        []*OpenWrtEvent        `protobuf:"bytes,9,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtReport) Reset() {
+	*x = OpenWrtReport{}
+	mi := &file_protocol_wushang_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtReport) ProtoMessage() {}
+
+func (x *OpenWrtReport) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtReport.ProtoReflect.Descriptor instead.
+func (*OpenWrtReport) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *OpenWrtReport) GetBoot() string {
+	if x != nil {
+		return x.Boot
+	}
+	return ""
+}
+
+func (x *OpenWrtReport) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *OpenWrtReport) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *OpenWrtReport) GetCoverageFrom() int64 {
+	if x != nil {
+		return x.CoverageFrom
+	}
+	return 0
+}
+
+func (x *OpenWrtReport) GetQueueFrom() int64 {
+	if x != nil {
+		return x.QueueFrom
+	}
+	return 0
+}
+
+func (x *OpenWrtReport) GetComplete() bool {
+	if x != nil {
+		return x.Complete
+	}
+	return false
+}
+
+func (x *OpenWrtReport) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *OpenWrtReport) GetNetwork() *OpenWrtNetwork {
+	if x != nil {
+		return x.Network
+	}
+	return nil
+}
+
+func (x *OpenWrtReport) GetEvents() []*OpenWrtEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+type OpenWrtSettings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtSettings) Reset() {
+	*x = OpenWrtSettings{}
+	mi := &file_protocol_wushang_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtSettings) ProtoMessage() {}
+
+func (x *OpenWrtSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtSettings.ProtoReflect.Descriptor instead.
+func (*OpenWrtSettings) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *OpenWrtSettings) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type OpenWrtAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Boot          string                 `protobuf:"bytes,1,opt,name=boot,proto3" json:"boot,omitempty"`
+	Seq           uint64                 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenWrtAck) Reset() {
+	*x = OpenWrtAck{}
+	mi := &file_protocol_wushang_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenWrtAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenWrtAck) ProtoMessage() {}
+
+func (x *OpenWrtAck) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenWrtAck.ProtoReflect.Descriptor instead.
+func (*OpenWrtAck) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *OpenWrtAck) GetBoot() string {
+	if x != nil {
+		return x.Boot
+	}
+	return ""
+}
+
+func (x *OpenWrtAck) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -1745,6 +2995,9 @@ type Frame struct {
 	//	*Frame_SshReport
 	//	*Frame_UpdateCheck
 	//	*Frame_UpdateCheckResult
+	//	*Frame_OpenwrtSettings
+	//	*Frame_OpenwrtReport
+	//	*Frame_OpenwrtAck
 	Body          isFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1752,7 +3005,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_protocol_wushang_proto_msgTypes[22]
+	mi := &file_protocol_wushang_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1764,7 +3017,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_wushang_proto_msgTypes[22]
+	mi := &file_protocol_wushang_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1777,7 +3030,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_protocol_wushang_proto_rawDescGZIP(), []int{22}
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Frame) GetBody() isFrame_Body {
@@ -1949,6 +3202,33 @@ func (x *Frame) GetUpdateCheckResult() *UpdateCheckResult {
 	return nil
 }
 
+func (x *Frame) GetOpenwrtSettings() *OpenWrtSettings {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_OpenwrtSettings); ok {
+			return x.OpenwrtSettings
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetOpenwrtReport() *OpenWrtReport {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_OpenwrtReport); ok {
+			return x.OpenwrtReport
+		}
+	}
+	return nil
+}
+
+func (x *Frame) GetOpenwrtAck() *OpenWrtAck {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_OpenwrtAck); ok {
+			return x.OpenwrtAck
+		}
+	}
+	return nil
+}
+
 type isFrame_Body interface {
 	isFrame_Body()
 }
@@ -2025,6 +3305,18 @@ type Frame_UpdateCheckResult struct {
 	UpdateCheckResult *UpdateCheckResult `protobuf:"bytes,18,opt,name=update_check_result,json=updateCheckResult,proto3,oneof"`
 }
 
+type Frame_OpenwrtSettings struct {
+	OpenwrtSettings *OpenWrtSettings `protobuf:"bytes,19,opt,name=openwrt_settings,json=openwrtSettings,proto3,oneof"`
+}
+
+type Frame_OpenwrtReport struct {
+	OpenwrtReport *OpenWrtReport `protobuf:"bytes,20,opt,name=openwrt_report,json=openwrtReport,proto3,oneof"`
+}
+
+type Frame_OpenwrtAck struct {
+	OpenwrtAck *OpenWrtAck `protobuf:"bytes,21,opt,name=openwrt_ack,json=openwrtAck,proto3,oneof"`
+}
+
 func (*Frame_Hello) isFrame_Body() {}
 
 func (*Frame_Welcome) isFrame_Body() {}
@@ -2060,6 +3352,12 @@ func (*Frame_SshReport) isFrame_Body() {}
 func (*Frame_UpdateCheck) isFrame_Body() {}
 
 func (*Frame_UpdateCheckResult) isFrame_Body() {}
+
+func (*Frame_OpenwrtSettings) isFrame_Body() {}
+
+func (*Frame_OpenwrtReport) isFrame_Body() {}
+
+func (*Frame_OpenwrtAck) isFrame_Body() {}
 
 var File_protocol_wushang_proto protoreflect.FileDescriptor
 
@@ -2213,7 +3511,165 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x11UpdateCheckResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x16\n" +
-	"\x06latest\x18\x03 \x01(\tR\x06latest\"\xee\x06\n" +
+	"\x06latest\x18\x03 \x01(\tR\x06latest\"\x9a\x01\n" +
+	"\fOpenWrtMount\x12\x14\n" +
+	"\x05mount\x18\x01 \x01(\tR\x05mount\x12\x16\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1e\n" +
+	"\n" +
+	"filesystem\x18\x03 \x01(\tR\n" +
+	"filesystem\x12\x14\n" +
+	"\x05total\x18\x04 \x01(\x04R\x05total\x12\x12\n" +
+	"\x04used\x18\x05 \x01(\x04R\x04used\x12\x12\n" +
+	"\x04free\x18\x06 \x01(\x04R\x04free\"\xd2\x03\n" +
+	"\rOpenWrtSystem\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1a\n" +
+	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x1a\n" +
+	"\bfirmware\x18\x03 \x01(\tR\bfirmware\x12\x16\n" +
+	"\x06kernel\x18\x04 \x01(\tR\x06kernel\x12\x16\n" +
+	"\x06uptime\x18\x05 \x01(\x04R\x06uptime\x12\x10\n" +
+	"\x03cpu\x18\x06 \x01(\x01R\x03cpu\x12\x1b\n" +
+	"\tcpu_cores\x18\a \x03(\x01R\bcpuCores\x12\x14\n" +
+	"\x05load1\x18\b \x01(\x01R\x05load1\x12\x14\n" +
+	"\x05load5\x18\t \x01(\x01R\x05load5\x12\x16\n" +
+	"\x06load15\x18\n" +
+	" \x01(\x01R\x06load15\x12%\n" +
+	"\vtemperature\x18\v \x01(\x01H\x00R\vtemperature\x88\x01\x01\x12\x1b\n" +
+	"\tmem_total\x18\f \x01(\x04R\bmemTotal\x12\x19\n" +
+	"\bmem_used\x18\r \x01(\x04R\amemUsed\x12\x19\n" +
+	"\bmem_free\x18\x0e \x01(\x04R\amemFree\x12\x1b\n" +
+	"\tmem_cache\x18\x0f \x01(\x04R\bmemCache\x12)\n" +
+	"\x06mounts\x18\x10 \x03(\v2\x11.ws2.OpenWrtMountR\x06mountsB\x0e\n" +
+	"\f_temperature\"\xaa\x02\n" +
+	"\x10OpenWrtInterface\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02up\x18\x04 \x01(\bR\x02up\x12\x10\n" +
+	"\x03mac\x18\x05 \x01(\tR\x03mac\x12\x12\n" +
+	"\x04ipv4\x18\x06 \x03(\tR\x04ipv4\x12\x12\n" +
+	"\x04ipv6\x18\a \x03(\tR\x04ipv6\x12\x17\n" +
+	"\arx_rate\x18\b \x01(\x04R\x06rxRate\x12\x17\n" +
+	"\atx_rate\x18\t \x01(\x04R\x06txRate\x12\x19\n" +
+	"\brx_total\x18\n" +
+	" \x01(\x04R\arxTotal\x12\x19\n" +
+	"\btx_total\x18\v \x01(\x04R\atxTotal\x12\x12\n" +
+	"\x04link\x18\f \x01(\tR\x04link\x12\x12\n" +
+	"\x04peer\x18\r \x01(\tR\x04peer\"\xb3\x03\n" +
+	"\fOpenWrtRadio\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04band\x18\x02 \x01(\tR\x04band\x12\x12\n" +
+	"\x04ssid\x18\x03 \x01(\tR\x04ssid\x12\x1e\n" +
+	"\n" +
+	"encryption\x18\x04 \x01(\tR\n" +
+	"encryption\x12\x0e\n" +
+	"\x02up\x18\x05 \x01(\bR\x02up\x12\x18\n" +
+	"\achannel\x18\x06 \x01(\x05R\achannel\x12\x14\n" +
+	"\x05width\x18\a \x01(\x05R\x05width\x12\x19\n" +
+	"\btx_power\x18\b \x01(\x05R\atxPower\x12\x19\n" +
+	"\x05noise\x18\t \x01(\x05H\x00R\x05noise\x88\x01\x01\x12\x1d\n" +
+	"\aairtime\x18\n" +
+	" \x01(\x01H\x01R\aairtime\x88\x01\x01\x12\x18\n" +
+	"\aclients\x18\v \x01(\rR\aclients\x12\x17\n" +
+	"\arx_rate\x18\f \x01(\x04R\x06rxRate\x12\x17\n" +
+	"\atx_rate\x18\r \x01(\x04R\x06txRate\x12\x19\n" +
+	"\brx_total\x18\x0e \x01(\x04R\arxTotal\x12\x19\n" +
+	"\btx_total\x18\x0f \x01(\x04R\atxTotal\x12\x1a\n" +
+	"\bstandard\x18\x10 \x01(\tR\bstandardB\b\n" +
+	"\x06_noiseB\n" +
+	"\n" +
+	"\b_airtime\"\xd7\x05\n" +
+	"\rOpenWrtClient\x12\x10\n" +
+	"\x03mac\x18\x01 \x01(\tR\x03mac\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02ip\x18\x03 \x01(\tR\x02ip\x12\x12\n" +
+	"\x04ipv6\x18\x04 \x03(\tR\x04ipv6\x12\x12\n" +
+	"\x04kind\x18\x05 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06online\x18\x06 \x01(\bR\x06online\x12\x14\n" +
+	"\x05radio\x18\a \x01(\tR\x05radio\x12\x12\n" +
+	"\x04band\x18\b \x01(\tR\x04band\x12\x12\n" +
+	"\x04ssid\x18\t \x01(\tR\x04ssid\x12\x12\n" +
+	"\x04port\x18\n" +
+	" \x01(\tR\x04port\x12\x1b\n" +
+	"\x06signal\x18\v \x01(\x05H\x00R\x06signal\x88\x01\x01\x12\x19\n" +
+	"\x05noise\x18\f \x01(\x05H\x01R\x05noise\x88\x01\x01\x12 \n" +
+	"\tlink_rate\x18\r \x01(\x04H\x02R\blinkRate\x88\x01\x01\x12\x1c\n" +
+	"\arx_rate\x18\x0e \x01(\x04H\x03R\x06rxRate\x88\x01\x01\x12\x1c\n" +
+	"\atx_rate\x18\x0f \x01(\x04H\x04R\x06txRate\x88\x01\x01\x12\x1e\n" +
+	"\brx_total\x18\x10 \x01(\x04H\x05R\arxTotal\x88\x01\x01\x12\x1e\n" +
+	"\btx_total\x18\x11 \x01(\x04H\x06R\atxTotal\x88\x01\x01\x12!\n" +
+	"\fonline_since\x18\x12 \x01(\x03R\vonlineSince\x12\x1b\n" +
+	"\tlast_seen\x18\x13 \x01(\x03R\blastSeen\x12\x1d\n" +
+	"\n" +
+	"first_seen\x18\x14 \x01(\x03R\tfirstSeen\x12\x1d\n" +
+	"\aretries\x18\x15 \x01(\rH\aR\aretries\x88\x01\x01\x12\x1d\n" +
+	"\aquality\x18\x16 \x01(\rH\bR\aquality\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"connection\x18\x17 \x01(\tR\n" +
+	"connectionB\t\n" +
+	"\a_signalB\b\n" +
+	"\x06_noiseB\f\n" +
+	"\n" +
+	"_link_rateB\n" +
+	"\n" +
+	"\b_rx_rateB\n" +
+	"\n" +
+	"\b_tx_rateB\v\n" +
+	"\t_rx_totalB\v\n" +
+	"\t_tx_totalB\n" +
+	"\n" +
+	"\b_retriesB\n" +
+	"\n" +
+	"\b_quality\"\x8c\x02\n" +
+	"\fOpenWrtEvent\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\x03R\x02at\x12\x10\n" +
+	"\x03mac\x18\x03 \x01(\tR\x03mac\x12\x16\n" +
+	"\x06online\x18\x04 \x01(\bR\x06online\x12\x12\n" +
+	"\x04kind\x18\x05 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\x06 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02ip\x18\a \x01(\tR\x02ip\x12\x14\n" +
+	"\x05radio\x18\b \x01(\tR\x05radio\x12\x12\n" +
+	"\x04band\x18\t \x01(\tR\x04band\x12\x12\n" +
+	"\x04ssid\x18\n" +
+	" \x01(\tR\x04ssid\x12\x12\n" +
+	"\x04port\x18\v \x01(\tR\x04port\x12\x1b\n" +
+	"\x06signal\x18\f \x01(\x05H\x00R\x06signal\x88\x01\x01B\t\n" +
+	"\a_signal\"\xc6\x03\n" +
+	"\x0eOpenWrtNetwork\x12*\n" +
+	"\x06system\x18\x01 \x01(\v2\x12.ws2.OpenWrtSystemR\x06system\x125\n" +
+	"\n" +
+	"interfaces\x18\x02 \x03(\v2\x15.ws2.OpenWrtInterfaceR\n" +
+	"interfaces\x12)\n" +
+	"\x06radios\x18\x03 \x03(\v2\x11.ws2.OpenWrtRadioR\x06radios\x12,\n" +
+	"\aclients\x18\x04 \x03(\v2\x12.ws2.OpenWrtClientR\aclients\x12\x17\n" +
+	"\arx_rate\x18\x05 \x01(\x04R\x06rxRate\x12\x17\n" +
+	"\atx_rate\x18\x06 \x01(\x04R\x06txRate\x12\x18\n" +
+	"\agateway\x18\a \x01(\tR\agateway\x12\x15\n" +
+	"\x06wan_ip\x18\b \x01(\tR\x05wanIp\x12\x1a\n" +
+	"\binternet\x18\t \x01(\bR\binternet\x12\x1d\n" +
+	"\alatency\x18\n" +
+	" \x01(\x05H\x00R\alatency\x88\x01\x01\x12%\n" +
+	"\x0eonline_clients\x18\v \x01(\rR\ronlineClients\x12'\n" +
+	"\x0foffline_clients\x18\f \x01(\rR\x0eofflineClientsB\n" +
+	"\n" +
+	"\b_latency\"\x95\x02\n" +
+	"\rOpenWrtReport\x12\x12\n" +
+	"\x04boot\x18\x01 \x01(\tR\x04boot\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x0e\n" +
+	"\x02at\x18\x03 \x01(\x03R\x02at\x12#\n" +
+	"\rcoverage_from\x18\x04 \x01(\x03R\fcoverageFrom\x12\x1d\n" +
+	"\n" +
+	"queue_from\x18\x05 \x01(\x03R\tqueueFrom\x12\x1a\n" +
+	"\bcomplete\x18\x06 \x01(\bR\bcomplete\x12\x14\n" +
+	"\x05error\x18\a \x01(\tR\x05error\x12-\n" +
+	"\anetwork\x18\b \x01(\v2\x13.ws2.OpenWrtNetworkR\anetwork\x12)\n" +
+	"\x06events\x18\t \x03(\v2\x11.ws2.OpenWrtEventR\x06events\"+\n" +
+	"\x0fOpenWrtSettings\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\"2\n" +
+	"\n" +
+	"OpenWrtAck\x12\x12\n" +
+	"\x04boot\x18\x01 \x01(\tR\x04boot\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq\"\xa2\b\n" +
 	"\x05Frame\x12\"\n" +
 	"\x05hello\x18\x01 \x01(\v2\n" +
 	".ws2.HelloH\x00R\x05hello\x12(\n" +
@@ -2238,7 +3694,11 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\n" +
 	"ssh_report\x18\x10 \x01(\v2\x0e.ws2.SSHReportH\x00R\tsshReport\x125\n" +
 	"\fupdate_check\x18\x11 \x01(\v2\x10.ws2.UpdateCheckH\x00R\vupdateCheck\x12H\n" +
-	"\x13update_check_result\x18\x12 \x01(\v2\x16.ws2.UpdateCheckResultH\x00R\x11updateCheckResultB\x06\n" +
+	"\x13update_check_result\x18\x12 \x01(\v2\x16.ws2.UpdateCheckResultH\x00R\x11updateCheckResult\x12A\n" +
+	"\x10openwrt_settings\x18\x13 \x01(\v2\x14.ws2.OpenWrtSettingsH\x00R\x0fopenwrtSettings\x12;\n" +
+	"\x0eopenwrt_report\x18\x14 \x01(\v2\x12.ws2.OpenWrtReportH\x00R\ropenwrtReport\x122\n" +
+	"\vopenwrt_ack\x18\x15 \x01(\v2\x0f.ws2.OpenWrtAckH\x00R\n" +
+	"openwrtAckB\x06\n" +
 	"\x04body*u\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
@@ -2264,7 +3724,7 @@ func file_protocol_wushang_proto_rawDescGZIP() []byte {
 }
 
 var file_protocol_wushang_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_protocol_wushang_proto_goTypes = []any{
 	(Action)(0),                     // 0: ws2.Action
 	(*Host)(nil),                    // 1: ws2.Host
@@ -2289,42 +3749,62 @@ var file_protocol_wushang_proto_goTypes = []any{
 	(*SSHReport)(nil),               // 20: ws2.SSHReport
 	(*UpdateCheck)(nil),             // 21: ws2.UpdateCheck
 	(*UpdateCheckResult)(nil),       // 22: ws2.UpdateCheckResult
-	(*Frame)(nil),                   // 23: ws2.Frame
-	nil,                             // 24: ws2.Row.LabelsEntry
-	nil,                             // 25: ws2.Row.MetricsEntry
+	(*OpenWrtMount)(nil),            // 23: ws2.OpenWrtMount
+	(*OpenWrtSystem)(nil),           // 24: ws2.OpenWrtSystem
+	(*OpenWrtInterface)(nil),        // 25: ws2.OpenWrtInterface
+	(*OpenWrtRadio)(nil),            // 26: ws2.OpenWrtRadio
+	(*OpenWrtClient)(nil),           // 27: ws2.OpenWrtClient
+	(*OpenWrtEvent)(nil),            // 28: ws2.OpenWrtEvent
+	(*OpenWrtNetwork)(nil),          // 29: ws2.OpenWrtNetwork
+	(*OpenWrtReport)(nil),           // 30: ws2.OpenWrtReport
+	(*OpenWrtSettings)(nil),         // 31: ws2.OpenWrtSettings
+	(*OpenWrtAck)(nil),              // 32: ws2.OpenWrtAck
+	(*Frame)(nil),                   // 33: ws2.Frame
+	nil,                             // 34: ws2.Row.LabelsEntry
+	nil,                             // 35: ws2.Row.MetricsEntry
 }
 var file_protocol_wushang_proto_depIdxs = []int32{
 	4,  // 0: ws2.State.temperatures:type_name -> ws2.State_SensorTemperature
 	3,  // 1: ws2.State.gpus:type_name -> ws2.State_GPU
-	24, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
-	25, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
+	34, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
+	35, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
 	0,  // 4: ws2.Row.allowed:type_name -> ws2.Action
 	8,  // 5: ws2.Snapshot.rows:type_name -> ws2.Row
 	0,  // 6: ws2.ManagementAction.action:type_name -> ws2.Action
 	15, // 7: ws2.AccessReport.rows:type_name -> ws2.AccessRow
 	19, // 8: ws2.SSHReport.rows:type_name -> ws2.SSHLogin
-	5,  // 9: ws2.Frame.hello:type_name -> ws2.Hello
-	6,  // 10: ws2.Frame.welcome:type_name -> ws2.Welcome
-	1,  // 11: ws2.Frame.host:type_name -> ws2.Host
-	2,  // 12: ws2.Frame.state:type_name -> ws2.State
-	7,  // 13: ws2.Frame.subscription:type_name -> ws2.Subscription
-	9,  // 14: ws2.Frame.snapshot:type_name -> ws2.Snapshot
-	10, // 15: ws2.Frame.action:type_name -> ws2.ManagementAction
-	11, // 16: ws2.Frame.result:type_name -> ws2.ManagementResult
-	12, // 17: ws2.Frame.probe:type_name -> ws2.Probe
-	13, // 18: ws2.Frame.report:type_name -> ws2.ProbeResult
-	14, // 19: ws2.Frame.access_settings:type_name -> ws2.AccessSettings
-	16, // 20: ws2.Frame.access_report:type_name -> ws2.AccessReport
-	17, // 21: ws2.Frame.access_ack:type_name -> ws2.AccessAck
-	18, // 22: ws2.Frame.ssh_settings:type_name -> ws2.SSHSettings
-	20, // 23: ws2.Frame.ssh_report:type_name -> ws2.SSHReport
-	21, // 24: ws2.Frame.update_check:type_name -> ws2.UpdateCheck
-	22, // 25: ws2.Frame.update_check_result:type_name -> ws2.UpdateCheckResult
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	23, // 9: ws2.OpenWrtSystem.mounts:type_name -> ws2.OpenWrtMount
+	24, // 10: ws2.OpenWrtNetwork.system:type_name -> ws2.OpenWrtSystem
+	25, // 11: ws2.OpenWrtNetwork.interfaces:type_name -> ws2.OpenWrtInterface
+	26, // 12: ws2.OpenWrtNetwork.radios:type_name -> ws2.OpenWrtRadio
+	27, // 13: ws2.OpenWrtNetwork.clients:type_name -> ws2.OpenWrtClient
+	29, // 14: ws2.OpenWrtReport.network:type_name -> ws2.OpenWrtNetwork
+	28, // 15: ws2.OpenWrtReport.events:type_name -> ws2.OpenWrtEvent
+	5,  // 16: ws2.Frame.hello:type_name -> ws2.Hello
+	6,  // 17: ws2.Frame.welcome:type_name -> ws2.Welcome
+	1,  // 18: ws2.Frame.host:type_name -> ws2.Host
+	2,  // 19: ws2.Frame.state:type_name -> ws2.State
+	7,  // 20: ws2.Frame.subscription:type_name -> ws2.Subscription
+	9,  // 21: ws2.Frame.snapshot:type_name -> ws2.Snapshot
+	10, // 22: ws2.Frame.action:type_name -> ws2.ManagementAction
+	11, // 23: ws2.Frame.result:type_name -> ws2.ManagementResult
+	12, // 24: ws2.Frame.probe:type_name -> ws2.Probe
+	13, // 25: ws2.Frame.report:type_name -> ws2.ProbeResult
+	14, // 26: ws2.Frame.access_settings:type_name -> ws2.AccessSettings
+	16, // 27: ws2.Frame.access_report:type_name -> ws2.AccessReport
+	17, // 28: ws2.Frame.access_ack:type_name -> ws2.AccessAck
+	18, // 29: ws2.Frame.ssh_settings:type_name -> ws2.SSHSettings
+	20, // 30: ws2.Frame.ssh_report:type_name -> ws2.SSHReport
+	21, // 31: ws2.Frame.update_check:type_name -> ws2.UpdateCheck
+	22, // 32: ws2.Frame.update_check_result:type_name -> ws2.UpdateCheckResult
+	31, // 33: ws2.Frame.openwrt_settings:type_name -> ws2.OpenWrtSettings
+	30, // 34: ws2.Frame.openwrt_report:type_name -> ws2.OpenWrtReport
+	32, // 35: ws2.Frame.openwrt_ack:type_name -> ws2.OpenWrtAck
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_protocol_wushang_proto_init() }
@@ -2333,7 +3813,12 @@ func file_protocol_wushang_proto_init() {
 		return
 	}
 	file_protocol_wushang_proto_msgTypes[1].OneofWrappers = []any{}
-	file_protocol_wushang_proto_msgTypes[22].OneofWrappers = []any{
+	file_protocol_wushang_proto_msgTypes[23].OneofWrappers = []any{}
+	file_protocol_wushang_proto_msgTypes[25].OneofWrappers = []any{}
+	file_protocol_wushang_proto_msgTypes[26].OneofWrappers = []any{}
+	file_protocol_wushang_proto_msgTypes[27].OneofWrappers = []any{}
+	file_protocol_wushang_proto_msgTypes[28].OneofWrappers = []any{}
+	file_protocol_wushang_proto_msgTypes[32].OneofWrappers = []any{
 		(*Frame_Hello)(nil),
 		(*Frame_Welcome)(nil),
 		(*Frame_Host)(nil),
@@ -2352,6 +3837,9 @@ func file_protocol_wushang_proto_init() {
 		(*Frame_SshReport)(nil),
 		(*Frame_UpdateCheck)(nil),
 		(*Frame_UpdateCheckResult)(nil),
+		(*Frame_OpenwrtSettings)(nil),
+		(*Frame_OpenwrtReport)(nil),
+		(*Frame_OpenwrtAck)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2359,7 +3847,7 @@ func file_protocol_wushang_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_wushang_proto_rawDesc), len(file_protocol_wushang_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   25,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

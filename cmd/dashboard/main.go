@@ -77,6 +77,11 @@ func initSystem(bus chan<- *model.Service) error {
 		return err
 	}
 
+	// OpenWrt 仪表盘保留清理：会话与缺失记录跟随同一统计窗口，设备档案长期保留
+	if _, err := singleton.CronShared.AddFunc("0 35 4 * * *", singleton.PruneOpenWrt); err != nil {
+		return err
+	}
+
 	if _, err := singleton.CronShared.AddFunc("0 40 4 * * *", func() {
 		if err := singleton.DB.Where("at < ?", time.Now().AddDate(0, 0, -30).Unix()).Delete(&model.SSHLogin{}).Error; err != nil {
 			log.Printf("清理 SSH 登录记录失败: %v", err)

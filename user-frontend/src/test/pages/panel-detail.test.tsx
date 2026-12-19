@@ -88,6 +88,8 @@ it("opens an alert for the current machine and requests authenticated history", 
 	};
 	const user = userEvent.setup();
 	const fetch = openDetail(true);
+	// 管理员进入 OpenWrt 节点默认显示网络仪表盘，先切回原有监控详情。
+	await user.click(await screen.findByRole("button", { name: "监控详情" }));
 	const range = await screen.findByRole("button", { name: "7 天" });
 	await user.click(range);
 	expect(fetch).toHaveBeenCalledWith(

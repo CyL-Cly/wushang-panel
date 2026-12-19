@@ -37,6 +37,9 @@ const Alerts = lazy(async () => ({
 const Detail = lazy(async () => ({
 	default: (await import("./Detail")).Detail,
 }));
+const OpenWrtDashboard = lazy(async () => ({
+	default: (await import("./OpenWrtDashboard")).OpenWrtDashboard,
+}));
 
 const pages = [
 	"监控概览",
@@ -176,6 +179,12 @@ export default function Panel({
 	const server = lastData?.servers.find((s) => s.id === Number(selected));
 	const current = machines.find((m) => m.id === Number(selected));
 	const [alertTarget, setAlertTarget] = useState<number>();
+	// OpenWrt 节点默认进入网络仪表盘，可切回原有监控详情；切换服务器时自动复位。
+	const [viewState, setViewState] = useState({ id: 0, name: "仪表盘" });
+	const currentId = current?.id ?? 0;
+	const openwrt = privileged && !!current?.os.toLowerCase().includes("openwrt");
+	const view = viewState.id === currentId ? viewState.name : "仪表盘";
+	const setView = (name: string) => setViewState({ id: currentId, name });
 	const index = keys.indexOf(hash);
 	const page = selected
 		? 5
@@ -382,7 +391,21 @@ export default function Panel({
 								onOpened={() => setAlertTarget(undefined)}
 							/>
 						)}
-						{page === 5 &&
+						{page === 5 && openwrt && current && (
+							<Tabs
+								items={["仪表盘", "监控详情"]}
+								current={view}
+								choose={setView}
+							/>
+						)}
+						{page === 5 && openwrt && current && view === "仪表盘" && (
+							<OpenWrtDashboard
+								key={current.id}
+								serverId={current.id}
+								name={current.name}
+							/>
+						)}
+						{page === 5 && !(openwrt && view === "仪表盘") &&
 							(server && current ? (
 								<Detail
 									key={current.id}

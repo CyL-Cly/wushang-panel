@@ -164,6 +164,9 @@ func batchDeleteServer(c *gin.Context) (any, error) {
 		if err := tx.Where("server_id IN ?", servers).Delete(&model.Device{}).Error; err != nil {
 			return err
 		}
+		if err := singleton.OpenWrtShared.DeleteServers(tx, servers); err != nil {
+			return err
+		}
 		if err := tx.Unscoped().Delete(&model.Server{}, "id in (?)", servers).Error; err != nil {
 			return err
 		}
