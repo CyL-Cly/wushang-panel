@@ -55,7 +55,7 @@
 - CGO C 编译器
 - Node.js 24 与 npm
 - pnpm 11.5.1
-- Windows 构建还需要在 `PATH` 中提供 GCC、`tar.exe` 和 PowerShell
+- Windows 构建还需要在 `PATH` 中提供 GCC 和支持 ZIP 的 `tar.exe`
 
 ### 构建命令
 

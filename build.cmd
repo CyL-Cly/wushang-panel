@@ -13,6 +13,6 @@ for %%f in (admin user) do (
   popd
 )
 go build -trimpath -o dist\wushang-dashboard.exe ./cmd/dashboard || exit /b 1
-powershell -NoProfile -Command "Get-FileHash dist\wushang-dashboard.exe | ForEach-Object { $_.Hash + '  wushang-dashboard.exe' } | Set-Content -Encoding ascii dist\SHA256SUMS" || exit /b 1
-tar.exe -a -cf dist\wushang-dashboard-windows-amd64.zip README.md SECURITY.md NOTICE LICENSE docs -C dist wushang-dashboard.exe SHA256SUMS || exit /b 1
+node -e "const fs = require('node:fs'); const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync('dist/wushang-dashboard.exe')).digest('hex'); fs.writeFileSync('dist/SHA256SUMS', hash + '  wushang-dashboard.exe\n')" || exit /b 1
+"%SystemRoot%\System32\tar.exe" -a -cf dist\wushang-dashboard-windows-amd64.zip README.md SECURITY.md NOTICE LICENSE docs -C dist wushang-dashboard.exe SHA256SUMS || exit /b 1
 exit /b 0
