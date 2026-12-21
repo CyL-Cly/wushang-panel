@@ -8,14 +8,16 @@ const pageSize = 24;
 
 export function ServerGrid({
 	list,
+	initialPage = 1,
 	filterKey,
 	children,
 }: {
 	list: Machine[];
 	filterKey: string;
-	children: (server: Machine) => ReactNode;
+	initialPage?: number;
+	children: (server: Machine, page: number) => ReactNode;
 }) {
-	const [position, setPosition] = useState({ filterKey, page: 1 });
+	const [position, setPosition] = useState({ filterKey, page: initialPage });
 	const grid = useRef<HTMLDivElement>(null);
 	const pages = Math.ceil(list.length / pageSize);
 	// Keep mounted charts when the search narrows. Reset the page on filter changes.
@@ -34,7 +36,7 @@ export function ServerGrid({
 	return (
 		<div ref={grid} className="server-grid" tabIndex={-1}>
 			<section className="cards">
-				{list.slice(start, start + pageSize).map(children)}
+				{list.slice(start, start + pageSize).map((m) => children(m, current))}
 			</section>
 			{pages > 1 && (
 				<div className="server-pager">

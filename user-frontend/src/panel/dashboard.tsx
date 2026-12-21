@@ -399,7 +399,14 @@ export function Card({
 		</Container>
 	);
 }
+export type ServerListView = {
+	group: string;
+	query: string;
+	status: string;
+	page: number;
+};
 export function Servers({
+	initialView,
 	loading = false,
 	list,
 	active,
@@ -414,13 +421,14 @@ export function Servers({
 	list: Machine[];
 	active: number[];
 	fields: string[];
-	open: (m: Machine) => void;
+	initialView?: ServerListView;
+	open: (m: Machine, view: ServerListView) => void;
 	customize: () => void;
 	add?: () => void;
 }) {
-	const [group, setGroup] = useState("全部");
-	const [query, setQuery] = useState("");
-	const [status, setStatus] = useState("");
+	const [group, setGroup] = useState(initialView?.group ?? "全部");
+	const [query, setQuery] = useState(initialView?.query ?? "");
+	const [status, setStatus] = useState(initialView?.status ?? "");
 	const groupCounts = new Map<string, number>();
 	for (const m of list) {
 		for (const name of new Set(m.groups))
@@ -503,16 +511,17 @@ export function Servers({
 				<LoadingServers />
 			) : (
 				<ServerGrid
+					initialPage={initialView?.page}
 					filterKey={JSON.stringify([query, group, status])}
 					list={result}
 				>
-					{(m) => (
+					{(m, page) => (
 						<Card
 							m={m}
 							key={m.id}
 							fields={fields}
 							alert={active.includes(m.id)}
-							open={() => open(m)}
+							open={() => open(m, { group, query, status, page })}
 						/>
 					)}
 				</ServerGrid>

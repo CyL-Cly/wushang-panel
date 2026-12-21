@@ -43,7 +43,12 @@ it("limits mounted cards and searches the entire fleet from any page", () => {
 	expect(screen.getByText("node-51")).toBeVisible();
 	expect(screen.queryByLabelText("下一页")).toBeNull();
 	fireEvent.click(screen.getByText("node-51"));
-	expect(props.open).toHaveBeenCalledWith(list[50]);
+	expect(props.open).toHaveBeenCalledWith(list[50], {
+		group: "全部",
+		query: " ARM64 ",
+		status: "",
+		page: 1,
+	});
 	fireEvent.change(screen.getByLabelText("搜索服务器"), {
 		target: { value: "" },
 	});

@@ -15,7 +15,14 @@ import {
 	Sun,
 	UserRound,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
@@ -23,7 +30,7 @@ import { fetchLoginUser, fetchServerGroup } from "@/lib/nezha-api";
 import { checkMyWeb } from "../../../frontend-shared/myweb";
 import { request } from "./api";
 import { flip, Modal, Tabs, Toggle } from "./controls";
-import { Flag, Overview, Servers } from "./dashboard";
+import { Flag, Overview, type ServerListView, Servers } from "./dashboard";
 import { displayFields, machine, type Stats } from "./data";
 import extra from "./panel.css?inline";
 import styles from "./style.css?inline";
@@ -196,13 +203,18 @@ export default function Panel({
 		enabled: privileged && currentId > 0 && !server?.host?.platform,
 		retry: false,
 		queryFn: async ({ signal }) => {
-			const response = await fetch(`/api/v2/servers/${currentId}/openwrt/dashboard`, { signal });
+			const response = await fetch(
+				`/api/v2/servers/${currentId}/openwrt/dashboard`,
+				{ signal },
+			);
 			return response.ok && (await response.json()).available === true;
 		},
 	});
-	const openwrt = privileged && (server?.host?.platform
-		? server.host.platform.toLowerCase() === "openwrt"
-		: archivedRouter === true);
+	const openwrt =
+		privileged &&
+		(server?.host?.platform
+			? server.host.platform.toLowerCase() === "openwrt"
+			: archivedRouter === true);
 	const view = viewState.id === currentId ? viewState.name : "仪表盘";
 	const setView = (name: string) => setViewState({ id: currentId, name });
 	const index = keys.indexOf(hash);
@@ -221,6 +233,25 @@ export default function Panel({
 	const [expanded, expand] = useState(false);
 	const [modal, show] = useState("");
 	const close = () => show("");
+	const [overviewPosition, setOverviewPosition] = useState<
+		ServerListView & { scrollY: number }
+	>();
+	const previousPage = useRef(page);
+	// 等列表按原来的筛选和页码挂载后再滚动，避免被较短的详情页截断。
+	useLayoutEffect(() => {
+		const from = previousPage.current;
+		previousPage.current = page;
+		if (from === page) return;
+		if (page === 5 || (page === 0 && from === 5)) {
+			window.scrollTo({
+				top: page === 0 ? (overviewPosition?.scrollY ?? 0) : 0,
+				left: 0,
+				behavior: "instant",
+			});
+		} else {
+			setOverviewPosition(undefined);
+		}
+	}, [page, overviewPosition]);
 	useEffect(() => {
 		document.title = `${title} · ${pages[page]}`;
 	}, [title, page]);
@@ -234,8 +265,8 @@ export default function Panel({
 		close();
 		expand(false);
 		setAlertTarget(target);
-		navigate(keys[i] ? "/#" + keys[i] : "/");
-		window.scrollTo(0, 0);
+		navigate(keys[i] ? `/#${keys[i]}` : "/");
+		if (page !== 5 || i !== 0) window.scrollTo(0, 0);
 	}
 	const account = () =>
 		admin ? show("我的账户") : location.assign("/dashboard/login");
@@ -394,9 +425,13 @@ export default function Panel({
 									}
 									active={active.map((e) => e.id)}
 									fields={fields}
-									open={(m) => {
+									initialView={overviewPosition}
+									open={(m, listView) => {
+										setOverviewPosition({
+											...listView,
+											scrollY: window.scrollY,
+										});
 										navigate(`/server/${m.id}`);
-										window.scrollTo(0, 0);
 									}}
 									customize={() => show("卡片显示设置")}
 									add={
