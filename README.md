@@ -49,6 +49,14 @@
 
 ## 从源码构建
 
+为缩短编译时间，按下表选择编译环境。下方命令适用于 Go Dashboard，Agent 请看[发布指南](https://github.com/CyL-Cly/wushang-agent/blob/main/docs/release.md)。
+
+| 编译目标 | 编译环境 |
+| --- | --- |
+| Go Dashboard（Windows 和 Linux） | **本机** |
+| Linux Agent（含服务器管理面板）、OpenWrt Agent | **CNB** |
+| Windows Agent | **GitHub Actions** |
+
 ### 环境要求
 
 - Go 1.27.1（与发布构建一致）
@@ -59,15 +67,7 @@
 
 ### 构建命令
 
-```cmd
-:: Windows
-build.cmd
-```
-
-```sh
-# Linux amd64 / arm64
-sh build.sh
-```
+在本仓库根目录运行对应的脚本，Windows x64 用 [`build.cmd`](build.cmd)，Linux amd64 / arm64 用 [`sh build.sh`](build.sh)。
 
 脚本会构建两套前端，将产物复制到 `cmd/dashboard/`，再编译无伤监控服务并生成 `dist/` 下的软件包与 SHA-256 摘要。直接执行 `go build` 不会构建前端，请用上述脚本制作发布包。
 
