@@ -9,6 +9,182 @@
 
 从 [GitHub Releases](https://github.com/CyL-Cly/wushang-panel/releases) 下载 Windows amd64、Linux amd64 或 Linux arm64 安装包。用同一版本的 `SHA256SUMS` 校验压缩包后解压。
 
+## 功能预览
+
+[跳到快速开始](#快速开始) · [查看使用指南](docs/usage.md)
+
+![无伤监控概览，显示访问分布、资源使用率、网络流量和分组服务器卡片](docs/screenshots/overview.png)
+
+以 9 台演示设备为例，首页有 8 台在线、1 台离线。展开分组可查看展示站和管理后台，截图中的设备与访问记录均为模拟数据。
+
+<details>
+<summary>节点详情、访问地图与界面外观</summary>
+
+**服务器详情**　缩放历史曲线，对照当前负载、网络速率和硬件信息。
+
+![服务器详情界面](docs/screenshots/detail.png)
+
+**网站访问地图**　从世界地图切换到中国视图，按省份查看访问来源和目标节点。
+
+![网站访问地图界面](docs/screenshots/china.png)
+
+**外观设置**　选择主题和页面背景。
+
+![外观设置界面](docs/screenshots/appearance.png)
+
+**深色主题**　在深色界面查看同一组节点的状态和流量。
+
+![深色主题界面](docs/screenshots/dark.png)
+
+</details>
+
+<details>
+<summary>添加服务器、分组与动态域名解析</summary>
+
+**安装与配对**　先填写服务器名称。生成的安装命令含一次性配对码，请妥善保管。
+
+![安装与配对界面](docs/screenshots/pair.png)
+
+**服务器管理**　核对节点状态、Agent 版本和分组，可逐台或批量检查更新。
+
+![服务器管理界面](docs/screenshots/d-servers.png)
+
+**服务器分组**　按生产服务、边缘网络和内部工具组织节点。
+
+![服务器分组界面](docs/screenshots/d-server-group.png)
+
+**动态域名解析**　查看各服务商的域名、地址类型和重试设置。
+
+![动态域名解析界面](docs/screenshots/d-ddns.png)
+
+</details>
+
+<details>
+<summary>服务状态与 HTTP、TCP、ICMP 探测</summary>
+
+**服务监控**　对照近 30 天的可用率和响应时间。
+
+![服务监控界面](docs/screenshots/service.png)
+
+**探测配置**　查看各项探测的目标、类型、间隔和通知组。
+
+![探测配置界面](docs/screenshots/d-service.png)
+
+</details>
+
+<details>
+<summary>告警规则、异常处理与通知</summary>
+
+**告警规则**　按指标定义触发阈值、持续时间和接收通知的组。
+
+![告警规则界面](docs/screenshots/rules.png)
+
+**当前异常**　确认磁盘容量告警，或按需临时静默。
+
+![当前异常界面](docs/screenshots/alerts.png)
+
+**历史告警**　追溯异常开始时间、持续时长和恢复时间。
+
+![历史告警界面](docs/screenshots/events.png)
+
+**通知渠道**　集中管理 Webhook、钉钉和 Server 酱。
+
+![通知渠道界面](docs/screenshots/d-notification.png)
+
+**通知组**　将多个渠道组合成值班组，供探测和告警规则使用。
+
+![通知组界面](docs/screenshots/d-notification-group.png)
+
+</details>
+
+<details>
+<summary>任务管理器、进程、性能与网络连接</summary>
+
+**选择设备**　从在线节点进入任务管理器。
+
+![选择设备界面](docs/screenshots/tasklist.png)
+
+**进程**　对照各进程的 CPU、内存和磁盘读写量。图中节点为只读模式。
+
+![进程界面](docs/screenshots/d-task-manager.png)
+
+**性能**　观察 CPU 曲线，在侧栏切换到内存、磁盘、网卡或 GPU。
+
+![性能界面](docs/screenshots/performance.png)
+
+**服务**　按服务查看进程号、运行状态和说明。
+
+![服务界面](docs/screenshots/units.png)
+
+**启动项**　检查服务自启方式和来源。
+
+![启动项界面](docs/screenshots/startup.png)
+
+**网络连接**　按进程核对协议、本地端口和远端地址。
+
+![网络连接界面](docs/screenshots/connections.png)
+
+</details>
+
+<details>
+<summary>SSH 登录、异地通知与网站访问 IP</summary>
+
+**SSH 登录**　设置常用登录地和通知组，核对登录来源及通知结果。
+
+![SSH 登录界面](docs/screenshots/ssh.png)
+
+**访问 IP**　按地址或地区筛选，查看访问次数和最近访问时间。
+
+![访问 IP界面](docs/screenshots/access.png)
+
+</details>
+
+<details>
+<summary>OpenWrt 网络、远程开机与在线时钟</summary>
+
+**网络仪表盘**　查看上行链路、路由器负载和无线网络路径。
+
+![网络仪表盘界面](docs/screenshots/router.png)
+
+**客户端与快捷远程开机**　查看设备在线状态、信号和流量，选择已保存的设备进行唤醒。
+
+![客户端与快捷远程开机界面](docs/screenshots/clients.png)
+
+**在线时钟**　选中客户端，查看一天内的在线时段和流量变化。
+
+![在线时钟界面](docs/screenshots/clock.png)
+
+</details>
+
+<details>
+<summary>系统管理、应用商店与访问控制</summary>
+
+**系统管理**　从首页进入各项管理功能。
+
+![系统管理界面](docs/screenshots/manage.png)
+
+**托管应用商店**　查看应用版本、支持架构和目录发布状态。
+
+![托管应用商店界面](docs/screenshots/d-app-store.png)
+
+**系统设置**　配置站点名称、语言和自定义内容。
+
+![系统设置界面](docs/screenshots/d-settings.png)
+
+**在线用户**　查看当前连接的来源和建立时间。
+
+![在线用户界面](docs/screenshots/d-online-user.png)
+
+**Web 应用防火墙**　查看拦截原因、次数和最近拦截时间。
+
+![Web 应用防火墙界面](docs/screenshots/d-waf.png)
+
+**个人信息**　查看账号资料和登录地址。
+
+![个人信息界面](docs/screenshots/d-profile.png)
+
+</details>
+
 ## 快速开始
 
 ### 1. 初始化管理员
