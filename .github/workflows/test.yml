@@ -1,20 +1,46 @@
 name: dashboard
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   local-build:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","ubuntu-24.04-arm","windows-2025"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.27.1'
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm install -g pnpm@11.5.1
-      - run: sh build.sh
+      - if: runner.os == 'Linux'
+        run: sh build.sh
+      - if: runner.os == 'Windows'
+        run: .\build.cmd
+      - name: Check embedded logos and executable version
+        shell: bash
+        run: |
+          cmp admin-frontend/public/logo.svg cmd/dashboard/admin-dist/logo.svg
+          cmp user-frontend/public/logo.svg cmd/dashboard/user-dist/logo.svg
+          version=$(tr -d '\r' < service/singleton/singleton.go | sed -n 's/^var Version = "\(.*\)"$/\1/p')
+          test -n "$version"
+          test "$(dist/wushang-dashboard -v)" = "$version"
       - run: go test ./...
-      - run: npm --prefix admin-frontend test
-      - run: pnpm --dir user-frontend test
+      - if: matrix.os == 'ubuntu-24.04'
+        run: npm --prefix admin-frontend test
+      - if: matrix.os == 'ubuntu-24.04'
+        run: pnpm --dir user-frontend test
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: dashboard-${{ matrix.os }}
+          path: |
+            dist/wushang-dashboard-*.tar.gz
+            dist/wushang-dashboard-*.zip
+          if-no-files-found: error
+          compression-level: 0

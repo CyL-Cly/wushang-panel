@@ -5,7 +5,9 @@
 本仓库提供集中监控服务 `wushang-dashboard`。Go 后端内嵌 React 管理后台和展示站，运行时无需 Node.js。被监控设备安装 [Wushang Agent](https://github.com/CyL-Cly/wushang-agent)。管理单台 Linux 主机上的网站、证书和文件，请看 [无伤 Linux 服务器管理面板](https://github.com/CyL-Cly/wushang-agent#无伤-linux-服务器管理面板)。
 
 > [!WARNING]
-> 当前为 2.0 开发版，尚未完成正式发布验收。v2 仅接受已配对的 v2 Agent。旧版用户请先阅读[离线升级与回滚](docs/migration.md)，不要直接覆盖生产目录或让 v2 打开旧数据库。
+> v2 仅接受已配对的 v2 Agent。旧版用户请先阅读[离线升级与回滚](docs/migration.md)，不要直接覆盖生产目录或让 v2 打开旧数据库。
+
+从 [GitHub Releases](https://github.com/CyL-Cly/wushang-panel/releases) 下载 Windows amd64、Linux amd64 或 Linux arm64 安装包。用同一版本的 `SHA256SUMS` 校验压缩包后解压。
 
 ## 快速开始
 
@@ -49,7 +51,7 @@
 
 ### 环境要求
 
-- Go 1.26.6（见 [go.mod](go.mod)）
+- Go 1.27.1（与发布构建一致）
 - CGO C 编译器
 - Node.js 24 与 npm
 - pnpm 11.5.1
