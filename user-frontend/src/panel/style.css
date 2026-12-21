@@ -305,6 +305,9 @@ aside button,
 	gap: 13px;
 	margin-bottom: 25px;
 }
+.brand img {
+	flex-shrink: 0;
+}
 .brand strong,
 aside .navbtn span {
 	opacity: 0;
