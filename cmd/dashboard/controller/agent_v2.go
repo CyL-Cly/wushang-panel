@@ -5,26 +5,35 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/CyL-Cly/wushang-panel/model"
-	pb "github.com/CyL-Cly/wushang-panel/protocol"
-	"github.com/CyL-Cly/wushang-panel/service/singleton"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
+
+	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
+	"github.com/CyL-Cly/wushang-panel/model"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
+	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
 func token() string            { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 func digest(key string) string { h := sha256.Sum256([]byte(key)); return hex.EncodeToString(h[:]) }
 func secured(c *gin.Context) bool {
-	return c.Request.TLS != nil || (c.Request.Header.Get("X-Forwarded-Proto") == "https" && (c.RemoteIP() == "127.0.0.1" || c.RemoteIP() == "::1"))
+	if c.Request.TLS != nil {
+		return true
+	}
+	peer, _ := netip.ParseAddr(c.RemoteIP())
+	proto := c.Request.Header.Values("X-Forwarded-Proto")
+	return len(proto) == 1 && proto[0] == "https" && (peer.IsLoopback() || waf.TrustedProxy(peer))
 }
 func newPairing(c *gin.Context) {
 	if !secured(c) {
@@ -54,17 +63,42 @@ func pair(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	ip := c.GetString(model.CtxKeyRealIPStr)
+	if ip == "" {
+		ip = c.RemoteIP()
+	}
+	if !pairAttempts.take(ip, time.Now()) {
+		c.AbortWithStatus(http.StatusTooManyRequests)
+		return
+	}
+	failPair := func() {
+		log.Printf("Agent pairing failed for %q", ip)
+		_ = model.BlockIP(singleton.DB, ip, model.WAFBlockReasonTypeAgentAuthFail, model.BlockIDPairing)
+		c.AbortWithStatus(http.StatusUnauthorized)
+	}
 	code := c.GetHeader("X-Pairing-Code")
 	if len(code) != 64 {
-		c.AbortWithStatus(401)
+		failPair()
 		return
 	}
 	key := token()
 	node := model.Server{UUID: token()[:32]}
+	invalidPairing := errors.New("invalid pairing")
 	e := singleton.DB.Transaction(func(tx *gorm.DB) error {
 		var p model.Pairing
-		if tx.Where("digest = ? AND expires_at > ?", digest(code), time.Now()).Take(&p).Error != nil || tx.Delete(&p).RowsAffected != 1 {
-			return errors.New("invalid pairing")
+		result := tx.Where("digest = ? AND expires_at > ?", digest(code), time.Now()).Limit(1).Find(&p)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return invalidPairing
+		}
+		result = tx.Delete(&p)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return invalidPairing
 		}
 		var admin model.User
 		if err := tx.Where("role = ?", model.RoleAdmin).Take(&admin).Error; err != nil {
@@ -78,9 +112,14 @@ func pair(c *gin.Context) {
 		return tx.Create(&model.Device{ServerID: node.ID, Digest: digest(key)}).Error
 	})
 	if e != nil {
-		c.AbortWithStatus(401)
+		if errors.Is(e, invalidPairing) {
+			failPair()
+		} else {
+			c.AbortWithStatus(http.StatusInternalServerError)
+		}
 		return
 	}
+	_ = model.UnblockIP(singleton.DB, ip, model.BlockIDPairing)
 	model.InitServer(&node)
 	singleton.ServerShared.Update(&node, node.UUID)
 	c.String(201, "%s", key)
@@ -317,7 +356,7 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 			c.AbortWithStatus(500)
 			return
 		}
-		c.SetCookie("nz-jwt", "", -1, "/", "", secured(c), true)
+		c.SetCookie(sessionCookieName(c), "", -1, "/", "", secured(c), true)
 		pauseMyWeb(c)
 		c.Status(204)
 	})

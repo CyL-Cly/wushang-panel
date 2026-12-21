@@ -44,6 +44,15 @@ func InitConfigFromPath(path string) error {
 	return nil
 }
 
+func (c *ConfigClass) RealIPHeader(agent bool) string {
+	c.onlineHistoryRetentionMu.RLock()
+	defer c.onlineHistoryRetentionMu.RUnlock()
+	if agent && c.AgentRealIPHeader != "" {
+		return c.AgentRealIPHeader
+	}
+	return c.WebRealIPHeader
+}
+
 func (c *ConfigClass) Save() error {
 	c.updateIgnoredIPNotificationID()
 	return c.Config.Save()

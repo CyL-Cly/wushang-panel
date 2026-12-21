@@ -3,18 +3,18 @@ package controller
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	jwt "github.com/appleboy/gin-jwt/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/goccy/go-json"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 
-	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/idcodec"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
@@ -108,9 +108,18 @@ func initParams() *jwt.GinJWTMiddleware {
 	}
 }
 
+const secureSessionCookie = "__Host-nz-jwt"
+
+func sessionCookieName(c *gin.Context) string {
+	if secured(c) {
+		return secureSessionCookie
+	}
+	return "nz-jwt"
+}
+
 func setSessionCookie(c *gin.Context, token string, expire time.Time) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie("nz-jwt", token, max(1, int(time.Until(expire).Seconds())), "/", "", secured(c), true)
+	c.SetCookie(sessionCookieName(c), token, max(1, int(time.Until(expire).Seconds())), "/", "", secured(c), true)
 	setCSRFCookie(c)
 }
 func payloadFunc() func(data any) jwt.MapClaims {
@@ -134,29 +143,23 @@ func identityHandler() func(c *gin.Context) any {
 		if !ok || encodedUID == "" {
 			return nil
 		}
-		claimUID, err := idcodec.Decode(encodedUID)
-		if err != nil {
-			realIP := c.GetString(model.CtxKeyRealIPStr)
-			model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
-			return nil
-		}
-
+		claimUID, decodeErr := idcodec.Decode(encodedUID)
 		var sess model.JWTSession
 		if err := singleton.DB.First(&sess, "key_id = ?", keyID).Error; err != nil {
 			return nil
 		}
 		if sess.RevokedAt != nil || (sess.MyWebSubject != "" && sess.MyWebSubject != os.Getenv("WUSHANG_MYWEB_SUBJECT")) {
 			c.Set("revokedSession", true)
-			c.SetCookie("nz-jwt", "", -1, "/", "", secured(c), true)
+			c.SetCookie(sessionCookieName(c), "", -1, "/", "", secured(c), true)
 			return nil
 		}
 		now := time.Now()
 		if now.After(sess.ExpiresAt) {
 			return nil
 		}
-		if claimUID != sess.UserID {
-			realIP := c.GetString(model.CtxKeyRealIPStr)
-			model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken)
+		if decodeErr != nil || claimUID != sess.UserID {
+			log.Printf("Revoking JWT session with invalid user claim for user %d", sess.UserID)
+			_ = singleton.DB.Model(&model.JWTSession{}).Where("key_id = ?", keyID).Update("revoked_at", now).Error
 			return nil
 		}
 		currentIP := c.GetString(model.CtxKeyRealIPStr)
@@ -182,6 +185,14 @@ func identityHandler() func(c *gin.Context) any {
 	}
 }
 
+var dummyPasswordHash = sync.OnceValue(func() []byte {
+	hash, err := bcrypt.GenerateFromPassword([]byte(token()), bcrypt.DefaultCost)
+	if err != nil {
+		panic(err)
+	}
+	return hash
+})
+
 // User Login
 // @Summary user login
 // @Schemes
@@ -193,34 +204,35 @@ func identityHandler() func(c *gin.Context) any {
 // @Router /login [post]
 func authenticator() func(c *gin.Context) (any, error) {
 	return func(c *gin.Context) (any, error) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8192)
 		var loginVals model.LoginRequest
 		if err := c.ShouldBind(&loginVals); err != nil {
 			return "", jwt.ErrMissingLoginValues
 		}
 
+		now := time.Now()
+		account := digest(strings.ToLower(strings.TrimSpace(loginVals.Username)))
+		if !loginBudget.take("", now) || !accountAttempts.take(account, now) {
+			return nil, jwt.ErrFailedAuthentication
+		}
 		var user model.User
 		realip := c.GetString(model.CtxKeyRealIPStr)
-
-		if err := singleton.DB.Select("id", "password", "reject_password", "token_version").Where("username = ?", loginVals.Username).First(&user).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeLoginFail, model.BlockIDUnknownUser)
-			}
+		err := singleton.DB.Select("id", "password", "reject_password", "token_version").Where("username = ?", loginVals.Username).Limit(1).Find(&user).Error
+		if err != nil {
 			return nil, jwt.ErrFailedAuthentication
 		}
-
-		if user.RejectPassword {
-			model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeLoginFail, int64(user.ID))
+		hash := dummyPasswordHash()
+		_, hashErr := bcrypt.Cost([]byte(user.Password))
+		eligible := user.ID != 0 && !user.RejectPassword && hashErr == nil
+		if eligible {
+			hash = []byte(user.Password)
+		}
+		if bcrypt.CompareHashAndPassword(hash, []byte(loginVals.Password)) != nil || !eligible {
+			_ = model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeLoginFail, model.BlockIDUnknownUser)
 			return nil, jwt.ErrFailedAuthentication
 		}
-
-		if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(loginVals.Password)); err != nil {
-			model.BlockIP(singleton.DB, realip, model.WAFBlockReasonTypeLoginFail, int64(user.ID))
-			return nil, jwt.ErrFailedAuthentication
-		}
-
-		model.UnblockIP(singleton.DB, realip, model.BlockIDUnknownUser)
-		model.UnblockIP(singleton.DB, realip, int64(user.ID))
-
+		accountAttempts.reset(account)
+		_ = model.UnblockIP(singleton.DB, realip, model.BlockIDUnknownUser)
 		return issueJWTSession(c, &user, singleton.Conf.JWTTimeout)
 	}
 }
@@ -299,22 +311,10 @@ func fallbackAuthMiddleware(mw *jwt.GinJWTMiddleware) func(c *gin.Context) {
 			return
 		}
 
-		realIP := c.GetString(model.CtxKeyRealIPStr)
-
 		c.Set("JWT_PAYLOAD", claims)
-		identity := mw.IdentityHandler(c)
-
-		if identity != nil {
-			model.UnblockIP(singleton.DB, realIP, model.BlockIDToken)
+		if identity := mw.IdentityHandler(c); identity != nil {
 			c.Set(mw.IdentityKey, identity)
-		} else {
-			isIpMismatch := c.GetBool(model.CtxKeyIsIPMismatch)
-			if !isIpMismatch && !c.GetBool("revokedSession") {
-				waf.ShowBlockPage(c, model.BlockIP(singleton.DB, realIP, model.WAFBlockReasonTypeBruteForceToken, model.BlockIDToken))
-				return
-			}
 		}
-
 		c.Next()
 	}
 }

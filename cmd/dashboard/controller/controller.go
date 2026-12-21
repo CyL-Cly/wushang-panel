@@ -16,7 +16,7 @@ import (
 	"github.com/goccy/go-json"
 
 	jwt "github.com/appleboy/gin-jwt/v2"
-	"github.com/gin-contrib/pprof"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
@@ -28,6 +28,7 @@ import (
 func ServeWeb(frontendDist fs.FS) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil) // Only waf.RealIp may resolve forwarded addresses.
 	r.Use(gin.Recovery())
 	// Hashed assets are requested on every cold navigation and say nothing
 	// useful in the log; keep Logger for pages and API calls.
@@ -42,9 +43,13 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 
 	if singleton.Conf.Debug {
 		gin.SetMode(gin.DebugMode)
-		pprof.Register(r)
+		log.Print("Debug mode enabled. Public profiling endpoints are disabled.")
 	}
 
+	usesHeader := func(header string) bool { return header != "" && header != model.ConfigUsePeerIP }
+	if len(singleton.Conf.TrustedProxies) == 0 && (usesHeader(singleton.Conf.RealIPHeader(false)) || usesHeader(singleton.Conf.RealIPHeader(true))) {
+		log.Print("No trusted_proxies configured. Ignoring real IP headers.")
+	}
 	r.Use(waf.RealIp)
 	r.Use(waf.Waf)
 	r.Use(recordPath)
@@ -66,13 +71,31 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	api.POST("/login", authMiddleware.LoginHandler)
 	api.GET("/oauth2/:provider", commonHandler(oauth2redirect))
 
-	fallbackAuthMw := fallbackAuthMiddleware(authMiddleware)
+	secureParams := initParams()
+	secureParams.CookieName = secureSessionCookie
+	secureParams.TokenLookup = "cookie: " + secureSessionCookie
+	secureAuth, err := jwt.New(secureParams)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Choose exactly one cookie name per transport. Never fall back to an
+	// unprefixed cookie on HTTPS, including during token refresh.
+	byTransport := func(plain, tls gin.HandlerFunc) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			if secured(c) {
+				tls(c)
+			} else {
+				plain(c)
+			}
+		}
+	}
+	fallbackAuthMw := byTransport(fallbackAuthMiddleware(authMiddleware), fallbackAuthMiddleware(secureAuth))
 	registerMyWeb(r, authMiddleware)
 	fallbackAuth := api.Group("", fallbackAuthMw)
 	fallbackAuth.GET("/setting", commonHandler(listConfig))
 	fallbackAuth.GET("/oauth2/callback", commonHandler(oauth2callback(authMiddleware)))
 
-	jwtMw := authMiddleware.MiddlewareFunc()
+	jwtMw := byTransport(authMiddleware.MiddlewareFunc(), secureAuth.MiddlewareFunc())
 
 	authMw := jwtMw
 	optionalAuthMw := utils.IfOr(singleton.Conf.ForceAuth, authMw, fallbackAuthMw)
@@ -89,7 +112,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	optionalAuth.GET("/server/:id/online-history", commonHandler(getServerOnlineHistory))
 
 	auth := api.Group("", jwtMw, csrfMiddleware())
-	auth.POST("/refresh-token", authMiddleware.RefreshHandler)
+	auth.POST("/refresh-token", byTransport(authMiddleware.RefreshHandler, secureAuth.RefreshHandler))
 	auth.GET("/profile", commonHandler(getProfile))
 	auth.POST("/profile", commonHandler(updateProfile))
 	auth.POST("/oauth2/:provider/unbind", commonHandler(unbindOauth2))
@@ -136,6 +159,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.PATCH("/setting", adminHandler(updateConfig))
 	auth.POST("/maintenance", adminHandler(runMaintenance))
 
+	auth.GET("/app-store/draft", serveAppStoreDraft)
 	auth.GET("/app-store", adminHandler(listAppStoreApps))
 	auth.POST("/app-store", adminHandler(createAppStoreApp))
 	auth.PATCH("/app-store/:id", adminHandler(updateAppStoreApp))

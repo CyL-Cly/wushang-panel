@@ -127,6 +127,12 @@ func TestIdentityHandlerRejectsMismatchedClaimUID(t *testing.T) {
 
 	identity := identityHandler()(verify)
 	assert.Nil(t, identity, "claim uid not matching session.user_id must reject")
+	var session model.JWTSession
+	require.NoError(t, singleton.DB.First(&session, "key_id = ?", claims[jwtClaimKeyID]).Error)
+	require.NotNil(t, session.RevokedAt)
+	var bans int64
+	require.NoError(t, singleton.DB.Model(&model.WAF{}).Count(&bans).Error)
+	require.Zero(t, bans)
 }
 
 func TestIdentityHandlerRejectsRevokedSession(t *testing.T) {
@@ -325,8 +331,8 @@ func TestAuthenticator_BadPasswordReturnsFailedAuth(t *testing.T) {
 	require.Equal(t, jwt.ErrFailedAuthentication, err)
 
 	var w model.WAF
-	require.NoError(t, singleton.DB.Where("block_identifier = ?", int64(100)).First(&w).Error,
-		"bad password must increment WAF counter under user-specific BlockID")
+	require.NoError(t, singleton.DB.Where("block_identifier = ?", int64(model.BlockIDUnknownUser)).First(&w).Error,
+		"bad password must increment WAF counter under the shared login BlockID")
 	require.GreaterOrEqual(t, w.Count, uint64(1))
 }
 

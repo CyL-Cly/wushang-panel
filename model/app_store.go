@@ -46,6 +46,8 @@ type AppStoreCatalog struct {
 }
 
 type AppStoreCatalogApp struct {
+	InstallSHA256    string    `json:"install_sha256"`
+	UninstallSHA256  string    `json:"uninstall_sha256,omitempty"`
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
 	Version          string    `json:"version"`

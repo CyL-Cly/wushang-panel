@@ -2,10 +2,12 @@ package controller
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/i18n"
+	"github.com/CyL-Cly/wushang-panel/pkg/storesign"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
@@ -47,6 +50,25 @@ func setupAppStoreTestRouter(t *testing.T, role *model.Role) (*gin.Engine, func(
 	return r, cleanup
 }
 
+func approveTestStore(t *testing.T) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(w)
+	ctx.Request = httptest.NewRequest("GET", "/api/v1/app-store/draft", nil)
+	ctx.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin})
+	serveAppStoreDraft(ctx)
+	require.Equal(t, 200, w.Code)
+	_, key, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	bundle, err := storesign.Sign(w.Body.Bytes(), key)
+	require.NoError(t, err)
+	data, err := json.Marshal(bundle)
+	require.NoError(t, err)
+	path := t.TempDir() + "/store.json"
+	require.NoError(t, os.WriteFile(path, data, 0600))
+	t.Setenv("WUSHANG_STORE_SIGNATURE_FILE", path)
+}
+
 func TestAppStoreSeedAndPublicEndpoints(t *testing.T) {
 	role := model.RoleAdmin
 	r, cleanup := setupAppStoreTestRouter(t, &role)
@@ -58,10 +80,15 @@ func TestAppStoreSeedAndPublicEndpoints(t *testing.T) {
 	require.NoError(t, singleton.DB.Model(&model.AppStoreApp{}).Count(&count).Error)
 	require.Equal(t, int64(2), count)
 
-	// Fetch apps.json with forwarded HTTPS origin.
+	t.Setenv("WUSHANG_STORE_SIGNATURE_FILE", "")
+	unsigned := httptest.NewRecorder()
+	r.ServeHTTP(unsigned, httptest.NewRequest("GET", "/app-store/apps.json", nil))
+	require.Equal(t, 503, unsigned.Code)
+	approveTestStore(t)
+	// Request headers cannot change the signed origin.
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:5500/app-store/apps.json", nil)
-	req.Host = "wushang.dagongren.tech"
-	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Host = "untrusted.invalid"
+	req.Header.Set("X-Forwarded-Proto", "http")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -72,7 +99,8 @@ func TestAppStoreSeedAndPublicEndpoints(t *testing.T) {
 
 	var catalog model.AppStoreCatalog
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &catalog))
-	require.Equal(t, 1, catalog.SchemaVersion)
+	require.Equal(t, 2, catalog.SchemaVersion)
+	require.Len(t, w.Header().Get("X-Wushang-Signature"), 128)
 	require.Len(t, catalog.Apps, 2)
 	require.Equal(t, "codexrm-server", catalog.Apps[0].ID)
 	require.Equal(t, "https://wushang.dagongren.tech/app-store/scripts/codexrm-server.sh", catalog.Apps[0].InstallScriptURL)
@@ -93,6 +121,8 @@ func TestAppStoreSeedAndPublicEndpoints(t *testing.T) {
 		ws := httptest.NewRecorder()
 		r.ServeHTTP(ws, httptest.NewRequest(http.MethodGet, "/app-store/scripts/"+slug, nil))
 		require.Equal(t, http.StatusOK, ws.Code)
+		require.Equal(t, "sandbox", ws.Header().Get("Content-Security-Policy"))
+		require.Len(t, ws.Header().Get("X-Wushang-Signature"), 128)
 		require.True(t, strings.HasPrefix(ws.Body.String(), "#!/usr/bin/env bash\n"))
 		require.Contains(t, ws.Header().Get("Content-Type"), "text/x-shellscript")
 	}
@@ -177,6 +207,7 @@ func TestAppStoreAdminCRUDAndValidation(t *testing.T) {
 
 	// Script without shebang gets shebang prepended.
 	ws := httptest.NewRecorder()
+	approveTestStore(t)
 	r.ServeHTTP(ws, httptest.NewRequest(http.MethodGet, "/app-store/scripts/demo-tool.sh", nil))
 	require.Equal(t, http.StatusOK, ws.Code)
 	require.True(t, strings.HasPrefix(ws.Body.String(), "#!/usr/bin/env bash\nset -euo pipefail\necho installing demo\n"))
@@ -193,6 +224,10 @@ func TestAppStoreAdminCRUDAndValidation(t *testing.T) {
 	resp = doReq(http.MethodPatch, fmt.Sprintf("/api/v1/app-store/%d", id), updatePayload)
 	require.True(t, resp.Success, resp.Error)
 
+	stale := httptest.NewRecorder()
+	r.ServeHTTP(stale, httptest.NewRequest("GET", "/app-store/apps.json", nil))
+	require.Equal(t, 503, stale.Code)
+	approveTestStore(t)
 	wc := httptest.NewRecorder()
 	r.ServeHTTP(wc, httptest.NewRequest(http.MethodGet, "/app-store/apps.json", nil))
 	require.Equal(t, http.StatusOK, wc.Code)

@@ -71,6 +71,8 @@ type ConfigDashboard struct {
 }
 
 type Config struct {
+	TrustedProxies       []string `koanf:"trusted_proxies" json:"trusted_proxies,omitempty"`
+	AppStorePublicOrigin string   `koanf:"app_store_public_origin" json:"app_store_public_origin,omitempty"`
 	ConfigForGuests
 	ConfigDashboard
 

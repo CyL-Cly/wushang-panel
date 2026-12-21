@@ -155,7 +155,7 @@ export const AppStoreCard: React.FC<AppStoreCardProps> = ({ data, mutate }) => {
                     <DialogHeader>
                         <DialogTitle>{data ? `编辑软件：${data.name}` : "添加应用商店软件"}</DialogTitle>
                         <DialogDescription>
-                            保存后会立即同步到托管 JSON（<code>/app-store/apps.json</code>）与一键安装脚本接口。
+                            保存后请下载新目录并离线签名。签名更新前，已变更的目录和脚本将暂停对外提供。
                         </DialogDescription>
                     </DialogHeader>
                     <Form {...form}>

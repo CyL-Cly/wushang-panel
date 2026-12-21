@@ -3,45 +3,78 @@ package waf
 import (
 	_ "embed"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/CyL-Cly/wushang-panel/model"
-	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
 //go:embed waf.html
 var errorPageTemplate string
 
-func RealIp(c *gin.Context) {
-	header := singleton.Conf.WebRealIPHeader
-	if strings.HasPrefix(c.Request.URL.Path, "/api/v2/agent/") && singleton.Conf.AgentRealIPHeader != "" {
-		header = singleton.Conf.AgentRealIPHeader
+func TrustedProxy(ip netip.Addr) bool {
+	if !ip.IsValid() || singleton.Conf == nil {
+		return false
 	}
-	if header == "" || header == model.ConfigUsePeerIP {
-		c.Set(model.CtxKeyRealIPStr, c.RemoteIP())
-		c.Next()
-		return
+	for _, entry := range singleton.Conf.TrustedProxies {
+		network, err := netip.ParsePrefix(strings.TrimSpace(entry))
+		if err == nil && network.Contains(ip.Unmap()) {
+			return true
+		}
 	}
+	return false
+}
 
-	vals := c.Request.Header.Get(header)
-	if vals == "" {
-		c.AbortWithStatusJSON(http.StatusOK, model.CommonResponse[any]{Success: false, Error: "real ip header not found"})
-		return
-	}
-	ip, err := utils.GetIPFromHeader(vals)
+func requestIP(c *gin.Context) string {
+	peer, err := netip.ParseAddr(c.RemoteIP())
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusOK, model.CommonResponse[any]{Success: false, Error: err.Error()})
-		return
+		return c.RemoteIP()
 	}
-	c.Set(model.CtxKeyRealIPStr, ip)
+	fallback := peer.Unmap().String()
+	if !TrustedProxy(peer) {
+		return fallback
+	}
+	header := singleton.Conf.RealIPHeader(strings.HasPrefix(c.Request.URL.Path, "/api/v2/agent/"))
+	if header == "" || header == model.ConfigUsePeerIP {
+		return fallback
+	}
+	raw := strings.Join(c.Request.Header.Values(header), ",")
+	if len(raw) > 4096 {
+		return fallback
+	}
+	hops := strings.Split(raw, ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil || hop.Zone() != "" {
+			return fallback
+		}
+		if !TrustedProxy(hop) {
+			return hop.Unmap().String()
+		}
+	}
+	return fallback
+}
+
+func RealIp(c *gin.Context) {
+	c.Set(model.CtxKeyRealIPStr, requestIP(c))
 	c.Next()
 }
 
 func Waf(c *gin.Context) {
-	if err := model.CheckIP(singleton.DB, c.GetString(model.CtxKeyRealIPStr)); err != nil {
+	// Automatic bans are limited to the relevant authentication flow. Manual bans apply site-wide.
+	var reason uint8
+	switch c.FullPath() {
+	case "/api/v1/login":
+		reason = model.WAFBlockReasonTypeLoginFail
+	case "/api/v2/agent/pair":
+		reason = model.WAFBlockReasonTypeAgentAuthFail
+	case "/api/v1/oauth2/callback":
+		reason = model.WAFBlockReasonTypeBruteForceOauth2
+	}
+	if err := model.CheckIP(singleton.DB, c.GetString(model.CtxKeyRealIPStr), reason); err != nil {
 		ShowBlockPage(c, err)
 		return
 	}

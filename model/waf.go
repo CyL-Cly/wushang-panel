@@ -2,7 +2,6 @@ package model
 
 import (
 	"errors"
-	"math/big"
 	"time"
 
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
@@ -23,6 +22,7 @@ const (
 	BlockIDToken
 	BlockIDUnknownUser
 	BlockIDManual
+	BlockIDPairing
 )
 
 type WAFApiMock struct {
@@ -45,7 +45,7 @@ func (w *WAF) TableName() string {
 	return "nz_waf"
 }
 
-func CheckIP(db *gorm.DB, ip string) error {
+func CheckIP(db *gorm.DB, ip string, scope ...uint8) error {
 	if ip == "" {
 		return nil
 	}
@@ -54,25 +54,19 @@ func CheckIP(db *gorm.DB, ip string) error {
 		return err
 	}
 
-	var blockTimestamp uint64
-	result := db.Model(&WAF{}).Order("block_timestamp desc").Select("block_timestamp").Where("ip = ?", ipBinary).Limit(1).Find(&blockTimestamp)
-	if result.Error != nil {
-		return result.Error
+	var rows []WAF
+	query := db.Where("ip = ?", ipBinary)
+	if len(scope) != 0 {
+		query = query.Where("block_reason IN (?, ?)", WAFBlockReasonTypeManual, scope[0])
 	}
-
-	// 检查是否未找到记录
-	if result.RowsAffected < 1 {
-		return nil
-	}
-
-	var count uint64
-	if err := db.Model(&WAF{}).Select("SUM(count)").Where("ip = ?", ipBinary).Scan(&count).Error; err != nil {
+	if err := query.Find(&rows).Error; err != nil {
 		return err
 	}
-
-	now := time.Now().Unix()
-	if powAdd(count, 4, blockTimestamp) > uint64(now) {
-		return errors.New("you were blocked by nezha WAF")
+	now := uint64(time.Now().Unix())
+	for _, row := range rows {
+		if row.BlockReason == WAFBlockReasonTypeManual || (row.Count >= 5 && now < row.BlockTimestamp+min(row.Count-4, 60)*30) {
+			return errors.New("you were blocked by nezha WAF")
+		}
 	}
 	return nil
 }
@@ -121,7 +115,7 @@ func BlockIP(db *gorm.DB, ip string, reason uint8, uid int64) error {
 	if reason == WAFBlockReasonTypeManual {
 		count = 99999
 	} else {
-		count = gorm.Expr("count + 1")
+		count = gorm.Expr("CASE WHEN block_timestamp <= ? THEN 1 ELSE count + 1 END", now-1800)
 	}
 
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -133,17 +127,4 @@ func BlockIP(db *gorm.DB, ip string, reason uint8, uid int64) error {
 		}
 		return tx.Exec("UPDATE nz_waf SET count = ?, block_reason = ?, block_timestamp = ? WHERE ip = ? and block_identifier = ?", count, reason, now, ipBinary, uid).Error
 	})
-}
-
-func powAdd(x, y, z uint64) uint64 {
-	base := big.NewInt(0).SetUint64(x)
-	exp := big.NewInt(0).SetUint64(y)
-	result := big.NewInt(1)
-	result.Exp(base, exp, nil)
-	result.Add(result, big.NewInt(0).SetUint64(z))
-	if !result.IsUint64() {
-		return ^uint64(0) // return max uint64 value on overflow
-	}
-	ret := result.Uint64()
-	return utils.IfOr(ret < z+3, z+3, ret)
 }

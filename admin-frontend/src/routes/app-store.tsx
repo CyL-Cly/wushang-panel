@@ -111,22 +111,6 @@ export default function AppStorePage() {
                 ),
             },
             {
-                id: "oneliner",
-                header: "一键安装命令",
-                cell: ({ row }) => {
-                    const s = row.original
-                    const cmd = `curl -fsSL ${origin}/app-store/scripts/${s.slug}.sh | sudo bash`
-                    return (
-                        <div className="flex items-center gap-2">
-                            <code className="bg-muted max-w-64 truncate rounded px-2 py-1 text-xs">
-                                {cmd}
-                            </code>
-                            <CopyButton text={cmd} aria-label={`复制 ${s.name} 安装命令`} />
-                        </div>
-                    )
-                },
-            },
-            {
                 id: "actions",
                 header: t("Actions"),
                 cell: ({ row }) => {
@@ -146,7 +130,7 @@ export default function AppStorePage() {
                 },
             },
         ],
-        [mutate, origin, t],
+        [mutate, t],
     )
 
     const dataCache = useMemo(() => data ?? [], [data])
@@ -166,10 +150,13 @@ export default function AppStorePage() {
                     <div>
                         <div className="font-medium">托管应用商店源 JSON</div>
                         <div className="text-muted-foreground mt-1 text-sm">
-                            Linux Agent 默认订阅此源（<code>https://wushang.dagongren.tech/app-store/apps.json</code>），此处新增、修改或停用会立即生效。
+                            目录变更后，公开目录会暂停服务。请下载草稿，核对安装和卸载脚本，离线签名后更新服务器上的签名文件。
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" asChild>
+                            <a href="/api/v1/app-store/draft" download="apps.json">下载待签名目录</a>
+                        </Button>
                         <code className="bg-muted rounded px-2.5 py-1.5 text-xs">{catalogUrl}</code>
                         <CopyButton text={catalogUrl} aria-label="复制 JSON 地址" />
                         <Button variant="outline" size="sm" asChild>

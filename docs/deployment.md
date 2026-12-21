@@ -42,7 +42,19 @@ location / {
 }
 ```
 
-面板只信任回环对端的 `X-Forwarded-Proto: https`。仅在 HTTP 后端不能被客户端直连、反代覆盖了对应头的情况下设置 `web_real_ip_header` 和 `agent_real_ip_header` 为 `X-Real-IP`。否则客户端地址来自直连对端，内网地址不会触发公网地理位置更新。不得记录 `Authorization`、`X-Pairing-Code`、Cookie。WebSocket 需透传 `Sec-WebSocket-Protocol`，不要改写 Origin 或将 API 回退到 SPA。
+只有回环对端或 `trusted_proxies` 中的反代可以设置 `X-Forwarded-Proto: https`。真实 IP 头仅对 `trusted_proxies` 生效，回环反代也需要显式配置。直连部署保持列表为空。使用上面的本机反代时，可在 YAML 中设置
+
+```yaml
+trusted_proxies: ["127.0.0.1/32", "::1/128"]
+web_real_ip_header: X-Real-IP
+agent_real_ip_header: X-Real-IP
+```
+
+只填写实际代理的 CIDR，并让入口代理覆盖客户端提供的头。多级代理使用 `X-Forwarded-For` 时从右往左选择第一个非受信地址。缺失或无法解析时使用连接对端。HTTPS 会话改用 `__Host-nz-jwt`，升级后原 HTTPS 登录需要重新认证。调试模式也不提供公开 pprof。
+
+同一账号 5 分钟内最多连续尝试 8 次，登录全局每分钟最多 120 次，配对每个 IP 每分钟最多 15 次。自动封禁从同一 IP 的同类失败累计 5 次开始，最长 30 分钟，限于对应认证入口。手动封禁仍适用于全站。
+
+不得记录 `Authorization`、`X-Pairing-Code`、Cookie。WebSocket 需透传 `Sec-WebSocket-Protocol`，不要改写 Origin 或将 API 回退到 SPA。
 
 ## 部署后检查
 

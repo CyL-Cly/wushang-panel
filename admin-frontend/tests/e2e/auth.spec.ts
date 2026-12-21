@@ -18,7 +18,8 @@ test("password change rotates TokenVersion and revokes existing session", async 
     await loginAs(page, defaultAdmin)
 
     const originalCookies = await page.context().cookies()
-    const originalJWT = originalCookies.find((c) => c.name === "nz-jwt")?.value
+    const cookieName = page.url().startsWith("https:") ? "__Host-nz-jwt" : "nz-jwt"
+    const originalJWT = originalCookies.find((c) => c.name === cookieName)?.value
     expect(originalJWT, "login must set nz-jwt cookie").toBeTruthy()
 
     const newPassword = `e2e-${Date.now().toString(36)}`
@@ -39,7 +40,8 @@ test("password change rotates TokenVersion and revokes existing session", async 
         if (originalJWT) {
             await page.context().addCookies([
                 {
-                    name: "nz-jwt",
+                    name: cookieName,
+                    secure: cookieName.startsWith("__Host-"),
                     value: originalJWT,
                     url: page.url() || "http://localhost:5173",
                 },

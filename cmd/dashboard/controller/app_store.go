@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/CyL-Cly/wushang-panel/model"
+	"github.com/CyL-Cly/wushang-panel/pkg/storesign"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
@@ -36,24 +38,30 @@ func registerAppStorePublic(r *gin.Engine) {
 	r.GET("/app-store/scripts/:slug", serveAppStoreScript)
 }
 
-func appStoreRequestOrigin(c *gin.Context) string {
-	host := strings.TrimSpace(c.Request.Host)
-	if host == "" {
-		return defaultAppStoreOrigin
+func appStoreOrigin() (string, error) {
+	origin := strings.TrimSuffix(strings.TrimSpace(singleton.Conf.AppStorePublicOrigin), "/")
+	if origin == "" {
+		return defaultAppStoreOrigin, nil
 	}
-	scheme := "https"
-	if proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")); proto != "" {
-		if first, _, ok := strings.Cut(proto, ","); ok {
-			proto = first
-		}
-		proto = strings.ToLower(strings.TrimSpace(proto))
-		if proto == "http" || proto == "https" {
-			scheme = proto
-		}
-	} else if c.Request.TLS == nil {
-		scheme = "http"
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host {
+		return "", errors.New("invalid app_store_public_origin")
 	}
-	return scheme + "://" + host
+	return origin, nil
+}
+
+func signedStoreResponse(c *gin.Context, slug string, body []byte) bool {
+	var bundle storesign.Bundle
+	raw, err := os.ReadFile(os.Getenv("WUSHANG_STORE_SIGNATURE_FILE"))
+	if err == nil && json.Unmarshal(raw, &bundle) == nil {
+		if sig, ok := bundle.Verify(slug, body); ok {
+			c.Header("X-Wushang-Signature", sig)
+			return true
+		}
+	}
+	c.Header("Cache-Control", "no-store")
+	c.String(http.StatusServiceUnavailable, "store release not signed")
+	return false
 }
 
 func parseArchList(raw string) []string {
@@ -77,14 +85,28 @@ func parseArchList(raw string) []string {
 	return out
 }
 
-func serveAppStoreCatalog(c *gin.Context) {
+func serveAppStoreCatalog(c *gin.Context) { serveCatalog(c, false) }
+
+func serveAppStoreDraft(c *gin.Context) {
+	if !callerIsAdmin(c) {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	serveCatalog(c, true)
+}
+
+func serveCatalog(c *gin.Context, draft bool) {
 	var rows []model.AppStoreApp
 	if err := singleton.DB.Where("enabled = ?", true).Order("sort_order ASC, id ASC").Find(&rows).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, newErrorResponse(errors.New("failed to load app store catalog")))
 		return
 	}
 
-	origin := appStoreRequestOrigin(c)
+	origin, err := appStoreOrigin()
+	if err != nil {
+		c.AbortWithStatus(http.StatusServiceUnavailable)
+		return
+	}
 	var latest time.Time
 	apps := make([]model.AppStoreCatalogApp, 0, len(rows))
 	for _, row := range rows {
@@ -104,9 +126,11 @@ func serveAppStoreCatalog(c *gin.Context) {
 			Homepage:         row.Homepage,
 			Arch:             parseArchList(row.Arch),
 			InstallType:      installType,
-			InstallCommand:   strings.ReplaceAll(row.InstallCommand, "\r\n", "\n"),
+			InstallCommand:   storesign.Script(row.InstallCommand),
+			InstallSHA256:    storesign.Digest(storesign.Script(row.InstallCommand)),
 			InstallScriptURL: origin + "/app-store/scripts/" + row.Slug + ".sh",
-			UninstallCommand: strings.ReplaceAll(row.UninstallCommand, "\r\n", "\n"),
+			UninstallCommand: storesign.Script(row.UninstallCommand),
+			UninstallSHA256:  storesign.Digest(storesign.Script(row.UninstallCommand)),
 			CheckPath:        row.CheckPath,
 			ServiceName:      row.ServiceName,
 			UpdatedAt:        row.UpdatedAt.UTC(),
@@ -119,7 +143,7 @@ func serveAppStoreCatalog(c *gin.Context) {
 	}
 
 	catalog := model.AppStoreCatalog{
-		SchemaVersion: 1,
+		SchemaVersion: 2,
 		Name:          defaultAppStoreName,
 		UpdatedAt:     latest,
 		Apps:          apps,
@@ -130,6 +154,15 @@ func serveAppStoreCatalog(c *gin.Context) {
 		return
 	}
 
+	if draft {
+		c.Header("Cache-Control", "no-store")
+		c.Header("Content-Disposition", "attachment; filename=apps.json")
+		c.Data(http.StatusOK, "application/json; charset=utf-8", body)
+		return
+	}
+	if !signedStoreResponse(c, "", body) {
+		return
+	}
 	etag := weakETag(body)
 	c.Header("ETag", etag)
 	c.Header("Cache-Control", "public, max-age=60")
@@ -139,18 +172,6 @@ func serveAppStoreCatalog(c *gin.Context) {
 		return
 	}
 	c.Data(http.StatusOK, "application/json; charset=utf-8", body)
-}
-
-func formatHostedScript(raw string) string {
-	script := strings.ReplaceAll(raw, "\r\n", "\n")
-	script = strings.ReplaceAll(script, "\r", "\n")
-	if !strings.HasPrefix(script, "#!") {
-		script = "#!/usr/bin/env bash\nset -euo pipefail\n" + script
-	}
-	if !strings.HasSuffix(script, "\n") {
-		script += "\n"
-	}
-	return script
 }
 
 func serveAppStoreScript(c *gin.Context) {
@@ -164,7 +185,11 @@ func serveAppStoreScript(c *gin.Context) {
 		c.String(http.StatusNotFound, "not found\n")
 		return
 	}
-	body := formatHostedScript(app.InstallCommand)
+	body := storesign.Script(app.InstallCommand)
+	if !signedStoreResponse(c, slug, []byte(body)) {
+		return
+	}
+	c.Header("Content-Security-Policy", "sandbox")
 	c.Header("Cache-Control", "public, max-age=60")
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Disposition", `inline; filename="`+app.Slug+`.sh"`)
