@@ -19,7 +19,7 @@ import (
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 )
 
-var Version = "2.0.1"
+var Version = "2.0.2"
 
 // BuildFlavor identifies this as the wushang second-party build. It is
 // surfaced through the settings API so the admin UI can label itself honestly
