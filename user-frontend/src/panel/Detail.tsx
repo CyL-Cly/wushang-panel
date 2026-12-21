@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { BellPlus, MonitorCog } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { fetchMonitor, fetchServerMetrics } from "@/lib/nezha-api";
 import type {
 	MetricDataPoint,
@@ -13,6 +13,7 @@ import { Tabs } from "./controls";
 import { Card, Flag, Status, speed } from "./dashboard";
 import { displayFields, type Machine } from "./data";
 import { SSHLogins } from "./SSHLogins";
+import { type ScaleMode, TrendChart } from "./TrendChart";
 
 const hour = 3600000;
 const ranges: Record<string, [MetricPeriod, number]> = {
@@ -46,113 +47,19 @@ function size(bytes?: number) {
 		? `${(bytes / 2 ** 30).toFixed(2)} GB`
 		: `${(bytes / 2 ** 20).toFixed(1)} MB`;
 }
-
-function Trend({
-	points,
-	end,
-	span,
-	format,
-	empty,
-}: {
-	points: MetricDataPoint[];
-	end: number;
-	span: number;
-	format: (value: number) => string;
-	empty: string;
-}) {
-	const id = useId();
-	const [cursor, setCursor] = useState<number>();
-	const rows = points.filter(
-		(p) => Number.isFinite(p.value) && p.ts >= end - span && p.ts <= end,
-	);
-	if (!rows.length) return <div className="wave trend-empty">{empty}</div>;
-	const peak = rows.reduce((v, p) => Math.max(v, p.value), 0);
-	const xy = rows.map(({ ts, value }) => [
-		240 * (1 - (end - ts) / span),
-		56 - (52 * value) / (peak || 1),
-	]);
-	// Keep gaps in the timeline when the agent has stopped reporting.
-	const segments: number[][][] = [];
-	xy.forEach((point, i) => {
-		if (!i || rows[i].ts - rows[i - 1].ts > Math.max(120000, span / 50))
-			segments.push([]);
-		segments[segments.length - 1].push(point);
-	});
-	const hovered =
-		cursor === undefined
-			? -1
-			: xy.reduce(
-					(best, p, i) =>
-						Math.abs(p[0] - cursor) < Math.abs(xy[best][0] - cursor) ? i : best,
-					0,
-				);
-	return (
-		<div className="detail-trend">
-			<svg
-				viewBox="0 0 240 60"
-				className="wave"
-				preserveAspectRatio="none"
-				role="img"
-				aria-label={`历史趋势，共 ${rows.length} 个样本，峰值 ${format(peak)}`}
-				onPointerMove={(e) => {
-					const rect = e.currentTarget.getBoundingClientRect();
-					setCursor(((e.clientX - rect.left) * 240) / rect.width);
-				}}
-				onPointerLeave={() => setCursor(undefined)}
-			>
-				<defs>
-					<linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-						<stop stopColor="currentColor" stopOpacity=".27" />
-						<stop offset="1" stopColor="currentColor" stopOpacity=".01" />
-					</linearGradient>
-				</defs>
-				{segments.map((segment) => {
-					let line = `M${segment[0]}`;
-					for (let i = 1; i < segment.length; i++) {
-						const [x, y] = segment[i],
-							[prev, py] = segment[i - 1],
-							mid = (prev + x) / 2;
-						line += ` C${mid},${py} ${mid},${y} ${x},${y}`;
-					}
-					const left = segment[0][0],
-						right = segment[segment.length - 1][0];
-					return (
-						<g key={left}>
-							<path
-								d={`${line} L${right},60 L${left},60Z`}
-								fill={`url(#${id})`}
-							/>
-							<path
-								d={segment.length === 1 ? `${line}h0.1` : line}
-								fill="none"
-								stroke="currentColor"
-								vectorEffect="non-scaling-stroke"
-								strokeWidth={segment.length === 1 ? 5 : 2.3}
-								strokeLinecap="round"
-							/>
-						</g>
-					);
-				})}
-				{hovered >= 0 && (
-					<path
-						d={`M${xy[hovered][0]},0v60`}
-						stroke="currentColor"
-						opacity=".55"
-						vectorEffect="non-scaling-stroke"
-					/>
-				)}
-			</svg>
-			{hovered >= 0 && (
-				<output
-					style={{ left: `clamp(80px, ${xy[hovered][0] / 2.4}%, 100% - 80px)` }}
-				>
-					{formatTime(rows[hovered].ts)}
-					<br />
-					<b>{format(rows[hovered].value)}</b>
-				</output>
-			)}
-		</div>
-	);
+function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes < 0) return "—";
+	if (bytes === 0) return "0 B";
+	const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+	let idx = 0;
+	let val = bytes;
+	while (val >= 1024 && idx < units.length - 1) {
+		val /= 1024;
+		idx++;
+	}
+	if (idx === 0) return `${Math.round(val)} B`;
+	const digits = idx >= 3 ? 2 : 1;
+	return `${+val.toFixed(digits)} ${units[idx]}`;
 }
 
 export function Detail({
@@ -217,25 +124,40 @@ export function Detail({
 		: key === "latency"
 			? []
 			: ((history.data ?? []) as MetricDataPoint[]);
+	const isCapacity = key === "memory" || key === "disk" || key === "swap";
 	const total =
-		key === "memory"
+		(key === "memory"
 			? h?.mem_total
 			: key === "disk"
 				? h?.disk_total
 				: key === "swap"
 					? h?.swap_total
-					: 0;
+					: 0) || 0;
+	const formatPercent = (value: number) =>
+		total > 0 && Number.isFinite(value)
+			? `${+((value / total) * 100).toFixed(1)}%`
+			: "";
 	const format = (value: number) => {
 		if (!Number.isFinite(value)) return "—";
 		if (key === "net_in_speed" || key === "net_out_speed")
 			return speed(value / 2 ** 20);
 		if (key === "latency") return `${value.toFixed(1)} ms`;
 		if (key === "temperature") return `${value.toFixed(1)} °C`;
-		if (total) return `${+((value / total) * 100).toFixed(1)}%`;
-		if (key === "memory" || key === "disk" || key === "swap")
-			return size(value);
+		if (isCapacity) return formatBytes(value);
 		return +value.toFixed(2) + (["cpu", "gpu"].includes(key) ? "%" : "");
 	};
+	const formatTooltip = (value: number) => {
+		if (!Number.isFinite(value)) return "—";
+		if (isCapacity && total > 0)
+			return `${formatBytes(value)} / ${formatBytes(total)} (${formatPercent(value)})`;
+		return format(value);
+	};
+	const scaleMode: ScaleMode =
+		key === "net_in_speed" || key === "net_out_speed" || isCapacity
+			? "bytes"
+			: key === "cpu" || key === "gpu"
+				? "percent"
+				: "number";
 	const live: Partial<Record<MetricType | "latency", number>> = {
 		cpu: m.cpu,
 		memory: s?.mem_used,
@@ -253,6 +175,11 @@ export function Detail({
 			? selected.avg_delay[selected.avg_delay.length - 1]
 			: parseFloat(m.latency),
 	};
+	const liveValue = live[key] ?? Number.NaN;
+	const headlineSub =
+		!m.offline && isCapacity && total > 0 && Number.isFinite(liveValue)
+			? `/ ${formatBytes(total)} · ${formatPercent(liveValue)}`
+			: "";
 	const info = [
 		["操作系统", m.os],
 		["处理器", m.chip],
@@ -356,13 +283,22 @@ export function Detail({
 							))}
 						</select>
 					)}
-					<h1>{m.offline ? "—" : format(live[key] ?? NaN)}</h1>
-					<Trend
-						key={key + time}
+					<div className="detail-value">
+						<h1>{m.offline ? "—" : format(liveValue)}</h1>
+						{headlineSub && (
+							<span className="detail-value-sub">{headlineSub}</span>
+						)}
+					</div>
+					<TrendChart
+						key={`${m.id}:${key}:${time}:${selected?.monitor_id ?? ""}`}
 						points={points}
 						end={m.sample}
 						span={span}
+						rangeLabel={time}
 						format={format}
+						formatTooltip={formatTooltip}
+						scaleMode={scaleMode}
+						total={total}
 						empty={
 							history.isPending
 								? "正在读取历史数据…"
@@ -373,10 +309,6 @@ export function Detail({
 										: "该时段暂无采样"
 						}
 					/>
-					<div className="row">
-						<small>{time}前</small>
-						<small>现在</small>
-					</div>
 				</article>
 				<div className="snapshot">
 					<Card

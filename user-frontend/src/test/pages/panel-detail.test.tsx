@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "@/App";
@@ -19,8 +19,16 @@ vi.mock("@/hooks/use-websocket-context", () => ({
 					name: "路由器",
 					last_active: new Date().toISOString(),
 					online: true,
-					host: { platform: "openwrt", mem_total: 1024 },
-					state: { cpu: 7, mem_used: 512 },
+					host: {
+						platform: "openwrt",
+						mem_total: 1024,
+						swap_total: 1024 ** 3,
+					},
+					state: {
+						cpu: 7,
+						mem_used: 512,
+						swap_used: 256 * 1024 ** 2,
+					},
 				},
 			],
 		},
@@ -43,10 +51,20 @@ function openDetail(admin: boolean) {
 						: null
 					: path.includes("/metrics?")
 						? {
-								data_points: [
-									{ ts: Date.now() - 3601000, value: 8 },
-									{ ts: Date.now() - 2000, value: 7 },
-								],
+								data_points: path.includes("metric=memory")
+									? [
+											{ ts: Date.now() - 1800000, value: 512 },
+											{ ts: Date.now() - 2000, value: 768 },
+										]
+									: path.includes("metric=swap")
+										? [
+												{ ts: Date.now() - 1800000, value: 256 * 1024 ** 2 },
+												{ ts: Date.now() - 2000, value: 128 * 1024 ** 2 },
+											]
+										: [
+												{ ts: Date.now() - 3601000, value: 8 },
+												{ ts: Date.now() - 2000, value: 7 },
+											],
 							}
 						: path === "/api/v1/overview"
 							? {}
@@ -108,4 +126,85 @@ it("opens an alert for the current machine and requests authenticated history", 
 	expect(
 		within(dialog).getByRole("button", { name: /路由器/ }),
 	).toHaveAttribute("aria-pressed", "true");
+});
+it("shows concrete byte values alongside totals and percentages for memory and swap", async () => {
+	const user = userEvent.setup();
+	openDetail(false);
+	expect(
+		await screen.findByText("历史趋势", {}, { timeout: 5000 }),
+	).toBeVisible();
+
+	await user.click(screen.getByRole("button", { name: "内存" }));
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "512 B" }),
+	).toBeVisible();
+	expect(screen.getByText("/ 1 KB · 50%")).toBeVisible();
+
+	const memSvg = await screen.findByRole("img", {
+		name: /768 B \/ 1 KB \(75%\)/,
+	});
+	const memAxisLabels = Array.from(
+		memSvg.querySelectorAll(".trend-axis-label"),
+	).map((el) => el.textContent ?? "");
+	expect(memAxisLabels.some((l) => l.endsWith(" B") || l.endsWith(" KB"))).toBe(
+		true,
+	);
+	expect(memAxisLabels.some((l) => l.includes("%"))).toBe(false);
+
+	const memCanvas = memSvg.closest(".detail-trend-canvas") as HTMLElement;
+	vi.spyOn(memCanvas, "getBoundingClientRect").mockReturnValue({
+		x: 0,
+		y: 0,
+		left: 0,
+		top: 0,
+		right: 640,
+		bottom: 240,
+		width: 640,
+		height: 240,
+		toJSON: () => ({}),
+	} as DOMRect);
+	fireEvent.pointerMove(memCanvas, {
+		pointerType: "mouse",
+		clientX: 600,
+		clientY: 120,
+	});
+	expect(memCanvas.querySelector("output")?.textContent).toContain(
+		"768 B / 1 KB (75%)",
+	);
+
+	await user.selectOptions(screen.getByLabelText("更多指标"), "Swap");
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "256 MB" }),
+	).toBeVisible();
+	expect(screen.getByText("/ 1 GB · 25%")).toBeVisible();
+
+	const swapSvg = await screen.findByRole("img", {
+		name: /256 MB \/ 1 GB \(25%\)/,
+	});
+	const swapAxisLabels = Array.from(
+		swapSvg.querySelectorAll(".trend-axis-label"),
+	).map((el) => el.textContent ?? "");
+	expect(swapAxisLabels.some((l) => l.endsWith(" MB"))).toBe(true);
+	expect(swapAxisLabels.some((l) => l.includes("%"))).toBe(false);
+
+	const swapCanvas = swapSvg.closest(".detail-trend-canvas") as HTMLElement;
+	vi.spyOn(swapCanvas, "getBoundingClientRect").mockReturnValue({
+		x: 0,
+		y: 0,
+		left: 0,
+		top: 0,
+		right: 640,
+		bottom: 240,
+		width: 640,
+		height: 240,
+		toJSON: () => ({}),
+	} as DOMRect);
+	fireEvent.pointerMove(swapCanvas, {
+		pointerType: "mouse",
+		clientX: 320,
+		clientY: 120,
+	});
+	expect(swapCanvas.querySelector("output")?.textContent).toContain(
+		"256 MB / 1 GB (25%)",
+	);
 });

@@ -86,6 +86,22 @@
 	margin: 20px 0;
 	flex-wrap: wrap;
 }
+.app .detail-value {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+	margin: 20px 0;
+}
+.app .detail-value h1 {
+	margin: 0;
+}
+.app .detail-value-sub {
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--sub);
+	font-variant-numeric: tabular-nums;
+}
 .app .graph select {
 	width: auto;
 	padding: 7px 9px;
@@ -95,9 +111,43 @@
 	position: relative;
 	color: var(--blue);
 }
-.app .detail-trend svg {
-	display: block;
+.app .detail-trend-canvas {
+	position: relative;
+	width: 100%;
+	height: 240px;
+	margin: 10px 0 6px;
+	touch-action: pan-y;
+	user-select: none;
+	-webkit-user-select: none;
 	cursor: crosshair;
+}
+.app .detail-trend-canvas[data-zoomed="true"] {
+	cursor: grab;
+}
+.app .detail-trend-canvas[data-dragging="true"] {
+	cursor: grabbing;
+}
+.app .detail-trend-svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+.app .trend-grid {
+	stroke: var(--line);
+	stroke-width: 1;
+}
+.app .trend-axis-label {
+	fill: var(--mute);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+	user-select: none;
+}
+.app .trend-point-active {
+	fill: var(--surface);
+	stroke: currentColor;
+	stroke-width: 2.2;
 }
 .app .detail-trend output {
 	position: absolute;
@@ -114,10 +164,31 @@
 	pointer-events: none;
 	white-space: nowrap;
 }
-.app .trend-empty {
+.app .detail-trend-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 24px;
+}
+.app .detail-trend-foot .trend-hint {
+	opacity: 0.78;
+}
+.app .detail-trend-foot .trend-reset {
+	min-height: 24px;
+	padding: 0 6px;
+	font-size: 12px;
+}
+.app .graph .trend-empty {
 	display: grid;
 	place-items: center;
 	color: var(--sub);
+	height: 240px;
+	margin: 10px 0 6px;
+	background: repeating-linear-gradient(
+		transparent 0 47px,
+		var(--line) 47px 48px
+	);
 }
 .app .device-info .specs > div {
 	max-width: 100%;
@@ -150,5 +221,12 @@
 	.app .top:has([aria-label="返回首页"]) h1 {
 		font-size: clamp(16px, 5.5vw, 23px);
 		white-space: nowrap;
+	}
+	.app .detail-trend-canvas,
+	.app .graph .trend-empty {
+		height: clamp(210px, 56vw, 290px);
+	}
+	.app .detail-trend-foot .trend-hint {
+		display: none;
 	}
 }
