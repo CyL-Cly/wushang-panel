@@ -66,12 +66,14 @@ export function Detail({
 	m,
 	server,
 	admin,
+	openwrt,
 	tasks,
 	alert,
 }: {
 	m: Machine;
 	server: NezhaServer;
 	admin: boolean;
+	openwrt: boolean;
 	tasks?: () => void;
 	alert?: () => void;
 }) {
@@ -79,6 +81,7 @@ export function Detail({
 	const [metric, pick] = useState("CPU");
 	const [probe, choose] = useState<number>();
 	const [showAccess, setAccess] = useState(false);
+	const canViewAccess = admin && tasks && !openwrt;
 	const [showSSH, setSSH] = useState(false);
 	const time = !admin && ranges[range][0] !== "1d" ? "1 小时" : range;
 	const [period, span] = ranges[time];
@@ -223,7 +226,9 @@ export function Detail({
 				{admin && (
 					<div className="row wrap">
 						{tasks && <button onClick={() => setSSH(true)}>SSH 登录</button>}
-						{tasks && <button onClick={() => setAccess(true)}>访问 IP</button>}
+						{canViewAccess && (
+							<button onClick={() => setAccess(true)}>访问 IP</button>
+						)}
 						{alert && (
 							<button onClick={alert}>
 								<BellPlus />
@@ -242,7 +247,7 @@ export function Detail({
 			{admin && tasks && showSSH && (
 				<SSHLogins key={m.id} id={m.id} close={() => setSSH(false)} />
 			)}
-			{admin && tasks && showAccess && (
+			{canViewAccess && showAccess && (
 				<AccessIPs id={m.id} close={() => setAccess(false)} />
 			)}
 			<div className="details">

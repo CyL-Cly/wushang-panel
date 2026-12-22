@@ -457,6 +457,7 @@ export default function Panel({
 											m={current}
 											server={server}
 											admin={admin}
+											openwrt={openwrt}
 											tasks={
 												privileged
 													? () =>

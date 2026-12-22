@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "@/App";
 
+const host = vi.hoisted(() => ({ platform: "openwrt" }));
 vi.mock("@/hooks/use-theme", () => ({
 	useTheme: () => ({ theme: "dark", setTheme: vi.fn() }),
 }));
@@ -20,7 +21,7 @@ vi.mock("@/hooks/use-websocket-context", () => ({
 					last_active: new Date().toISOString(),
 					online: true,
 					host: {
-						platform: "openwrt",
+						platform: host.platform,
 						mem_total: 1024,
 						swap_total: 1024 ** 3,
 					},
@@ -36,6 +37,7 @@ vi.mock("@/hooks/use-websocket-context", () => ({
 }));
 vi.mock("@/components/ServiceTracker", () => ({ ServiceTracker: () => null }));
 afterEach(() => {
+	host.platform = "openwrt";
 	vi.unstubAllGlobals();
 	window.history.replaceState(null, "", "/");
 });
@@ -99,6 +101,14 @@ it("opens /server/2 in the shared panel and limits guest history", async () => {
 	await user.click(screen.getByRole("button", { name: "返回首页" }));
 	expect(window.location.pathname).toBe("/");
 });
+it.each([
+	"linux",
+	"windows",
+])("keeps website IP statistics on %s", async (platform) => {
+	host.platform = platform;
+	openDetail(true);
+	expect(await screen.findByRole("button", { name: "访问 IP" })).toBeVisible();
+});
 it("opens an alert for the current machine and requests authenticated history", async () => {
 	// jsdom does not implement the native modal methods.
 	HTMLDialogElement.prototype.showModal = function () {
@@ -113,6 +123,8 @@ it("opens an alert for the current machine and requests authenticated history", 
 		await screen.findByText("快捷远程开机", {}, { timeout: 5000 }),
 	).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "监控详情" }));
+	expect(screen.queryByRole("button", { name: "访问 IP" })).toBeNull();
+	expect(screen.getByRole("button", { name: "SSH 登录" })).toBeVisible();
 	const range = await screen.findByRole("button", { name: "7 天" });
 	await user.click(range);
 	expect(fetch).toHaveBeenCalledWith(
