@@ -66,6 +66,10 @@ func pair(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if _, _, ok := agentRelease(c.Request); !ok {
+		requireAgentUpgrade(c)
+		return
+	}
 	ip := c.GetString(model.CtxKeyRealIPStr)
 	if ip == "" {
 		ip = c.RemoteIP()
@@ -154,26 +158,28 @@ func CloseGateway() {
 
 type deviceSession struct {
 	sync.Mutex
-	id          uint64
-	session     string
-	hello       *pb.Hello
-	compress    bool
-	readTimeout time.Duration
-	conn        *websocket.Conn
-	writeMu     sync.Mutex
-	viewers     map[string]viewRequest
-	wanted      map[string]bool
-	clock       uint32
-	tables      map[string]*table
-	partial     map[string]*pb.Snapshot
-	pending     map[string]pendingOperation
-	update      *pendingUpdate
-	probes      map[uint64]probeLease
-	accessMu    sync.Mutex
-	accessChina bool
-	accessReady bool
-	sshMu       sync.Mutex
-	sshReady    bool
+	id            uint64
+	session       string
+	hello         *pb.Hello
+	compress      bool
+	readTimeout   time.Duration
+	conn          *websocket.Conn
+	writeMu       sync.Mutex
+	viewers       map[string]viewRequest
+	wanted        map[string]bool
+	clock         uint32
+	tables        map[string]*table
+	partial       map[string]*pb.Snapshot
+	partialBytes  map[string]int64
+	snapshotBytes int64
+	pending       map[string]pendingOperation
+	update        *pendingUpdate
+	probes        map[uint64]probeLease
+	accessMu      sync.Mutex
+	accessChina   bool
+	accessReady   bool
+	sshMu         sync.Mutex
+	sshReady      bool
 }
 
 const (
@@ -246,6 +252,13 @@ func encodeFrame(f *pb.Frame, compress bool) ([]byte, error) {
 }
 
 func decodeFrame(b []byte) (*pb.Frame, error) {
+	return decodeBudgetedFrame(b, true, nil)
+}
+func decodeBudgetedFrame(b []byte, compress bool, budget *agentFrameBudget) (*pb.Frame, error) {
+	now := time.Now()
+	if !budget.allowWire(now, len(b)) {
+		return nil, errors.New("agent frame budget exceeded")
+	}
 	f := new(pb.Frame)
 	if proto.Unmarshal(b, f) != nil {
 		return nil, errors.New("invalid protocol")
@@ -254,7 +267,7 @@ func decodeFrame(b []byte) (*pb.Frame, error) {
 	if c == nil {
 		return f, nil
 	}
-	if c.RawSize == 0 || c.RawSize > inflateLimit {
+	if !compress || c.RawSize == 0 || c.RawSize > inflateLimit || !budget.allowInflate(now, int(c.RawSize)) {
 		return nil, errors.New("compressed frame too large")
 	}
 	r, err := acquireReader(c.Data)
@@ -288,6 +301,9 @@ func (s *deviceSession) send(f *pb.Frame) error {
 	return err
 }
 func readFrame(conn *websocket.Conn, timeout time.Duration) (*pb.Frame, error) {
+	return readBudgetedFrame(conn, timeout, true, nil)
+}
+func readBudgetedFrame(conn *websocket.Conn, timeout time.Duration, compress bool, budget *agentFrameBudget) (*pb.Frame, error) {
 	conn.SetReadDeadline(time.Now().Add(timeout))
 	t, b, e := conn.ReadMessage()
 	if e != nil {
@@ -296,7 +312,7 @@ func readFrame(conn *websocket.Conn, timeout time.Duration) (*pb.Frame, error) {
 	if t != websocket.BinaryMessage {
 		return nil, errors.New("invalid protocol")
 	}
-	return decodeFrame(b)
+	return decodeBudgetedFrame(b, compress, budget)
 }
 func connect(c *gin.Context) {
 	key := strings.TrimPrefix(c.GetHeader("Authorization"), "Device ")
@@ -304,23 +320,56 @@ func connect(c *gin.Context) {
 		c.AbortWithStatus(401)
 		return
 	}
+	ip := c.GetString(model.CtxKeyRealIPStr)
+	if ip == "" {
+		ip = c.RemoteIP()
+	}
+	if !agentAuthAttempts.take(ip, time.Now()) {
+		c.AbortWithStatus(http.StatusTooManyRequests)
+		return
+	}
 	var dev model.Device
 	if singleton.DB.Where("digest = ?", digest(key)).First(&dev).Error != nil {
 		c.AbortWithStatus(401)
 		return
 	}
-	up := websocket.Upgrader{Subprotocols: []string{"wushang-v2"}, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" || checkSameOrigin(r) }}
+	platform, version, allowed := agentRelease(c.Request)
+	if !allowed || !slices.Equal(websocket.Subprotocols(c.Request), []string{agentSecuritySubprotocol}) {
+		// Only an authenticated device may affect its own upgrade status.
+		if !dev.SecurityUpdateRequired {
+			if err := singleton.DB.Model(&model.Device{}).Where("server_id = ? AND digest = ?", dev.ServerID, dev.Digest).Update("security_update_required", true).Error; err != nil {
+				log.Printf("Could not record security update requirement for node %d", dev.ServerID)
+			}
+		}
+		requireAgentUpgrade(c)
+		return
+	}
+	id := dev.ServerID
+	if !agentReconnectAttempts.take(strconv.FormatUint(id, 10), time.Now()) || !reserveAgentHandshake(id) {
+		c.AbortWithStatus(http.StatusTooManyRequests)
+		return
+	}
+	handshakeReserved := true
+	defer func() {
+		if handshakeReserved {
+			releaseAgentHandshake(id)
+		}
+	}()
+	up := websocket.Upgrader{Subprotocols: []string{agentSecuritySubprotocol}, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" || checkSameOrigin(r) }}
 	conn, e := up.Upgrade(c.Writer, c.Request, nil)
 	if e != nil {
 		return
 	}
 	defer conn.Close()
-	conn.SetReadLimit(2 << 20)
-	first, e := readFrame(conn, legacyReadTimeout)
-	if e != nil || conn.Subprotocol() != "wushang-v2" || first.GetHello().GetVersion() != 2 || len(first.GetHello().Capabilities) > 32 || !slices.Contains([]string{"windows", "linux", "openwrt"}, first.GetHello().Platform) {
+	conn.SetReadLimit(8192)
+	conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	kind, wire, e := conn.ReadMessage()
+	first := new(pb.Frame)
+	if e != nil || kind != websocket.BinaryMessage || conn.Subprotocol() != agentSecuritySubprotocol ||
+		proto.Unmarshal(wire, first) != nil || !validAgentHello(first.GetHello(), platform) {
 		return
 	}
-	id := dev.ServerID
+	conn.SetReadLimit(2 << 20)
 	enabled := negotiateCapabilities(first.GetHello().GetCapabilities())
 	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), compress: slices.Contains(enabled, capFrameZlib), readTimeout: legacyReadTimeout, conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]pendingOperation{}, probes: map[uint64]probeLease{}}
 	if slices.Contains(enabled, capIdleHeartbeat) {
@@ -328,9 +377,15 @@ func connect(c *gin.Context) {
 	}
 	gateway.Lock()
 	node, ok := singleton.ServerShared.Get(id)
-	if !ok || singleton.DB.First(&dev, "digest = ?", digest(key)).Error != nil {
+	if !ok || singleton.DB.First(&dev, "server_id = ? AND digest = ?", id, digest(key)).Error != nil {
 		gateway.Unlock()
 		return
+	}
+	if dev.SecurityUpdateRequired {
+		if err := singleton.DB.Model(&dev).Update("security_update_required", false).Error; err != nil {
+			gateway.Unlock()
+			return
+		}
 	}
 	if old := gateway.nodes[id]; old != nil {
 		old.conn.Close()
@@ -338,6 +393,8 @@ func connect(c *gin.Context) {
 	lease := node.AttachStateStream(s)
 	gateway.nodes[id] = s
 	gateway.Unlock()
+	releaseAgentHandshake(id)
+	handshakeReserved = false
 	// 会话接管状态流即上线，立即通知所有查看端。
 	serverStatus.publish(ServerStatusChange{ID: id, Online: true})
 	defer func() {
@@ -356,6 +413,7 @@ func connect(c *gin.Context) {
 		}
 		s.Lock()
 		defer s.Unlock()
+		s.releaseSnapshotsLocked()
 		if s.update != nil {
 			close(s.update.reply)
 		}
@@ -363,7 +421,7 @@ func connect(c *gin.Context) {
 			s.completeLocked(k, "unknown")
 		}
 	}()
-	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: 2, Session: s.session, Capabilities: enabled}}}) != nil {
+	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: agentSecurityProtocol, Session: s.session, Capabilities: enabled}}}) != nil {
 		return
 	}
 	_ = recordAddress(id, c.GetString(model.CtxKeyRealIPStr))
@@ -375,18 +433,25 @@ func connect(c *gin.Context) {
 			return
 		}
 	}
+	budget := newAgentFrameBudget()
 	for {
-		f, e := readFrame(conn, s.readTimeout)
+		f, e := readBudgetedFrame(conn, s.readTimeout, s.compress, budget)
 		if e != nil || gateway.get(id) != s {
 			return
 		}
 		switch p := f.Body.(type) {
 		case *pb.Frame_Host:
+			if !budget.hosts.Allow() || !validHostReport(p.Host, platform, version) {
+				return
+			}
 			h := model.PB2Host(p.Host)
-			if _, e = node.RuntimeHandle().ApplyHostReport(&h, time.Now(), singleton.PersistTransfer); e != nil {
+			if _, e = lease.ApplyHostReport(&h, time.Now(), singleton.PersistTransfer); e != nil {
 				return
 			}
 		case *pb.Frame_State:
+			if !budget.states.Allow() || !validStateReport(p.State) {
+				return
+			}
 			if !recordState(lease, id, model.PB2State(p.State)) {
 				return
 			}

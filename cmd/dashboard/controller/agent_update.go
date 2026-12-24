@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"github.com/CyL-Cly/wushang-panel/model"
 	"net/http"
 	"regexp"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/CyL-Cly/wushang-panel/model"
 	pb "github.com/CyL-Cly/wushang-panel/protocol"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 	"github.com/gin-gonic/gin"
@@ -104,8 +104,18 @@ func runAgentUpdate(ctx context.Context, s *deviceSession) (agentUpdateStatus, a
 	}
 }
 
+func agentUpdateForNode(ctx context.Context, id uint64) (agentUpdateStatus, agentUpdateOutcome) {
+	if s := gateway.get(id); s != nil {
+		return runAgentUpdate(ctx, s)
+	}
+	var dev model.Device
+	if singleton.DB.Where("server_id = ? AND security_update_required = ?", id, true).Take(&dev).Error == nil {
+		return agentUpdateStatus{Status: "upgrade_required"}, updateOutcomeOK
+	}
+	return agentUpdateStatus{}, updateOutcomeOffline
+}
 func checkAgentUpdate(c *gin.Context) {
-	result, outcome := runAgentUpdate(c.Request.Context(), gateway.get(nodeID(c)))
+	result, outcome := agentUpdateForNode(c.Request.Context(), nodeID(c))
 	switch outcome {
 	case updateOutcomeCanceled:
 		return
@@ -196,7 +206,7 @@ func runUpdateBatch(id string, targets []updateBatchTarget) {
 		wg.Add(1)
 		go func(target updateBatchTarget) {
 			defer wg.Done()
-			result, outcome := runAgentUpdate(context.Background(), gateway.get(target.id))
+			result, outcome := agentUpdateForNode(context.Background(), target.id)
 			status := result.Status
 			latest := result.Latest
 			switch outcome {
@@ -250,7 +260,8 @@ func checkAllAgentUpdates(c *gin.Context) {
 // updateCheckStream 向管理端浏览器推送批量检查结果。每条结果独立成帧，
 // 前端收到后立即更新进度。
 func updateCheckStream(c *gin.Context) {
-	if !strings.HasPrefix(c.GetHeader("Origin"), "https://") || !checkSameOrigin(c.Request) {
+	userID, keyID, valid := adminSession(c)
+	if !valid || !strings.HasPrefix(c.GetHeader("Origin"), "https://") || !checkSameOrigin(c.Request) {
 		c.AbortWithStatus(http.StatusForbidden)
 		return
 	}
@@ -294,7 +305,7 @@ func updateCheckStream(c *gin.Context) {
 		case <-closed:
 			return
 		case ev := <-events:
-			if writeEvent(ev) != nil {
+			if !sessionStillValid(keyID, userID, true) || writeEvent(ev) != nil {
 				return
 			}
 		case <-ping.C:
@@ -303,8 +314,7 @@ func updateCheckStream(c *gin.Context) {
 				return
 			}
 		case <-auth.C:
-			var n int64
-			if singleton.DB.Model(&model.JWTSession{}).Where("key_id=? and revoked_at is null and expires_at > ?", c.GetString(jwtClaimKeyID), time.Now()).Count(&n).Error != nil || n != 1 {
+			if !sessionStillValid(keyID, userID, true) {
 				return
 			}
 		}

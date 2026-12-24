@@ -43,3 +43,11 @@ func TestAgentInstallScriptsArePublicStaticResources(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallerSecurityFloorMatchesGateway(t *testing.T) {
+	require.Contains(t, posixAgentInstall, "minimum_agent_version="+minimumAgentRelease["linux"])
+	require.Contains(t, posixAgentInstall, "minimum_agent_version="+minimumAgentRelease["openwrt"])
+	require.Contains(t, windowsAgentInstall, "$minimumAgentVersion = '"+minimumAgentRelease["windows"]+"'")
+	require.Less(t, strings.Index(posixAgentInstall, "security_version_allowed \"$3\""), strings.Index(posixAgentInstall, "tar -xzf"))
+	require.Less(t, strings.Index(windowsAgentInstall, "Test-SecurityVersion $fields[2]"), strings.Index(windowsAgentInstall, "Expand-Archive"))
+}

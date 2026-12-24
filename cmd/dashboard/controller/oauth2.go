@@ -4,50 +4,59 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	jwt "github.com/appleboy/gin-jwt/v2"
 	"github.com/gin-gonic/gin"
-	"github.com/patrickmn/go-cache"
 	"github.com/tidwall/gjson"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 
+	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller/waf"
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
-// GHSA-9rc6-8cjv-rcvx: the OAuth2 callback URL is sent to the identity
-// provider and is where the authorization code lands. Deriving it from the
-// raw Host header lets an attacker who can reach this handler with a forged
-// Host (or a provider with loose redirect-URI matching) divert a victim's
-// code to their own origin and bind the victim's identity. A request Host is
-// trusted only when it is an operator-declared dashboard host. Otherwise the redirect is pinned to the
-// operator-declared DashboardHost. Empty DashboardHost intentionally retains
-// dynamic/multi-domain deployments by passing through request Host; those
-// deployments must validate Host at their trusted proxy and register exact
-// redirect URIs at the OAuth provider. GHSA-rf68-8gjr-36q7 documents this
-// configuration boundary and must be updated if this compatibility changes.
+// OAuth2 carries authentication credentials. An explicitly configured HTTPS
+// origin, including its port, is mandatory: never derive a callback scheme from
+// Referer or an untrusted forwarding header, or accept an arbitrary Host.
 func getRedirectURL(c *gin.Context) string {
-	scheme := "http://"
-	referer := c.Request.Referer()
-	if forwardedProto := c.Request.Header.Get("X-Forwarded-Proto"); forwardedProto == "https" || strings.HasPrefix(referer, "https://") {
-		scheme = "https://"
+	if c.Request.TLS == nil {
+		peer, _ := netip.ParseAddr(c.RemoteIP())
+		forwarded := c.Request.Header.Values("X-Forwarded-Proto")
+		if !waf.TrustedProxy(peer) || len(forwarded) != 1 || forwarded[0] != "https" {
+			return ""
+		}
+	}
+	if singleton.Conf == nil {
+		return ""
 	}
 	host := c.Request.Host
-	if !singleton.IsReservedDashboardHost(host) && singleton.Conf != nil && singleton.Conf.DashboardHost != "" {
-		host = singleton.Conf.DashboardHost
+	origin, err := url.Parse("https://" + host)
+	if err != nil || origin.Hostname() == "" || origin.Host != host || origin.User != nil ||
+		origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+		return ""
 	}
-	return scheme + host + "/api/v1/oauth2/callback"
+	allowed := append([]string{singleton.Conf.DashboardHost}, strings.Split(singleton.Conf.ReservedHosts, ",")...)
+	for _, configured := range allowed {
+		if strings.EqualFold(host, strings.TrimSpace(configured)) {
+			return "https://" + strings.ToLower(host) + "/api/v1/oauth2/callback"
+		}
+	}
+	return ""
 }
 
 // @Summary Get Oauth2 Redirect URL
 // @Description Get Oauth2 Redirect URL
 // @Produce json
 // @Param provider path string true "provider"
-// @Param type query int false "type" Enums(1, 2) default(1)
+// @Param type query int false "type" Enums(1) default(1)
 // @Success 200 {object} model.Oauth2LoginResponse
 // @Router /api/v1/oauth2/{provider} [get]
 func oauth2redirect(c *gin.Context) (*model.Oauth2LoginResponse, error) {
@@ -61,11 +70,35 @@ func oauth2redirect(c *gin.Context) (*model.Oauth2LoginResponse, error) {
 		return nil, err
 	}
 
+	if model.Oauth2LoginType(rTypeInt) != model.RTypeLogin {
+		return nil, singleton.Localizer.ErrorT("unauthorized")
+	}
+	return startOAuth2(c, provider, model.RTypeLogin, 0, "")
+}
+
+// Binding is initiated only on an authenticated, CSRF-protected POST route.
+// @Summary Start OAuth2 account binding
+// @Produce json
+// @Param provider path string true "provider"
+// @Success 200 {object} model.Oauth2LoginResponse
+// @Router /api/v1/oauth2/{provider}/bind [post]
+func oauth2bindRedirect(c *gin.Context) (*model.Oauth2LoginResponse, error) {
+	userID, keyID, ok := adminSession(c)
+	if !ok {
+		return nil, singleton.Localizer.ErrorT("unauthorized")
+	}
+	return startOAuth2(c, c.Param("provider"), model.RTypeBind, userID, keyID)
+}
+
+func startOAuth2(c *gin.Context, provider string, action model.Oauth2LoginType, userID uint64, keyID string) (*model.Oauth2LoginResponse, error) {
 	o2confRaw, has := singleton.Conf.Oauth2[provider]
 	if !has {
 		return nil, singleton.Localizer.ErrorT("provider not found")
 	}
 	redirectURL := getRedirectURL(c)
+	if redirectURL == "" {
+		return nil, fmt.Errorf("OAuth2 requires HTTPS and an explicitly configured DashboardHost or ReservedHosts origin")
+	}
 	o2conf := o2confRaw.Setup(redirectURL)
 
 	randomString, err := utils.GenerateRandomString(32)
@@ -74,11 +107,13 @@ func oauth2redirect(c *gin.Context) (*model.Oauth2LoginResponse, error) {
 	}
 	state, stateKey := randomString[:16], randomString[16:]
 	singleton.Cache.Set(fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey), &model.Oauth2State{
-		Action:      model.Oauth2LoginType(rTypeInt),
+		Action:      action,
+		UserID:      userID,
+		SessionKey:  keyID,
 		Provider:    provider,
 		State:       state,
 		RedirectURL: redirectURL,
-	}, cache.DefaultExpiration)
+	}, 5*time.Minute)
 
 	url := o2conf.AuthCodeURL(state, oauth2.AccessTypeOnline)
 	writeOauth2StateCookie(c, stateKey)
@@ -86,14 +121,12 @@ func oauth2redirect(c *gin.Context) (*model.Oauth2LoginResponse, error) {
 	return &model.Oauth2LoginResponse{Redirect: url}, nil
 }
 
-// writeOauth2StateCookie sets the nz-o2s cookie used to authenticate the
-// OAuth2 callback. Secure is set when the request arrives over HTTPS;
-// HttpOnly is enabled unconditionally — the frontend does not read this
-// cookie, only the dashboard's callback handler does, so HTTP-only access
-// is strictly an XSS-hardening win.
+// The only accepted OAuth state cookie is host-prefixed and Secure.
+const oauth2StateCookieName = "__Host-nz-o2s"
+
 func writeOauth2StateCookie(c *gin.Context, stateKey string) {
-	secure := c.Request.URL.Scheme == "https" || c.Request.TLS != nil
-	c.SetCookie("nz-o2s", stateKey, 60*5, "", "", secure, true)
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(oauth2StateCookieName, stateKey, 5*60, "/", "", true, true)
 }
 
 // @Summary Unbind Oauth2
@@ -193,28 +226,41 @@ func oauth2callback(jwtConfig *jwt.GinJWTMiddleware) func(c *gin.Context) (any, 
 		state.Provider = strings.ToLower(state.Provider)
 		switch state.Action {
 		case model.RTypeBind:
-			u, authorized := c.Get(model.CtxKeyAuthorizedUser)
-			if !authorized {
+			// Revalidate after the provider round trip. A revoked or demoted
+			// session must not be able to commit a binding.
+			if !bindingSessionMatches(c, state) {
 				return nil, singleton.Localizer.ErrorT("unauthorized")
 			}
-			user := u.(*model.User)
-
-			result := singleton.DB.Where("provider = ? AND open_id = ?", state.Provider, openId).Limit(1).Find(&bind)
-			if result.Error != nil && result.Error != gorm.ErrRecordNotFound {
-				return nil, newGormError("%v", result.Error)
+			err := singleton.DB.Transaction(func(tx *gorm.DB) error {
+				var session model.JWTSession
+				if err := tx.First(&session, "key_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", state.SessionKey, state.UserID, time.Now()).Error; err != nil {
+					return err
+				}
+				var user model.User
+				if err := tx.First(&user, state.UserID).Error; err != nil {
+					return err
+				}
+				if !user.Role.IsAdmin() || user.TokenVersion != session.TokenVersion {
+					return fmt.Errorf("unauthorized")
+				}
+				result := tx.Where("provider = ? AND open_id = ?", state.Provider, openId).First(&bind)
+				if result.Error == nil {
+					if bind.UserID != state.UserID {
+						return fmt.Errorf("oauth2 identity already bound to a different user")
+					}
+					return nil
+				}
+				if result.Error != gorm.ErrRecordNotFound {
+					return result.Error
+				}
+				return tx.Create(&model.Oauth2Bind{UserID: state.UserID, Provider: state.Provider, OpenID: openId}).Error
+			})
+			if err != nil {
+				return nil, newGormError("%v", err)
 			}
-			bind.UserID = user.ID
-			bind.Provider = state.Provider
-			bind.OpenID = openId
-
-			if result.Error == gorm.ErrRecordNotFound {
-				result = singleton.DB.Create(&bind)
-			} else {
-				result = singleton.DB.Save(&bind)
-			}
-			if result.Error != nil {
-				return nil, newGormError("%v", result.Error)
-			}
+			// Binding changes credentials, not the authenticated session.
+			c.Redirect(http.StatusFound, "/dashboard/profile?oauth2=true")
+			return nil, errNoop
 		default:
 			if err := singleton.DB.Where("provider = ? AND open_id = ?", state.Provider, openId).First(&bind).Error; err != nil {
 				return nil, singleton.Localizer.ErrorT("oauth2 user not binded yet")
@@ -238,7 +284,7 @@ func oauth2callback(jwtConfig *jwt.GinJWTMiddleware) func(c *gin.Context) (any, 
 		}
 
 		setSessionCookie(c, tokenString, expire)
-		c.Redirect(http.StatusFound, utils.IfOr(state.Action == model.RTypeBind, "/dashboard/profile?oauth2=true", "/dashboard/login?oauth2=true"))
+		c.Redirect(http.StatusFound, "/dashboard/login?oauth2=true")
 
 		return nil, errNoop
 	}
@@ -280,23 +326,38 @@ func exchangeOpenId(c *gin.Context, o2confRaw *model.Oauth2Config,
 	return userID.String(), nil
 }
 
+// Serialize the cache check and removal; go-cache's independent Get/Delete
+// operations alone would allow two concurrent callbacks to consume one state.
+var oauth2StateMu sync.Mutex
+
+func bindingSessionMatches(c *gin.Context, state *model.Oauth2State) bool {
+	userID, keyID, ok := adminSession(c)
+	return ok && userID == state.UserID && keyID == state.SessionKey
+}
+
 func verifyState(c *gin.Context, state string) (*model.Oauth2State, error) {
-	// 验证登录跳转时的 State
-	stateKey, err := c.Cookie("nz-o2s")
-	if err != nil {
+	redirectURL := getRedirectURL(c)
+	if redirectURL == "" {
 		return nil, singleton.Localizer.ErrorT("invalid state key")
 	}
-
+	stateKey, err := c.Cookie(oauth2StateCookieName)
+	if err != nil || state == "" {
+		return nil, singleton.Localizer.ErrorT("invalid state key")
+	}
 	cacheKey := fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey)
+	oauth2StateMu.Lock()
+	defer oauth2StateMu.Unlock()
 	istate, ok := singleton.Cache.Get(cacheKey)
-	if !ok {
+	oauth2State, typed := istate.(*model.Oauth2State)
+	if !ok || !typed || oauth2State == nil || oauth2State.State != state || oauth2State.RedirectURL != redirectURL {
 		return nil, singleton.Localizer.ErrorT("invalid state key")
 	}
-
-	oauth2State, ok := istate.(*model.Oauth2State)
-	if !ok || oauth2State.State != state {
-		return nil, singleton.Localizer.ErrorT("invalid state key")
+	if oauth2State.Action != model.RTypeLogin && (oauth2State.Action != model.RTypeBind || !bindingSessionMatches(c, oauth2State)) {
+		return nil, singleton.Localizer.ErrorT("unauthorized")
 	}
-
-	return oauth2State, nil
+	singleton.Cache.Delete(cacheKey)
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(oauth2StateCookieName, "", -1, "/", "", true, true)
+	copy := *oauth2State
+	return &copy, nil
 }

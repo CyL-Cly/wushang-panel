@@ -133,6 +133,18 @@ func sessionStillValid(keyID string, userID uint64, isAdmin bool) bool {
 	return user.Role.IsAdmin() == isAdmin
 }
 
+// Administrative streams must have an authenticated admin session; the
+// guest-stream exception in sessionStillValid must never authorize them.
+func adminSession(c *gin.Context) (uint64, string, bool) {
+	u, ok := c.Get(model.CtxKeyAuthorizedUser)
+	user, typed := u.(*model.User)
+	key := c.GetString(jwtClaimKeyID)
+	if !ok || !typed || user == nil || !user.Role.IsAdmin() || key == "" {
+		return 0, "", false
+	}
+	return user.ID, key, sessionStillValid(key, user.ID, true)
+}
+
 // Websocket server stream
 // @Summary Websocket server stream
 // @tags common

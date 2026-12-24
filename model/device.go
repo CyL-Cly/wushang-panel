@@ -9,8 +9,9 @@ type Pairing struct {
 	ExpiresAt time.Time
 }
 type Device struct {
-	ServerID uint64 `gorm:"primaryKey;autoIncrement:false"`
-	Digest   string `gorm:"uniqueIndex" json:"-"`
+	ServerID               uint64 `gorm:"primaryKey;autoIncrement:false"`
+	Digest                 string `gorm:"uniqueIndex" json:"-"`
+	SecurityUpdateRequired bool   `gorm:"not null;default:false" json:"-"`
 }
 type Operation struct {
 	ID        string    `gorm:"primaryKey" json:"id"`

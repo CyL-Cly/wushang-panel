@@ -58,10 +58,12 @@ fi
 case "$platform" in
   linux)
     asset=wushang-agent-linux-amd64.tar.gz
-    release_platform=linux-amd64 ;;
+    release_platform=linux-amd64
+    minimum_agent_version=2.3.7 ;;
   openwrt)
     asset=wushang-agent-openwrt-25.12-arm64.tar.gz
-    release_platform=openwrt-25.12-arm64 ;;
+    release_platform=openwrt-25.12-arm64
+    minimum_agent_version=2.2.13 ;;
   *) fail "Unsupported platform: $platform" ;;
 esac
 
@@ -83,6 +85,22 @@ fetch() {
   fi
 }
 
+# Numeric stable release comparison; never execute a previously signed but
+# now vulnerable build. Keep floors synchronized with agent_security.go.
+security_version_allowed() {
+  awk -v candidate="$1" -v floor="$2" 'BEGIN {
+    if (split(candidate, c, /[.]/) != 3 || split(floor, f, /[.]/) != 3) exit 1
+    for (i=1; i<=3; i++) {
+      if (c[i] !~ /^(0|[1-9][0-9]*)$/ || length(c[i]) > 10 || c[i]+0 > 4294967295) exit 1
+    }
+    for (i=1; i<=3; i++) {
+      if (c[i]+0 > f[i]+0) exit 0
+      if (c[i]+0 < f[i]+0) exit 1
+    }
+    exit 0
+  }'
+}
+
 # Authenticate the archive with the pinned release key *before* anything is
 # unpacked or executed. The manifest is 64 raw signature bytes followed by
 # "wushang-archive-v1 <platform> <version> <size> <sha256>".
@@ -100,7 +118,7 @@ verify_release() {
   [ "$#" -eq 5 ] || fail "Invalid release metadata"
   [ "$1" = wushang-archive-v1 ] || fail "Unexpected release manifest type"
   [ "$2" = "$release_platform" ] || fail "Release manifest belongs to a different platform"
-  case "$3" in ''|*[!0-9.]*) fail "Invalid release version" ;; esac
+  security_version_allowed "$3" "$minimum_agent_version" || fail "Agent security update required: signed release below $minimum_agent_version"
   case "$4" in ''|*[!0-9]*) fail "Invalid release size" ;; esac
   case "$5" in ''|*[!0-9a-f]*) fail "Invalid release checksum" ;; esac
   [ "${#5}" -eq 64 ] || fail "Invalid release checksum"

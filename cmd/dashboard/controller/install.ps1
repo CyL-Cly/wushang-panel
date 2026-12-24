@@ -145,6 +145,25 @@ function Get-Ed25519PublicKey([string]$Pem) {
 }
 # --- end Ed25519 verification ---
 
+# Reject previously signed, now vulnerable releases before extraction or execution.
+function Test-SecurityVersion([string]$Candidate, [string]$Floor) {
+    if ($Candidate -cnotmatch '^(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})$') { return $false }
+    $parts = $Candidate.Split('.')
+    $minimum = $Floor.Split('.')
+    $values = [uint32[]]::new(3)
+    for ($i = 0; $i -lt 3; $i++) {
+        $n = [uint32]0
+        if (-not [uint32]::TryParse($parts[$i], [ref]$n)) { return $false }
+        $values[$i] = $n
+    }
+    for ($i = 0; $i -lt 3; $i++) {
+        if ($values[$i] -gt [uint32]$minimum[$i]) { return $true }
+        if ($values[$i] -lt [uint32]$minimum[$i]) { return $false }
+    }
+    return $true
+}
+
+
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw '请在管理员 PowerShell 中运行'
@@ -170,6 +189,7 @@ MCowBQYDK2VwAyEAq5BQEbUjGyZ+h2XFjAE969nTQhdW7aWZ/HoE9CnTZJg=
 '@
 $releaseBase = 'https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download'
 $releasePlatform = 'windows-amd64'
+$minimumAgentVersion = '2.2.12'
 $assetName = 'wushang-agent-windows-amd64.zip'
 $manifestName = 'wushang-agent-windows-amd64.archive.manifest'
 
@@ -200,7 +220,9 @@ try {
     if ($fields.Count -ne 5) { throw '发布签名清单格式错误' }
     if ($fields[0] -ne 'wushang-archive-v1') { throw '发布签名清单类型不符' }
     if ($fields[1] -ne $releasePlatform) { throw '发布签名清单属于其它平台' }
-    if ($fields[2] -notmatch '^\d+\.\d+\.\d+$') { throw '发布版本号格式错误' }
+    if (-not (Test-SecurityVersion $fields[2] $minimumAgentVersion)) {
+        throw "Agent security update required: signed release below $minimumAgentVersion"
+    }
     if ($fields[3] -notmatch '^\d+$') { throw '安装包大小格式错误' }
     if ($fields[4] -notmatch '^[0-9a-f]{64}$') { throw '安装包校验值格式错误' }
     if ((Get-Item -LiteralPath $archive).Length -ne [int64]$fields[3]) {
@@ -218,7 +240,8 @@ try {
         $total = [int64]0
         foreach ($entry in $zip.Entries) {
             $name = $entry.FullName
-            if ($name.StartsWith('/') -or $name -match '^[A-Za-z]:' -or $name -match '(^|/)\.\.(/|$)') {
+            if ($name.StartsWith('/') -or $name.Contains('\') -or $name.Contains(':') -or
+                $name -match '(^|/)\.\.(/|$)' -or $name -match '[\x00-\x1f]') {
                 throw "安装包包含不安全路径：$name"
             }
             if ($name.Contains('/') -and -not $name.EndsWith('/')) {

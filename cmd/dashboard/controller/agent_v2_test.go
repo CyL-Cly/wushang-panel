@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -30,6 +32,7 @@ func TestPairingOneShotTLS(t *testing.T) {
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest("POST", scheme+"://localhost/api/v2/agent/pair", nil)
 		c.Request.Header.Set("X-Pairing-Code", code)
+		c.Request.Header.Set(agentReleaseHeader, "3/windows/2.2.12")
 		pair(c)
 		return w
 	}
@@ -124,6 +127,7 @@ func TestProtocolAndSnapshot(t *testing.T) {
 	require.NoError(t, proto.Unmarshal([]byte{10, 2, 8, 2}, f))
 	require.EqualValues(t, 2, f.GetHello().Version)
 	s := deviceSession{wanted: map[string]bool{"processes": true}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}}
+	defer s.releaseSnapshotsLocked()
 	const k = "processes"
 	require.True(t, s.merge(&pb.Snapshot{Topic: k, Revision: 1, More: true, Rows: []*pb.Row{{Key: "a", Labels: map[string]string{"name": "demo", "identity": "local"}}}}))
 	require.Nil(t, s.read(k, 0))
@@ -149,4 +153,71 @@ func TestManageRejectsUnrecognizedInput(t *testing.T) {
 		manage("processes")(c)
 		require.Equal(t, 400, w.Code)
 	}
+}
+
+func TestSnapshotBudgetsAndCleanup(t *testing.T) {
+	const k = "processes"
+	s := deviceSession{wanted: map[string]bool{k: true}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}}
+	defer s.releaseSnapshotsLocked()
+	snapshotBudget.Lock()
+	baseline := snapshotBudget.used
+	snapshotBudget.Unlock()
+	// Keep each delta small (<2 MiB) but accumulate until the table limit.
+	data := strings.Repeat("x", 256<<10)
+	require.True(t, s.merge(&pb.Snapshot{Topic: k, Revision: 1, Rows: []*pb.Row{{Key: "initial"}}}))
+	var rejected bool
+	for i := 2; i < 200; i++ {
+		if !s.merge(&pb.Snapshot{Topic: k, Delta: true, Revision: uint64(i), Rows: []*pb.Row{{Key: strconv.Itoa(i), Labels: map[string]string{"data": data}}}}) {
+			rejected = true
+			require.Equal(t, uint64(i-1), s.tables[k].Rev)
+			break
+		}
+	}
+	require.True(t, rejected)
+	require.LessOrEqual(t, s.tables[k].bytes, snapshotTableLimit)
+	s.dropSnapshotLocked(k)
+	require.Zero(t, s.snapshotBytes)
+	// Partial streams also reserve and release bytes.
+	require.True(t, s.merge(&pb.Snapshot{Topic: k, Revision: 1, More: true, Rows: []*pb.Row{{Key: "partial"}}}))
+	require.Positive(t, s.snapshotBytes)
+	s.releaseSnapshotsLocked()
+	require.Zero(t, s.snapshotBytes)
+	snapshotBudget.Lock()
+	defer snapshotBudget.Unlock()
+	require.Equal(t, baseline, snapshotBudget.used)
+}
+
+func TestSnapshotNodeAndGlobalReservations(t *testing.T) {
+	snapshotBudget.Lock()
+	baseline := snapshotBudget.used
+	snapshotBudget.Unlock()
+	// A node cannot monopolize the shared budget. Reserve to simulate multiple
+	// large retained tables without allocating hundreds of MiB of test data.
+	node := &deviceSession{}
+	defer node.releaseSnapshotsLocked()
+	require.True(t, node.adjustSnapshotBytes(snapshotNodeLimit))
+	require.False(t, node.adjustSnapshotBytes(1))
+	other := &deviceSession{}
+	defer other.releaseSnapshotsLocked()
+	require.True(t, other.adjustSnapshotBytes(1))
+	other.releaseSnapshotsLocked()
+	node.releaseSnapshotsLocked()
+
+	var sessions []*deviceSession
+	defer func() {
+		for _, s := range sessions {
+			s.releaseSnapshotsLocked()
+		}
+	}()
+	remaining := snapshotGlobalLimit - baseline
+	for remaining > 0 {
+		s := &deviceSession{}
+		sessions = append(sessions, s)
+		n := min(remaining, snapshotNodeLimit)
+		require.True(t, s.adjustSnapshotBytes(n))
+		remaining -= n
+	}
+	require.False(t, other.adjustSnapshotBytes(1))
+	sessions[0].releaseSnapshotsLocked()
+	require.True(t, other.adjustSnapshotBytes(1))
 }

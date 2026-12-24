@@ -17,7 +17,7 @@
 
 ## 设备配对与会话
 
-设备使用一次性配对码通过 HTTPS POST `/api/v2/agent/pair` 换取独立凭据，面板存摘要。`/api/v2/agent/connect` 为二进制 WSS，子协议 `wushang-v2`。首包 `Hello(version=2)`，随后 `Welcome` 提供连接实例 ID。新会话取代旧会话，不接收 v1 的注册、心跳或通用任务。
+设备使用一次性配对码通过 HTTPS POST `/api/v2/agent/pair` 换取独立凭据，面板存摘要。`/api/v2/agent/connect` 为二进制 WSS，子协议 `wushang-v3`。首包 `Hello(version=3)`，随后 `Welcome` 提供连接实例 ID。新会话取代旧会话，不接收 v1 的注册、心跳或通用任务。
 
 ## 数据与订阅
 
@@ -38,3 +38,30 @@ protoc -I. --go_out=. --go_opt=paths=source_relative protocol/wushang.proto
 ```
 
 更新两端的 `protocol/SHA256SUMS`，并在两端验证 Hello 黄金样例 `0a020802`。
+
+
+## Mandatory Agent security baseline
+
+The gateway requires security protocol 3 and the single release header
+`X-Wushang-Agent-Release: 3/<platform>/<version>` at pairing and WSS admission.
+The current minimum releases are Windows 2.2.12, Linux 2.3.7 and OpenWrt 2.2.13.
+Old, unsupported, malformed and downgraded clients receive HTTP 426 before
+normal service; they cannot consume new pairing codes, upload telemetry, receive
+management commands, or appear online. Authenticated rejected devices are marked
+as requiring a security update until a valid new handshake; their existing
+device credentials are preserved. The gateway does not accept protocol 2.
+
+Release installers verify signed archive metadata and enforce the same minimum
+before extraction or execution. Publish signed Agent releases for all three
+platforms **before** deploying this Dashboard. Installed devices with an enabled
+signed updater can use it; protocol-3 Agents also initiate a signed update
+check on an authenticated HTTP 426 response; an old device lacking an updater or with updates
+disabled must be upgraded locally. No bypass or unsigned remote execution path
+is provided. Version and protocol claims are not remote attestation: a stolen
+credential or modified binary can lie, so the gateway still treats all frames
+as untrusted.
+
+For the next mandatory security release, update platform releases in Agent
+`packaging/versions.json`, the Dashboard floor in `agent_security.go` and both
+embedded installer floors, then rerun the TLS admission tests. If a client must
+change its protocol behavior, increment the security protocol on both sides.

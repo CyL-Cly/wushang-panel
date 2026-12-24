@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,9 +35,10 @@ func setupOAuth2Test(t *testing.T) func() {
 	}
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Oauth2Bind{}, &model.WAF{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Oauth2Bind{}, &model.WAF{}, &model.JWTSession{}))
 	singleton.DB = db
 	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{
+		ConfigDashboard: model.ConfigDashboard{DashboardHost: "panel.example.com"},
 		Oauth2: map[string]*model.Oauth2Config{
 			"github": {ClientID: "x", ClientSecret: "y"},
 		},
@@ -56,7 +58,7 @@ func newOAuth2Ctx(t *testing.T) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest("GET", "/oauth2/callback", nil)
+	c.Request = httptest.NewRequest("GET", "https://panel.example.com/api/v1/oauth2/callback", nil)
 	c.Set(model.CtxKeyRealIPStr, "1.2.3.4")
 	return c, w
 }
@@ -72,7 +74,7 @@ func TestOAuth2_VerifyState_RejectsMissingCookie(t *testing.T) {
 func TestOAuth2_VerifyState_RejectsUnknownCookie(t *testing.T) {
 	defer setupOAuth2Test(t)()
 	c, _ := newOAuth2Ctx(t)
-	c.Request.AddCookie(&http.Cookie{Name: "nz-o2s", Value: "never-issued-key"})
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: "never-issued-key"})
 
 	_, err := verifyState(c, "any-state")
 	require.Error(t, err, "unknown state key (no cache entry) must be rejected")
@@ -85,10 +87,10 @@ func TestOAuth2_VerifyState_RejectsStateMismatch(t *testing.T) {
 	stateKey := "k-1"
 	singleton.Cache.Set(
 		fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey),
-		&model.Oauth2State{State: "real-state", Provider: "github"},
+		&model.Oauth2State{RedirectURL: "https://panel.example.com/api/v1/oauth2/callback", State: "real-state", Provider: "github"},
 		cache.DefaultExpiration,
 	)
-	c.Request.AddCookie(&http.Cookie{Name: "nz-o2s", Value: stateKey})
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: stateKey})
 
 	_, err := verifyState(c, "forged-state")
 	require.Error(t, err, "attacker-supplied state that differs from cached must be rejected (CSRF defense)")
@@ -101,96 +103,70 @@ func TestOAuth2_VerifyState_HappyPath(t *testing.T) {
 	stateKey := "k-ok"
 	singleton.Cache.Set(
 		fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey),
-		&model.Oauth2State{State: "good-state", Provider: "github", Action: model.RTypeBind},
+		&model.Oauth2State{RedirectURL: "https://panel.example.com/api/v1/oauth2/callback", State: "good-state", Provider: "github", Action: model.RTypeLogin},
 		cache.DefaultExpiration,
 	)
-	c.Request.AddCookie(&http.Cookie{Name: "nz-o2s", Value: stateKey})
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: stateKey})
 
 	st, err := verifyState(c, "good-state")
 	require.NoError(t, err)
 	require.Equal(t, "github", st.Provider)
-	require.Equal(t, model.RTypeBind, st.Action)
+	require.Equal(t, model.RTypeLogin, st.Action)
+	_, err = verifyState(c, "good-state")
+	require.Error(t, err, "state can only be consumed once")
 }
 
-// GHSA-9rc6-8cjv-rcvx: getRedirectURL must not echo an attacker-controlled
-// Host header into the OAuth2 callback URL. When DashboardHost is set, only a
-// Host the operator declared (DashboardHost / ListenHost /
-// ReservedHosts) is trusted and any other Host is pinned to DashboardHost. When
-// DashboardHost is empty the operator has not pinned a dashboard origin, so the
-// request Host is passed through.
-
-func setRedirectHostConf(t *testing.T, dashboardHost, _, reservedHosts string) {
+func setRedirectHostConf(t *testing.T, dashboardHost, reservedHosts string) {
 	t.Helper()
 	prev := singleton.Conf
-	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{
-		ConfigDashboard: model.ConfigDashboard{
-			DashboardHost: dashboardHost,
-			ReservedHosts: reservedHosts,
-		},
-	}}
+	singleton.Conf = &singleton.ConfigClass{Config: &model.Config{ConfigDashboard: model.ConfigDashboard{
+		DashboardHost: dashboardHost, ReservedHosts: reservedHosts,
+	}}}
 	t.Cleanup(func() { singleton.Conf = prev })
 }
-
-func TestGetRedirectURL_RejectsForgedHostFallsBackToDashboardHost(t *testing.T) {
-	setRedirectHostConf(t, "panel.example.com", "", "")
-	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "evil.attacker.test"
-
-	got := getRedirectURL(c)
-	require.Equal(t, "http://panel.example.com/api/v1/oauth2/callback", got,
-		"a forged Host must be ignored in favour of the configured DashboardHost")
+func TestOAuth2RedirectRequiresExactConfiguredOrigin(t *testing.T) {
+	setRedirectHostConf(t, "panel.example.com", "alt.example.com:8443")
+	for _, tc := range []struct{ host, want string }{
+		{"panel.example.com", "https://panel.example.com/api/v1/oauth2/callback"},
+		{"alt.example.com:8443", "https://alt.example.com:8443/api/v1/oauth2/callback"},
+		{"alt.example.com", ""}, {"panel.example.com:444", ""}, {"evil.attacker.test", ""}, {"panel.example.com@evil.test", ""},
+	} {
+		c, _ := newOAuth2Ctx(t)
+		c.Request.Host = tc.host
+		require.Equal(t, tc.want, getRedirectURL(c))
+	}
 }
-
-func TestGetRedirectURL_EmptyDashboardHostPassesThroughRequestHost(t *testing.T) {
-	setRedirectHostConf(t, "", "agent.example.com", "")
+func TestOAuth2RedirectRejectsUnconfiguredHost(t *testing.T) {
+	setRedirectHostConf(t, "", "")
 	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "panel.example.com"
-
-	got := getRedirectURL(c)
-	require.Equal(t, "http://panel.example.com/api/v1/oauth2/callback", got,
-		"when DashboardHost is empty the request Host must be passed through, decoupled from InstallHost")
+	require.Empty(t, getRedirectURL(c))
 }
-
-func TestGetRedirectURL_TrustsDashboardHost(t *testing.T) {
-	setRedirectHostConf(t, "panel.example.com", "", "")
+func TestOAuth2RedirectTrustsOnlyExplicitTLSProxy(t *testing.T) {
+	setRedirectHostConf(t, "panel.example.com", "")
 	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "panel.example.com"
-
-	got := getRedirectURL(c)
-	require.Equal(t, "http://panel.example.com/api/v1/oauth2/callback", got,
-		"the declared DashboardHost must be trusted verbatim")
-}
-
-func TestGetRedirectURL_TrustsReservedHostForMultiDomain(t *testing.T) {
-	setRedirectHostConf(t, "panel.example.com", "", "alt.example.com,panel2.example.com")
-	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "panel2.example.com"
-
-	got := getRedirectURL(c)
-	require.Equal(t, "http://panel2.example.com/api/v1/oauth2/callback", got,
-		"a Host listed in ReservedHosts must be trusted so multi-domain deployments keep working")
-}
-
-func TestGetRedirectURL_HonoursForwardedProtoOnTrustedHost(t *testing.T) {
-	setRedirectHostConf(t, "panel.example.com", "", "")
-	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "panel.example.com"
+	c.Request = httptest.NewRequest("GET", "http://panel.example.com", nil)
+	c.Request.RemoteAddr = "127.0.0.1:1234"
+	c.Request.Header.Set("Referer", "https://panel.example.com")
 	c.Request.Header.Set("X-Forwarded-Proto", "https")
-
-	got := getRedirectURL(c)
-	require.Equal(t, "https://panel.example.com/api/v1/oauth2/callback", got,
-		"https scheme must still be derived for reverse-proxy TLS termination")
+	require.Empty(t, getRedirectURL(c))
+	singleton.Conf.TrustedProxies = []string{"127.0.0.1/32"}
+	require.Equal(t, "https://panel.example.com/api/v1/oauth2/callback", getRedirectURL(c))
+	c.Request.Header.Add("X-Forwarded-Proto", "https")
+	require.Empty(t, getRedirectURL(c))
 }
-
-func TestGetRedirectURL_ForgedHostCannotForceHTTPSOrigin(t *testing.T) {
-	setRedirectHostConf(t, "panel.example.com", "", "")
+func TestOAuth2StateRejectsDifferentAllowedOrigin(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	singleton.Conf.ReservedHosts = "other.example.com"
+	const key = "origin-bound"
+	singleton.Cache.Set(model.CacheKeyOauth2State+key, &model.Oauth2State{Action: model.RTypeLogin, State: "test", RedirectURL: "https://panel.example.com/api/v1/oauth2/callback"}, cache.DefaultExpiration)
 	c, _ := newOAuth2Ctx(t)
-	c.Request.Host = "evil.attacker.test"
-	c.Request.Header.Set("X-Forwarded-Proto", "https")
-
-	got := getRedirectURL(c)
-	require.Equal(t, "https://panel.example.com/api/v1/oauth2/callback", got,
-		"even with an https hint the host must collapse to DashboardHost, never the forged origin")
+	c.Request.Host = "other.example.com"
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: key})
+	_, err := verifyState(c, "test")
+	require.Error(t, err)
+	c.Request.Host = "panel.example.com"
+	_, err = verifyState(c, "test")
+	require.NoError(t, err)
 }
 
 func TestOAuth2_Unbind_UnknownProviderRejected(t *testing.T) {
@@ -274,4 +250,83 @@ func TestOAuth2_Unbind_OnlyAffectsOwnBindings(t *testing.T) {
 		First(&victim).Error,
 		"another user's binding must not be touched")
 	require.Equal(t, "victim", victim.OpenID)
+}
+
+func TestOAuth2BindingRequiresOriginatingAdminSession(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	user := model.User{Common: model.Common{ID: 42}, Role: model.RoleAdmin, TokenVersion: 3}
+	require.NoError(t, singleton.DB.Create(&user).Error)
+	for _, key := range []string{"origin", "other"} {
+		require.NoError(t, singleton.DB.Create(&model.JWTSession{KeyID: key, UserID: user.ID, TokenVersion: 3, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+	}
+	stateKey := "binding-state-key"
+	cacheKey := model.CacheKeyOauth2State + stateKey
+	singleton.Cache.Set(cacheKey, &model.Oauth2State{RedirectURL: "https://panel.example.com/api/v1/oauth2/callback", Action: model.RTypeBind, UserID: user.ID, SessionKey: "origin", State: "state", Provider: "github"}, cache.DefaultExpiration)
+	c, _ := newOAuth2Ctx(t)
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: stateKey})
+	_, err := verifyState(c, "state")
+	require.Error(t, err)
+	c.Set(model.CtxKeyAuthorizedUser, &user)
+	c.Set(jwtClaimKeyID, "other")
+	_, err = verifyState(c, "state")
+	require.Error(t, err)
+	c.Set(jwtClaimKeyID, "origin")
+	require.NoError(t, singleton.DB.Model(&user).Update("token_version", 4).Error)
+	_, err = verifyState(c, "state")
+	require.Error(t, err)
+	require.NoError(t, singleton.DB.Model(&user).Update("token_version", 3).Error)
+	_, err = verifyState(c, "state")
+	require.NoError(t, err)
+	_, err = verifyState(c, "state")
+	require.Error(t, err)
+}
+
+func TestOAuth2PublicRedirectCannotStartBinding(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	c, _ := newOAuth2Ctx(t)
+	c.Params = gin.Params{{Key: "provider", Value: "github"}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/oauth2/github?type=2", nil)
+	_, err := oauth2redirect(c)
+	require.Error(t, err)
+}
+
+func TestAdminStreamSessionRechecksRoleAndVersion(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	user := model.User{Common: model.Common{ID: 42}, Role: model.RoleAdmin, TokenVersion: 3}
+	require.NoError(t, singleton.DB.Create(&user).Error)
+	require.NoError(t, singleton.DB.Create(&model.JWTSession{KeyID: "admin", UserID: user.ID, TokenVersion: 3, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+	c, _ := newOAuth2Ctx(t)
+	c.Set(model.CtxKeyAuthorizedUser, &user)
+	c.Set(jwtClaimKeyID, "admin")
+	_, _, ok := adminSession(c)
+	require.True(t, ok)
+	require.NoError(t, singleton.DB.Model(&user).Update("role", model.RoleMember).Error)
+	require.False(t, sessionStillValid("admin", user.ID, true))
+	require.NoError(t, singleton.DB.Model(&user).Updates(map[string]any{"role": model.RoleAdmin, "token_version": 4}).Error)
+	require.False(t, sessionStillValid("admin", user.ID, true))
+}
+
+func TestOAuth2StateConcurrentConsume(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	const key = "concurrent"
+	singleton.Cache.Set(model.CacheKeyOauth2State+key, &model.Oauth2State{RedirectURL: "https://panel.example.com/api/v1/oauth2/callback", Action: model.RTypeLogin, State: "challenge"}, cache.DefaultExpiration)
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	start := make(chan struct{})
+	for range 2 {
+		c, _ := newOAuth2Ctx(t)
+		c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: key})
+		wg.Add(1)
+		go func() { defer wg.Done(); <-start; _, err := verifyState(c, "challenge"); errs <- err }()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	success := 0
+	for err := range errs {
+		if err == nil {
+			success++
+		}
+	}
+	require.Equal(t, 1, success)
 }

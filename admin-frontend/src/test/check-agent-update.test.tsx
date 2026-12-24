@@ -282,3 +282,13 @@ it("disables the batch button when there are no servers", () => {
         (screen.getByRole("button", { name: "全部检查更新" }) as HTMLButtonElement).disabled,
     ).toBe(true)
 })
+
+it("reports a rejected old Agent as requiring a security update", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true)
+    vi.mocked(v2).mockResolvedValue({ status: "upgrade_required" })
+    render(<CheckAgentUpdate id={13} name="legacy" />)
+    fireEvent.click(screen.getByRole("button"))
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("legacy", {
+        description: expect.stringContaining("?????"),
+    }))
+})

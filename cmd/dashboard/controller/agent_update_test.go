@@ -92,9 +92,14 @@ func TestCheckAllAgentUpdatesStreamsResults(t *testing.T) {
 		servers.Update(node, node.UUID)
 	}
 
+	admin := model.User{Common: model.Common{ID: 101}, Username: "stream-admin", Role: model.RoleAdmin, TokenVersion: 7}
+	require.NoError(t, singleton.DB.Create(&admin).Error)
+	const streamKey = "test-admin-stream"
+	require.NoError(t, singleton.DB.Create(&model.JWTSession{KeyID: streamKey, UserID: admin.ID, TokenVersion: 7, ExpiresAt: time.Now().Add(time.Hour)}).Error)
 	r := gin.New()
 	registerV2(r, func(c *gin.Context) {
-		c.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin})
+		c.Set(model.CtxKeyAuthorizedUser, &admin)
+		c.Set(jwtClaimKeyID, streamKey)
 		c.Next()
 	})
 	web := httptest.NewServer(r)
@@ -207,6 +212,13 @@ func TestCheckAllAgentUpdatesStreamsResults(t *testing.T) {
 	require.Equal(t, "update-check-done", done.Type)
 	require.Equal(t, batch, done.ID)
 	require.Equal(t, 3, done.Total)
+
+	// A live admin stream must not send another event once privileges change.
+	require.NoError(t, singleton.DB.Model(&model.User{}).Where("id = ?", admin.ID).Update("role", model.RoleMember).Error)
+	updateChecks.publish(updateCheckEvent{Type: updateCheckEventResult, ID: "after-demotion"})
+	stream.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = stream.ReadMessage()
+	require.Error(t, err)
 }
 
 func TestUpdateChecksHubPublishesToSubscribers(t *testing.T) {

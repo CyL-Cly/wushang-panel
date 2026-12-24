@@ -42,31 +42,42 @@ func runLocalOAuth2Callback(t *testing.T, action model.Oauth2LoginType, status i
 		UserInfoURL: server.URL + "/userinfo",
 		UserIDPath:  "id",
 	}
+	var user model.User
+	var sessionKey string
+	if action == model.RTypeBind {
+		user = model.User{Common: model.Common{ID: 42}, Role: model.RoleAdmin}
+		require.NoError(t, singleton.DB.Create(&user).Error)
+		sessionKey = "test-binding-session"
+		require.NoError(t, singleton.DB.Create(&model.JWTSession{KeyID: sessionKey, UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+	}
 	stateKey := fmt.Sprintf("state-key-%d", time.Now().UnixNano())
-	singleton.Cache.Set(fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey), &model.Oauth2State{
-		Action:   action,
-		Provider: "github",
-		State:    "local-state",
+	singleton.Cache.Set(fmt.Sprintf("%s%s", model.CacheKeyOauth2State, stateKey), &model.Oauth2State{RedirectURL: "https://panel.example.com/api/v1/oauth2/callback",
+		Action:     action,
+		UserID:     user.ID,
+		SessionKey: sessionKey,
+		Provider:   "github",
+		State:      "local-state",
 	}, cache.DefaultExpiration)
 
 	c, recorder := newOAuth2Ctx(t)
-	c.Request = httptest.NewRequest(http.MethodGet, "/oauth2/callback?state=local-state&code=local-code", nil)
-	c.Request.AddCookie(&http.Cookie{Name: "nz-o2s", Value: stateKey})
+	c.Request = httptest.NewRequest(http.MethodGet, "https://panel.example.com/api/v1/oauth2/callback?state=local-state&code=local-code", nil)
+	c.Request.AddCookie(&http.Cookie{Name: oauth2StateCookieName, Value: stateKey})
 	if action == model.RTypeBind {
-		c.Set(model.CtxKeyAuthorizedUser, &model.User{Common: model.Common{ID: 42}})
+		c.Set(model.CtxKeyAuthorizedUser, &user)
+		c.Set(jwtClaimKeyID, sessionKey)
 	}
 	_, err := oauth2callback(nil)(c)
 	return recorder, err
 }
 
-func requireNoOAuth2Session(t *testing.T, recorder *httptest.ResponseRecorder) {
+func requireNoOAuth2Session(t *testing.T, recorder *httptest.ResponseRecorder, existing int64) {
 	t.Helper()
 	for _, cookie := range recorder.Result().Cookies() {
 		require.NotEqual(t, "nz-jwt", cookie.Name)
 	}
 	var sessionCount int64
 	require.NoError(t, singleton.DB.Model(&model.JWTSession{}).Count(&sessionCount).Error)
-	require.Zero(t, sessionCount)
+	require.Equal(t, existing, sessionCount)
 }
 
 func TestOAuth2CallbackRejectsInvalidUserInfoWithoutBindingOrSession(t *testing.T) {
@@ -94,7 +105,7 @@ func TestOAuth2CallbackRejectsInvalidUserInfoWithoutBindingOrSession(t *testing.
 			var bindCount int64
 			require.NoError(t, singleton.DB.Model(&model.Oauth2Bind{}).Count(&bindCount).Error)
 			require.Zero(t, bindCount)
-			requireNoOAuth2Session(t, recorder)
+			requireNoOAuth2Session(t, recorder, 1)
 		})
 	}
 }
@@ -107,7 +118,7 @@ func TestOAuth2CallbackCannotUsePreexistingEmptyBinding(t *testing.T) {
 	recorder, err := runLocalOAuth2Callback(t, model.RTypeLogin, http.StatusInternalServerError, `{"error":"down"}`)
 
 	require.ErrorContains(t, err, "HTTP status 500")
-	requireNoOAuth2Session(t, recorder)
+	requireNoOAuth2Session(t, recorder, 0)
 	var bindCount int64
 	require.NoError(t, singleton.DB.Model(&model.Oauth2Bind{}).Count(&bindCount).Error)
 	require.EqualValues(t, 1, bindCount, "the invalid fixture remains inert until startup cleanup removes it")
@@ -195,4 +206,17 @@ func TestOAuth2ConcurrentUnbindKeepsOneLoginMethod(t *testing.T) {
 	var bindCount int64
 	require.NoError(t, singleton.DB.Model(&model.Oauth2Bind{}).Where("user_id = ?", 42).Count(&bindCount).Error)
 	require.EqualValues(t, 1, bindCount)
+}
+
+func TestOAuth2BindCommitsWithoutReplacingExistingSession(t *testing.T) {
+	defer setupOAuth2Test(t)()
+	recorder, err := runLocalOAuth2Callback(t, model.RTypeBind, http.StatusOK, `{"id":"external-user"}`)
+	require.ErrorIs(t, err, errNoop)
+	require.Equal(t, http.StatusFound, recorder.Code)
+	var bind model.Oauth2Bind
+	require.NoError(t, singleton.DB.First(&bind).Error)
+	require.Equal(t, uint64(42), bind.UserID)
+	require.Equal(t, "github", bind.Provider)
+	require.Equal(t, "external-user", bind.OpenID)
+	requireNoOAuth2Session(t, recorder, 1)
 }

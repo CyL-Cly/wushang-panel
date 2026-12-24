@@ -106,12 +106,25 @@ func (s *Server) RuntimeHandle() RuntimeHandle {
 }
 
 func (handle RuntimeHandle) ApplyHostReport(host *Host, createdAt time.Time, persist func(Transfer) error) (HostReportResult, error) {
+	return handle.applyHostReport(nil, host, createdAt, persist)
+}
+
+// Agent host reports must use the same ownership generation as state reports.
+// Checking only the gateway map before entering this method races with reconnect.
+func (lease StateStreamLease) ApplyHostReport(host *Host, createdAt time.Time, persist func(Transfer) error) (HostReportResult, error) {
+	return (RuntimeHandle{holder: lease.holder}).applyHostReport(&lease, host, createdAt, persist)
+}
+
+func (handle RuntimeHandle) applyHostReport(lease *StateStreamLease, host *Host, createdAt time.Time, persist func(Transfer) error) (HostReportResult, error) {
 	if handle.holder == nil || host == nil {
 		return HostReportResult{}, errors.New("invalid runtime handle")
 	}
 	holder := handle.holder
 	holder.mu.Lock()
 	defer holder.mu.Unlock()
+	if lease != nil && (holder.generation != lease.generation || holder.stream == nil) {
+		return HostReportResult{}, errors.New("agent host report from replaced session")
+	}
 	canonical := holder.canonical
 	if canonical == nil {
 		return HostReportResult{}, errors.New("runtime handle has no canonical server")

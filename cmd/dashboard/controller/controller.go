@@ -115,6 +115,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/refresh-token", byTransport(authMiddleware.RefreshHandler, secureAuth.RefreshHandler))
 	auth.GET("/profile", commonHandler(getProfile))
 	auth.POST("/profile", commonHandler(updateProfile))
+	auth.POST("/oauth2/:provider/bind", commonHandler(oauth2bindRedirect))
 	auth.POST("/oauth2/:provider/unbind", commonHandler(unbindOauth2))
 	auth.GET("/server", listHandlerWithETag(listServer))
 	auth.PATCH("/server/:id", commonHandler(updateServer))

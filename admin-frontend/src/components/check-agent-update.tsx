@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 const statusMessages: Record<string, string> = {
+    upgrade_required: "Agent ?????????????????????????????",
     current: `没有更高版本，当前发布版为 {latest}。`,
     requested: `发现 {latest}，已请求本机更新。请在重连后核对版本。`,
     manual: `发现 {latest}，设备未使用配套更新服务，请手动升级。`,
@@ -53,6 +54,7 @@ const BATCH_TIMEOUT = 30000
 
 // 卡片状态：等待下发更新 / 已下发更新 / 已成功更新 / 未检测到新版本，其余为异常分支。
 const cardLabels: Record<string, string> = {
+    upgrade_required: "??????",
     pending: "等待下发更新",
     requested: "已下发更新",
     updated: "已成功更新",
@@ -67,6 +69,7 @@ const cardLabels: Record<string, string> = {
 }
 
 const cardTones: Record<string, string> = {
+    upgrade_required: "destructive",
     pending: "outline",
     requested: "orange",
     updated: "green",
@@ -125,6 +128,7 @@ function summarize(results: UpdateCheckResult[]) {
     const manual = groups.get("manual") ?? []
     if (manual.length) parts.push(`发现新版需手动升级（${manual.length}）：${names(manual)}`)
     const counts = [
+        ["upgrade_required", "??????"],
         ["current", "未检测到新版本"],
         ["disabled", "已关闭自动更新"],
         ["offline", "离线"],

@@ -21,4 +21,6 @@ type Oauth2State struct {
 	Provider    string
 	State       string
 	RedirectURL string
+	UserID      uint64
+	SessionKey  string
 }

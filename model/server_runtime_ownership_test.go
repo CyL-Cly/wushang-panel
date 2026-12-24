@@ -493,3 +493,18 @@ func TestStateStreamDisconnectSideEffectSerializesReplacement(t *testing.T) {
 	require.False(t, old.UpdateStateWithSideEffect(&HostState{}, time.Now(), func() error { called = true; return nil }))
 	require.False(t, called)
 }
+
+func TestReplacedAgentCannotApplyHostReport(t *testing.T) {
+	server := &Server{}
+	InitServer(server)
+	old := server.AttachStateStream(&struct{}{})
+	current := server.AttachStateStream(&struct{}{})
+	_, err := current.ApplyHostReport(&Host{BootTime: 100, Version: "2.3.7"}, time.Now(), nil)
+	require.NoError(t, err)
+	_, err = old.ApplyHostReport(&Host{BootTime: 200, Version: "old"}, time.Now(), func(Transfer) error {
+		t.Fatal("replaced session must never persist a transfer")
+		return nil
+	})
+	require.Error(t, err)
+	require.Equal(t, "2.3.7", server.RuntimeSnapshot().Host.Version)
+}

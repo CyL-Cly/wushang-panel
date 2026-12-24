@@ -77,3 +77,13 @@ agent_real_ip_header: X-Real-IP
 默认配置文件是 `data-v2/config.yaml`，SQLite 数据库是 `data-v2/sqlite.db`。TSDB 默认在数据库同级的 `metrics-v2/`，保留 30 天。自定义路径时以服务的启动参数和实际配置为准。
 
 停写后同时备份配置、SQLite（含 WAL/SHM）和 TSDB，限制备份访问权限。旧版迁移请先做[只读预览](migration.md)，迁移后需要重新配对设备。
+
+
+### OAuth2 HTTPS origin requirement
+
+Configure `dashboard_host` (exact hostname and optional port) or an exact additional
+`reserved_hosts` entry before using OAuth2, and register its HTTPS callback URL
+(`/api/v1/oauth2/callback`) with the identity provider. OAuth2 does not accept HTTP,
+unconfigured hosts, or an untrusted proxy's forwarded protocol. Even a loopback
+TLS-terminating proxy must be explicitly listed in `trusted_proxies` for OAuth2.
+Previously begun OAuth2 flows must be restarted.

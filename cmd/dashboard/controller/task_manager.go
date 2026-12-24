@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CyL-Cly/wushang-panel/model"
@@ -25,10 +26,12 @@ type viewRequest struct {
 	Refresh bool     `json:"refresh"`
 }
 type table struct {
-	Rows  map[string]*pb.Row `json:"rows"`
-	Rev   uint64             `json:"revision"`
-	Error string             `json:"unavailable,omitempty"`
-	At    int64              `json:"at"`
+	bytes    int64
+	peakRows int
+	Rows     map[string]*pb.Row `json:"rows"`
+	Rev      uint64             `json:"revision"`
+	Error    string             `json:"unavailable,omitempty"`
+	At       int64              `json:"at"`
 }
 
 func (s *deviceSession) subscribe(id string, q viewRequest) bool {
@@ -60,23 +63,116 @@ func (s *deviceSession) subscribe(id string, q viewRequest) bool {
 	}
 	for k := range s.wanted {
 		if !want[k] {
-			delete(s.tables, k)
-			delete(s.partial, k)
+			s.dropSnapshotLocked(k)
 		}
 	}
 	s.wanted = want
 	s.clock = seconds
 	return s.send(&pb.Frame{Body: &pb.Frame_Subscription{Subscription: &pb.Subscription{Topics: slices.Sorted(maps.Keys(want)), Seconds: seconds}}}) == nil
 }
+
+// Charge a conservative estimate of retained Go objects, not only protobuf
+// wire bytes (which severely undercount maps containing short keys/values).
+const (
+	snapshotTableLimit  = int64(64 << 20)
+	snapshotNodeLimit   = int64(128 << 20)
+	snapshotGlobalLimit = int64(512 << 20)
+)
+
+var snapshotBudget struct {
+	sync.Mutex
+	used int64
+}
+
+func (s *deviceSession) adjustSnapshotBytes(delta int64) bool {
+	snapshotBudget.Lock()
+	defer snapshotBudget.Unlock()
+	if delta > 0 && (delta > snapshotNodeLimit-s.snapshotBytes || delta > snapshotGlobalLimit-snapshotBudget.used) {
+		return false
+	}
+	s.snapshotBytes += delta
+	snapshotBudget.used += delta
+	return true
+}
+
+func rowBytes(r *pb.Row) int64 {
+	return 256 + 2*int64(proto.Size(r)) + 128*int64(len(r.Labels)+len(r.Metrics)+len(r.Allowed))
+}
+
+func snapshotBytes(p *pb.Snapshot) int64 {
+	n := int64(256 + 2*len(p.Topic) + 2*len(p.Unavailable))
+	for _, r := range p.Rows {
+		if r == nil {
+			n += 16
+			continue
+		}
+		n += rowBytes(r)
+	}
+	for _, id := range p.Removed {
+		n += 64 + 2*int64(len(id))
+	}
+	return n
+}
+
+func (s *deviceSession) dropSnapshotLocked(k string) {
+	if t := s.tables[k]; t != nil {
+		s.adjustSnapshotBytes(-t.bytes)
+	}
+	s.adjustSnapshotBytes(-s.partialBytes[k])
+	delete(s.tables, k)
+	delete(s.partial, k)
+	delete(s.partialBytes, k)
+}
+
+func (s *deviceSession) releaseSnapshotsLocked() {
+	s.adjustSnapshotBytes(-s.snapshotBytes)
+	clear(s.tables)
+	clear(s.partial)
+	clear(s.partialBytes)
+}
+
 func (s *deviceSession) merge(p *pb.Snapshot) bool {
 	s.Lock()
 	defer s.Unlock()
+	if p == nil {
+		return false
+	}
 	k := p.Topic
 	if !s.wanted[k] {
 		return true
 	}
-	if prev := s.partial[k]; prev != nil {
-		if prev.Revision != p.Revision || prev.Delta != p.Delta {
+	prev := s.partial[k]
+	partialCost := s.partialBytes[k]
+	if prev != nil && (prev.Revision != p.Revision || prev.Delta != p.Delta) {
+		return false
+	}
+	// Validate the incoming fragment before appending it to retained state.
+	if len(p.Rows)+len(p.Removed) > 50000 || proto.Size(p) > 32<<20 {
+		return false
+	}
+	for _, r := range p.Rows {
+		if r == nil || r.Key == "" || len(r.Key) > 1024 || len(r.Labels) > 128 || len(r.Metrics) > 4096 {
+			return false
+		}
+		for _, v := range r.Metrics {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return false
+			}
+		}
+	}
+	for _, id := range p.Removed {
+		if len(id) > 1024 {
+			return false
+		}
+	}
+	charge := snapshotBytes(p)
+	if partialCost+charge > snapshotTableLimit || !s.adjustSnapshotBytes(charge) {
+		return false
+	}
+	if prev != nil {
+		if len(prev.Rows)+len(prev.Removed)+len(p.Rows)+len(p.Removed) > 50000 ||
+			proto.Size(prev)+proto.Size(p) > 32<<20 {
+			s.adjustSnapshotBytes(-charge)
 			return false
 		}
 		prev.Rows = append(prev.Rows, p.Rows...)
@@ -84,14 +180,20 @@ func (s *deviceSession) merge(p *pb.Snapshot) bool {
 		prev.More = p.More
 		p = prev
 	}
-	if len(p.Rows)+len(p.Removed) > 50000 || proto.Size(p) > 32<<20 {
-		return false
-	}
+	partialCost += charge
 	if p.More {
+		if s.partialBytes == nil {
+			s.partialBytes = make(map[string]int64)
+		}
 		s.partial[k] = p
+		s.partialBytes[k] = partialCost
 		return true
 	}
 	delete(s.partial, k)
+	delete(s.partialBytes, k)
+	// Release the staging reservation even on rejection. Commit only after
+	// validating the full resulting table and reserving its persistent bytes.
+	defer s.adjustSnapshotBytes(-partialCost)
 	t := s.tables[k]
 	if p.Delta && (t == nil || p.Revision != t.Rev+1) {
 		return false
@@ -99,17 +201,24 @@ func (s *deviceSession) merge(p *pb.Snapshot) bool {
 	if p.Revision == 0 || (t != nil && p.Revision <= t.Rev) {
 		return false
 	}
-	if !p.Delta {
-		t = &table{Rows: map[string]*pb.Row{}}
-		s.tables[k] = t
-	}
-	for _, r := range p.Rows {
-		if r == nil || r.Key == "" || len(r.Key) > 1024 || len(r.Labels) > 128 || len(r.Metrics) > 4096 {
-			return false
+	oldCost, count, cost := int64(0), 0, int64(256+2*len(p.Unavailable))
+	var oldRows map[string]*pb.Row
+	if t != nil {
+		oldCost = t.bytes
+		if p.Delta {
+			oldRows = t.Rows
+			count = len(t.Rows)
+			cost += t.bytes - int64(256+2*len(t.Error))
 		}
-		prev := t.Rows[r.Key]
-		if p.Delta && prev != nil && len(r.Labels) == 0 {
-			r.Labels = prev.Labels
+	}
+	changed := make(map[string]*pb.Row, len(p.Rows))
+	for _, r := range p.Rows {
+		old := oldRows[r.Key]
+		if staged, ok := changed[r.Key]; ok {
+			old = staged
+		}
+		if p.Delta && old != nil && len(r.Labels) == 0 {
+			r.Labels = old.Labels
 		} else {
 			delete(r.Labels, "identity")
 		}
@@ -118,25 +227,62 @@ func (s *deviceSession) merge(p *pb.Snapshot) bool {
 				r.Metrics = map[string]float64{}
 			}
 			r.Metrics["first"] = float64(time.Now().Unix())
-			if prev != nil {
-				r.Metrics["first"] = prev.Metrics["first"]
+			if old != nil {
+				r.Metrics["first"] = old.Metrics["first"]
 			}
 		}
-		for _, v := range r.Metrics {
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return false
-			}
+		if old != nil {
+			cost -= rowBytes(old)
+		} else {
+			count++
 		}
-
-		t.Rows[r.Key] = r
+		cost += rowBytes(r)
+		changed[r.Key] = r
 	}
+	removed := make(map[string]bool, len(p.Removed))
 	for _, id := range p.Removed {
+		if removed[id] {
+			continue
+		}
+		removed[id] = true
+		old := oldRows[id]
+		if staged, ok := changed[id]; ok {
+			old = staged
+		}
+		if old != nil {
+			count--
+			cost -= rowBytes(old)
+		}
+	}
+	if count > 50000 || cost > snapshotTableLimit || !s.adjustSnapshotBytes(cost-oldCost) {
+		return false
+	}
+	if !p.Delta {
+		t = &table{Rows: make(map[string]*pb.Row, count)}
+		s.tables[k] = t
+	}
+	for id := range removed {
 		delete(t.Rows, id)
 	}
+	for id, r := range changed {
+		if !removed[id] {
+			t.Rows[id] = r
+		}
+	}
+	// Go maps do not shrink automatically. If most rows were removed, reallocate
+	// the map before releasing their logical memory charge.
+	if len(t.Rows) < t.peakRows/2 {
+		compact := make(map[string]*pb.Row, len(t.Rows))
+		maps.Copy(compact, t.Rows)
+		t.Rows = compact
+		t.peakRows = len(t.Rows)
+	}
+	t.peakRows = max(t.peakRows, len(t.Rows))
+	t.bytes = cost
 	t.Rev = p.Revision
 	t.Error = p.Unavailable
 	t.At = time.Now().UnixMilli()
-	return len(t.Rows) <= 50000
+	return true
 }
 func (s *deviceSession) read(topic string, after uint64) *table {
 	s.Lock()
@@ -168,8 +314,9 @@ func snapshot(c *gin.Context, topic string) {
 	c.AbortWithStatus(504)
 }
 func watch(c *gin.Context) {
+	userID, keyID, valid := adminSession(c)
 	s := gateway.get(nodeID(c))
-	if s == nil || !strings.HasPrefix(c.GetHeader("Origin"), "https://") || !checkSameOrigin(c.Request) {
+	if !valid || s == nil || !strings.HasPrefix(c.GetHeader("Origin"), "https://") || !checkSameOrigin(c.Request) {
 		c.AbortWithStatus(403)
 		return
 	}
@@ -209,7 +356,7 @@ func watch(c *gin.Context) {
 	for {
 		select {
 		case req, ok := <-updates:
-			if !ok || !s.subscribe(id, req) {
+			if !ok || !sessionStillValid(keyID, userID, true) || !s.subscribe(id, req) {
 				return
 			}
 			if req.Refresh || !slices.Equal(q.Topics, req.Topics) {
@@ -218,13 +365,15 @@ func watch(c *gin.Context) {
 			q = req
 			last = time.Time{}
 		case <-auth.C:
-			var n int64
-			if gateway.get(s.id) != s || singleton.DB.Model(&model.JWTSession{}).Where("key_id=? and revoked_at is null and expires_at > ?", c.GetString(jwtClaimKeyID), time.Now()).Count(&n).Error != nil || n != 1 {
+			if gateway.get(s.id) != s || !sessionStillValid(keyID, userID, true) {
 				return
 			}
 		case <-tick.C:
 			if len(q.Topics) == 0 || time.Since(last) < time.Duration(max(1, min(10, q.Seconds)))*time.Second {
 				continue
+			}
+			if !sessionStillValid(keyID, userID, true) {
+				return
 			}
 			last = time.Now()
 			node, ok := singleton.ServerShared.Get(s.id)

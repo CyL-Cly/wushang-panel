@@ -121,6 +121,7 @@ func TestPairFailuresConfinedToPairing(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "https://localhost/api/v2/agent/pair", nil)
 		req.RemoteAddr = "192.0.2.123:1234"
+		req.Header.Set(agentReleaseHeader, "3/windows/2.2.12")
 		r.ServeHTTP(w, req)
 		if i < 5 {
 			require.Equal(t, 401, w.Code)
