@@ -231,7 +231,7 @@
 | --- | --- |
 | Go Dashboard（Windows 和 Linux） | **本机** |
 | Linux Agent（含服务器管理面板）、OpenWrt Agent | **CNB** |
-| Windows Agent | **GitHub Actions** |
+| Windows Agent | **本机 Windows** |
 
 ### 环境要求
 

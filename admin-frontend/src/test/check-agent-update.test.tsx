@@ -289,6 +289,6 @@ it("reports a rejected old Agent as requiring a security update", async () => {
     render(<CheckAgentUpdate id={13} name="legacy" />)
     fireEvent.click(screen.getByRole("button"))
     await waitFor(() => expect(toast).toHaveBeenCalledWith("legacy", {
-        description: expect.stringContaining("?????"),
+        description: expect.stringContaining("已禁止接入"),
     }))
 })

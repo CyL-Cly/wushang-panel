@@ -87,3 +87,10 @@ Configure `dashboard_host` (exact hostname and optional port) or an exact additi
 unconfigured hosts, or an untrusted proxy's forwarded protocol. Even a loopback
 TLS-terminating proxy must be explicitly listed in `trusted_proxies` for OAuth2.
 Previously begun OAuth2 flows must be restarted.
+
+### Windows release builds
+Windows Dashboard packages are built and tested on the local Windows workstation
+with `build.cmd` and `go test -race ./...`. GitHub Actions builds/publishes only
+the two Linux platforms. Upload the locally verified Windows archive and its
+separate SHA-256 checksum as a new release asset without replacing existing
+published assets; use `go version -m` to verify exact source revision and GOOS/GOARCH.

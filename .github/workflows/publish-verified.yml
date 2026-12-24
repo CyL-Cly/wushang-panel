@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       build_run:
-        description: Successful three-platform dashboard workflow_dispatch run ID
+        description: Successful two-platform Linux dashboard workflow_dispatch run ID
         required: true
         type: string
       commit:
@@ -52,7 +52,7 @@ jobs:
           gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$TARGET" '.head_sha == $sha and .conclusion == "success" and .event == "workflow_dispatch" and .path == ".github/workflows/test.yml"'
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; inspect it before retrying"; exit 1; fi
           mkdir release
-          for name in dashboard-ubuntu-24.04 dashboard-ubuntu-24.04-arm dashboard-windows-2025; do
+          for name in dashboard-ubuntu-24.04 dashboard-ubuntu-24.04-arm; do
             gh run download "$RUN_ID" --name "$name" --dir release
           done
       - name: Verify archives, executable metadata and checksums
@@ -65,7 +65,6 @@ jobs:
           packages = {
               "wushang-dashboard-linux-amd64.tar.gz": ("wushang-dashboard", "linux", "amd64"),
               "wushang-dashboard-linux-arm64.tar.gz": ("wushang-dashboard", "linux", "arm64"),
-              "wushang-dashboard-windows-amd64.zip": ("wushang-dashboard.exe", "windows", "amd64"),
           }
           assert {p.name for p in root.iterdir()} == set(packages), "unexpected/missing artifact"
           manifest = []

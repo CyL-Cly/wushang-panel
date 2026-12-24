@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","ubuntu-24.04-arm","windows-2025"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # Actions are pinned to immutable commit SHAs so a moved tag cannot change
@@ -22,10 +22,7 @@ jobs:
         with:
           node-version: '24.24.0'
       - run: npm install -g pnpm@11.5.1
-      - if: runner.os == 'Linux'
-        run: sh build.sh
-      - if: runner.os == 'Windows'
-        run: .\build.cmd
+      - run: sh build.sh
       - name: Check embedded logos and executable version
         shell: bash
         run: |
@@ -66,6 +63,5 @@ jobs:
           name: dashboard-${{ matrix.os }}
           path: |
             dist/wushang-dashboard-*.tar.gz
-            dist/wushang-dashboard-*.zip
           if-no-files-found: error
           compression-level: 0
