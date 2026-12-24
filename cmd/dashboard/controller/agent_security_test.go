@@ -90,6 +90,8 @@ func TestAgentSecurityGateTLS(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, c)
 		require.Equal(t, http.StatusUpgradeRequired, res.StatusCode)
+		require.Empty(t, res.Header.Get("Upgrade"))
+		require.Equal(t, "3", res.Header.Get("X-Wushang-Security-Protocol"))
 		res.Body.Close()
 		require.Nil(t, gateway.get(node.ID))
 	}
