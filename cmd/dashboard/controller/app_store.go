@@ -54,8 +54,11 @@ func signedStoreResponse(c *gin.Context, slug string, body []byte) bool {
 	var bundle storesign.Bundle
 	raw, err := os.ReadFile(os.Getenv("WUSHANG_STORE_SIGNATURE_FILE"))
 	if err == nil && json.Unmarshal(raw, &bundle) == nil {
-		if sig, ok := bundle.Verify(slug, body); ok {
-			c.Header("X-Wushang-Signature", sig)
+		// Both halves must verify: a release without a valid post-quantum
+		// signature is never served.
+		if classical, pq, ok := bundle.Verify(slug, body); ok {
+			c.Header("X-Wushang-Signature", classical)
+			c.Header("X-Wushang-Signature-Pq", pq)
 			return true
 		}
 	}

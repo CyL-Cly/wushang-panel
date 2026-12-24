@@ -1,6 +1,6 @@
 module github.com/CyL-Cly/wushang-panel
 
-go 1.26.6
+go 1.27.0
 
 // Build with the patched 1.27.5 toolchain: earlier patch releases ship
 // standard-library vulnerabilities (GO-2026-6859, GO-2026-7038, GO-2026-7051,

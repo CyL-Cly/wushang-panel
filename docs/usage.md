@@ -64,12 +64,14 @@ Agent 从固定来源验证签名清单。发现新版后，已安装更新服�
 
 ## 托管应用商店
 
-应用商店使用 Ed25519 离线签名。首次启用或目录变更后，未通过签名校验的公开请求会返回 503。私钥只留在离线签名机。所有商店源使用同一把受信公钥，切换密钥时需要同步更新面板。
+应用商店使用 Ed25519 与 ML-DSA-65 双重离线签名。首次启用或目录变更后，未通过签名校验的公开请求会返回 503。私钥只留在离线签名机。所有商店源使用同一把受信公钥，切换密钥时需要同步更新面板。
 
 1. 在 Dashboard 的 YAML 中设置 `app_store_public_origin: "https://store.example.org"`，替换为实际的公网 HTTPS 域名，不要包含路径。不设置时使用 `https://wushang.dagongren.tech`。更改配置后重启 Dashboard。
 2. 管理员在「应用商店」中编辑条目，点击「下载待签名目录」。此操作访问管理员接口 `GET /api/v1/app-store/draft`。在签名机上核对原文件中的安装和卸载脚本、下载来源、版本和架构。脚本若继续从网络下载程序，应在脚本内校验程序的签名或固定摘要。
-3. 从 Dashboard 仓库根目录构建工具 `go build -o store-sign ./cmd/store-sign`。首次在离线签名机的项目根目录运行 `./store-sign init`，妥善保管 `.signature/app-store.seed`，通过独立可信渠道把 `.signature/app-store.pub` 作为 `/etc/wushang/app-store.pub` 分发给 Linux 面板，确保仅 root 可写。
+3. 从 Dashboard 仓库根目录构建工具 `go build -o store-sign ./cmd/store-sign`。首次在离线签名机的项目根目录运行 `./store-sign init`，妥善保管 `.signature/app-store.seed` 与 `.signature/app-store-pq.seed`（ML-DSA-65 私钥种子）。已有 Ed25519 签名目录升级时，在原离线签名机运行同一 init 命令，仅补建缺少的 ML-DSA-65 密钥，不会轮换已有种子；如果公钥存在但种子缺失，或公钥与种子不匹配，应停止并恢复原签名材料。通过独立可信渠道把 `.signature/app-store.pub` 作为 `/etc/wushang/app-store.pub`、`.signature/app-store.pub.pq` 作为 `/etc/wushang/app-store.pub.pq` 分发给 Linux 面板，确保仅 root 可写。官方源应将核验后的 ML-DSA-65 公钥固定在 Agent 的 kOfficialStorePublicKeyPq，不得提交或分发私钥种子。
 4. 每次发布执行 `./store-sign apps.json`。把生成的 `.signature/app-store.signatures.json` 原子替换到 Dashboard 主机上的只读文件，例如 `/etc/wushang/app-store.signatures.json`。首次配置服务环境变量 `WUSHANG_STORE_SIGNATURE_FILE` 指向该绝对路径并重启服务。之后只需替换签名文件。不要修改下载文件的换行、缩进或编码。
-5. 在 Linux 面板「软件商店 → 商店源」中添加 `https://store.example.org/app-store/apps.json`，同步并检查脚本内容和 SHA-256。反代需保留 `X-Wushang-Signature` 响应头和原始正文。缓存有效期最长 60 秒，发布后可清理反代缓存。
+5. 在 Linux 面板「软件商店 → 商店源」中添加 `https://store.example.org/app-store/apps.json`，同步并检查脚本内容和 SHA-256。反代需同时保留 `X-Wushang-Signature` 与 `X-Wushang-Signature-Pq` 响应头和原始正文。缓存有效期最长 60 秒，发布后可清理反代缓存。
+
+目录与脚本同时带有 Ed25519 与 ML-DSA-65 两个签名：面板默认要求两者都验签通过，缺少后量子签名的发布不会被下发。只有在面板上把应用商店策略降级为「仅经典签名」（需验证面板密码）时，才接受只有 Ed25519 的发布。
 
 目录和启用条目的安装脚本可公开访问，请勿写入密钥。停用条目会将其从目录移除并停止提供对应脚本，已经安装的软件会保留。
