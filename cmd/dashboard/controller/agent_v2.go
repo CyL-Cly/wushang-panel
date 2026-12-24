@@ -134,15 +134,32 @@ func pair(c *gin.Context) {
 
 type registry struct {
 	sync.Mutex
-	nodes map[uint64]*deviceSession
+	nodes    map[uint64]*deviceSession
+	upgrades map[uint64]*agentUpgradeSession
 }
 
-var gateway = registry{nodes: make(map[uint64]*deviceSession)}
+var gateway = registry{nodes: make(map[uint64]*deviceSession), upgrades: make(map[uint64]*agentUpgradeSession)}
 
 func (g *registry) get(id uint64) *deviceSession { g.Lock(); defer g.Unlock(); return g.nodes[id] }
+func (g *registry) upgrading(id uint64) bool {
+	g.Lock()
+	defer g.Unlock()
+	return g.upgrades[id] != nil
+}
+
+// Called with the registry locked. A recovery socket is never a deviceSession.
+func (g *registry) closeUpgradeLocked(id uint64) {
+	if u := g.upgrades[id]; u != nil {
+		delete(g.upgrades, id)
+		if u.conn != nil {
+			u.conn.Close()
+		}
+	}
+}
 func (g *registry) revoke(id uint64) {
 	g.Lock()
 	defer g.Unlock()
+	g.closeUpgradeLocked(id)
 	if s := g.nodes[id]; s != nil {
 		delete(g.nodes, id)
 		s.conn.Close()
@@ -153,6 +170,9 @@ func CloseGateway() {
 	defer gateway.Unlock()
 	for _, s := range gateway.nodes {
 		s.conn.Close()
+	}
+	for id := range gateway.upgrades {
+		gateway.closeUpgradeLocked(id)
 	}
 }
 
@@ -335,13 +355,7 @@ func connect(c *gin.Context) {
 	}
 	platform, version, allowed := agentRelease(c.Request)
 	if !allowed || !slices.Equal(websocket.Subprotocols(c.Request), []string{agentSecuritySubprotocol}) {
-		// Only an authenticated device may affect its own upgrade status.
-		if !dev.SecurityUpdateRequired {
-			if err := singleton.DB.Model(&model.Device{}).Where("server_id = ? AND digest = ?", dev.ServerID, dev.Digest).Update("security_update_required", true).Error; err != nil {
-				log.Printf("Could not record security update requirement for node %d", dev.ServerID)
-			}
-		}
-		requireAgentUpgrade(c)
+		connectAgentUpgrade(c, dev, digest(key))
 		return
 	}
 	id := dev.ServerID
@@ -387,6 +401,7 @@ func connect(c *gin.Context) {
 			return
 		}
 	}
+	gateway.closeUpgradeLocked(id)
 	if old := gateway.nodes[id]; old != nil {
 		old.conn.Close()
 	}

@@ -12,7 +12,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 const statusMessages: Record<string, string> = {
-    upgrade_required: "Agent 未达到最低安全版本，已禁止接入。请安装最新签名版本后重连。",
+    upgrade_required: "Agent 安全更新未完成，已禁止正常业务。请等待自动重试或手动安装最新签名版本。",
+    upgrade_in_progress: "Agent 已进入限时升级通道，正在检查签名更新。升级并重连后恢复正常业务。",
     current: `没有更高版本，当前发布版为 {latest}。`,
     requested: `发现 {latest}，已请求本机更新。请在重连后核对版本。`,
     manual: `发现 {latest}，设备未使用配套更新服务，请手动升级。`,
@@ -55,6 +56,7 @@ const BATCH_TIMEOUT = 30000
 // 卡片状态：等待下发更新 / 已下发更新 / 已成功更新 / 未检测到新版本，其余为异常分支。
 const cardLabels: Record<string, string> = {
     upgrade_required: "必须安全更新",
+    upgrade_in_progress: "正在安全升级",
     pending: "等待下发更新",
     requested: "已下发更新",
     updated: "已成功更新",
@@ -70,6 +72,7 @@ const cardLabels: Record<string, string> = {
 
 const cardTones: Record<string, string> = {
     upgrade_required: "destructive",
+    upgrade_in_progress: "orange",
     pending: "outline",
     requested: "orange",
     updated: "green",
@@ -129,6 +132,7 @@ function summarize(results: UpdateCheckResult[]) {
     if (manual.length) parts.push(`发现新版需手动升级（${manual.length}）：${names(manual)}`)
     const counts = [
         ["upgrade_required", "必须安全更新"],
+        ["upgrade_in_progress", "正在安全升级"],
         ["current", "未检测到新版本"],
         ["disabled", "已关闭自动更新"],
         ["offline", "离线"],

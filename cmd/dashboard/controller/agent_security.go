@@ -136,7 +136,12 @@ func releaseAgentHandshake(id uint64) {
 }
 
 func validAgentHello(h *pb.Hello, platform string) bool {
-	if h == nil || h.Version != agentSecurityProtocol || h.Platform != platform || len(h.Capabilities) > 32 {
+	return validAgentHelloVersion(h, agentSecurityProtocol, platform)
+}
+
+func validAgentHelloVersion(h *pb.Hello, version uint32, platform string) bool {
+	if h == nil || h.Version != version || (platform != "" && h.Platform != platform) ||
+		minimumAgentRelease[h.Platform] == "" || len(h.Capabilities) > 32 {
 		return false
 	}
 	seen := make(map[string]bool)

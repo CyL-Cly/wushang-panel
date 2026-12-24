@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestAgentSecurityGateTLS(t *testing.T) {
 		return d.Dial("wss"+strings.TrimPrefix(server.URL, "https")+"/api/v2/agent/connect", h)
 	}
 	for _, tc := range []struct{ release, protocol string }{
-		{"", "wushang-v2"}, {"2/windows/2.2.12", "wushang-v2"}, {"3/windows/2.2.11", agentSecuritySubprotocol}, {"3/windows/2.2.12", "wushang-v2"},
+		{"3/windows/2.2.12", "wushang-v2"}, {"bogus", "wushang-v2"}, {"", agentSecuritySubprotocol},
 	} {
 		c, res, err := dial(tc.release, tc.protocol, key)
 		require.Error(t, err)
@@ -101,6 +102,50 @@ func TestAgentSecurityGateTLS(t *testing.T) {
 	_, res, err := dial("", "wushang-v2", token())
 	require.Error(t, err)
 	require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+	res.Body.Close()
+
+	// The paired legacy Agent receives an update request, but is not
+	// registered as an online device and cannot upload monitoring data.
+	agentUpgradeAttempts.reset(strconv.FormatUint(node.ID, 10))
+	defer agentUpgradeAttempts.reset(strconv.FormatUint(node.ID, 10))
+	legacy, _, err := dial("", agentLegacySubprotocol, key)
+	require.NoError(t, err)
+	defer legacy.Close()
+	send := func(conn *websocket.Conn, f *pb.Frame) {
+		wire, err := proto.Marshal(f)
+		require.NoError(t, err)
+		require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, wire))
+	}
+	send(legacy, &pb.Frame{Body: &pb.Frame_Hello{Hello: &pb.Hello{Version: 2, Platform: "windows", Capabilities: []string{agentUpdateCapability, "frame-zlib-v1"}}}})
+	welcome, err := readFrame(legacy, time.Second)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, welcome.GetWelcome().GetVersion())
+	require.Empty(t, welcome.GetWelcome().GetCapabilities())
+	check, err := readFrame(legacy, time.Second)
+	require.NoError(t, err)
+	require.Len(t, check.GetUpdateCheck().GetId(), 32)
+	require.Nil(t, gateway.get(node.ID))
+	status, outcome = agentUpdateForNode(context.Background(), node.ID)
+	require.Equal(t, updateOutcomeOK, outcome)
+	require.Equal(t, "upgrade_in_progress", status.Status)
+	send(legacy, &pb.Frame{Body: &pb.Frame_Host{Host: &pb.Host{Platform: "windows", Version: "2.2.11"}}})
+	send(legacy, &pb.Frame{Body: &pb.Frame_State{State: &pb.State{Cpu: 99}}})
+	send(legacy, &pb.Frame{Body: &pb.Frame_UpdateCheckResult{UpdateCheckResult: &pb.UpdateCheckResult{Id: check.GetUpdateCheck().GetId(), Status: "requested", Latest: "2.2.13"}}})
+	send(legacy, &pb.Frame{Body: &pb.Frame_Heartbeat{Heartbeat: 1}})
+	heartbeat, err := readFrame(legacy, time.Second)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, heartbeat.GetHeartbeat())
+	require.Nil(t, gateway.get(node.ID))
+	require.False(t, node.IsOnline())
+	if host := node.RuntimeSnapshot().Host; host != nil {
+		require.NotEqual(t, "2.2.11", host.Version)
+	}
+	var recovering model.Device
+	require.NoError(t, db.First(&recovering, node.ID).Error)
+	require.True(t, recovering.SecurityUpdateRequired)
+	_, res, err = dial("", agentLegacySubprotocol, key)
+	require.Error(t, err)
+	require.Equal(t, http.StatusTooManyRequests, res.StatusCode)
 	res.Body.Close()
 	c, _, err := dial("3/windows/2.2.12", agentSecuritySubprotocol, key)
 	require.NoError(t, err)
@@ -133,6 +178,16 @@ func TestAgentSecurityGateTLS(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, agentSecurityProtocol, f.GetWelcome().GetVersion())
 	require.Len(t, f.GetWelcome().GetSession(), 32)
+	require.NotNil(t, gateway.get(node.ID))
+	require.False(t, gateway.upgrading(node.ID))
+	legacy.SetReadDeadline(time.Now().Add(time.Second))
+	_, _, err = legacy.ReadMessage()
+	require.Error(t, err, "new security handshake closes the isolated old socket")
+	// A stale peer cannot evict or mark an admitted current session.
+	_, res, err = dial("", agentLegacySubprotocol, key)
+	require.Error(t, err)
+	require.Equal(t, http.StatusUpgradeRequired, res.StatusCode)
+	res.Body.Close()
 	require.NotNil(t, gateway.get(node.ID))
 	var dev model.Device
 	require.NoError(t, db.First(&dev, node.ID).Error)
@@ -219,4 +274,74 @@ func TestAgentFrameBudgetRejectsExcessBeforeInflate(t *testing.T) {
 	require.False(t, b.hosts.AllowN(now, 1))
 	require.True(t, b.states.AllowN(now, 4))
 	require.False(t, b.states.AllowN(now, 1))
+}
+
+func TestAgentUpgradeAbsoluteTimeoutDespiteHeartbeat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{Subprotocols: []string{agentLegacySubprotocol}}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		serveAgentUpgrade(conn, 0, 2, "windows", 300*time.Millisecond, 65*time.Second)
+	}))
+	defer server.Close()
+	dial := websocket.Dialer{Subprotocols: []string{agentLegacySubprotocol}}
+	c, _, err := dial.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	require.NoError(t, err)
+	defer c.Close()
+	send := func(f *pb.Frame) error {
+		b, err := proto.Marshal(f)
+		if err != nil {
+			return err
+		}
+		return c.WriteMessage(websocket.BinaryMessage, b)
+	}
+	require.NoError(t, send(&pb.Frame{Body: &pb.Frame_Hello{Hello: &pb.Hello{Version: 2, Platform: "windows", Capabilities: []string{agentUpdateCapability}}}}))
+	_, err = readFrame(c, time.Second)
+	require.NoError(t, err)
+	check, err := readFrame(c, time.Second)
+	require.NoError(t, err)
+	require.NoError(t, send(&pb.Frame{Body: &pb.Frame_UpdateCheckResult{UpdateCheckResult: &pb.UpdateCheckResult{Id: check.GetUpdateCheck().GetId(), Status: "requested", Latest: "2.2.13"}}}))
+	start := time.Now()
+	for {
+		require.Less(t, time.Since(start), 2*time.Second, "heartbeat must not extend grace")
+		if send(&pb.Frame{Body: &pb.Frame_Heartbeat{Heartbeat: 1}}) != nil {
+			break
+		}
+		_, err = readFrame(c, time.Second)
+		if err != nil {
+			require.Less(t, time.Since(start), time.Second)
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestAgentUpgradeProtocolSelection(t *testing.T) {
+	for _, tc := range []struct {
+		header, protocol string
+		version          uint32
+		platform         string
+		ok               bool
+	}{
+		{"", agentLegacySubprotocol, 2, "", true},
+		{"2/linux/2.3.6", agentLegacySubprotocol, 2, "linux", true},
+		{"3/windows/2.2.11", agentSecuritySubprotocol, 3, "windows", true},
+		{"3/windows/2.2.12", agentSecuritySubprotocol, 0, "", false},
+		{"3/windows/2.2.12", agentLegacySubprotocol, 0, "", false},
+		{"3/windows/0.0.1", "unknown", 0, "", false},
+		{"3/windows/bogus", agentSecuritySubprotocol, 0, "", false},
+	} {
+		req := httptest.NewRequest("GET", "https://localhost", nil)
+		req.Header.Set("Sec-WebSocket-Protocol", tc.protocol)
+		if tc.header != "" {
+			req.Header.Set(agentReleaseHeader, tc.header)
+		}
+		version, _, platform, ok := agentUpgradeProtocol(req)
+		require.Equal(t, tc.ok, ok)
+		require.Equal(t, tc.version, version)
+		require.Equal(t, tc.platform, platform)
+	}
 }

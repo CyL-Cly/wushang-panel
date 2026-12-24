@@ -108,6 +108,9 @@ func agentUpdateForNode(ctx context.Context, id uint64) (agentUpdateStatus, agen
 	if s := gateway.get(id); s != nil {
 		return runAgentUpdate(ctx, s)
 	}
+	if gateway.upgrading(id) {
+		return agentUpdateStatus{Status: "upgrade_in_progress"}, updateOutcomeOK
+	}
 	var dev model.Device
 	if singleton.DB.Where("server_id = ? AND security_update_required = ?", id, true).Take(&dev).Error == nil {
 		return agentUpdateStatus{Status: "upgrade_required"}, updateOutcomeOK

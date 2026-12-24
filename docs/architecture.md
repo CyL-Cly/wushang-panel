@@ -45,11 +45,17 @@ protoc -I. --go_out=. --go_opt=paths=source_relative protocol/wushang.proto
 The gateway requires security protocol 3 and the single release header
 `X-Wushang-Agent-Release: 3/<platform>/<version>` at pairing and WSS admission.
 The current minimum releases are Windows 2.2.12, Linux 2.3.7 and OpenWrt 2.2.13.
-Old, unsupported, malformed and downgraded clients receive HTTP 426 before
-normal service; they cannot consume new pairing codes, upload telemetry, receive
-management commands, or appear online. Authenticated rejected devices are marked
-as requiring a security update until a valid new handshake; their existing
-device credentials are preserved. The gateway does not accept protocol 2.
+Old Agents cannot consume new pairing codes. Already paired agents using protocol
+2 or a well-formed below-floor protocol 3 may establish a three-minute isolated
+update-only connection. It sends Welcome and UpdateCheck immediately, replies to
+heartbeats, and discards Host and State frames. No management, state persistence,
+probe, snapshot, network settings or normal online stream is available. It
+retries busy/failed checks at most every 65 seconds, respects the absolute grace
+deadline, and disconnects if the Agent has not reconnected using the current
+security protocol and minimum release. Devices without update-check support
+require manual installation; malformed and unsupported handshakes are refused.
+No old connection can evict a current authenticated session. The persisted
+security-update requirement clears only on valid current-version admission.
 
 Release installers verify signed archive metadata and enforce the same minimum
 before extraction or execution. Publish signed Agent releases for all three
