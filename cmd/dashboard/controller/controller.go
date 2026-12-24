@@ -32,7 +32,7 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 	r.Use(gin.Recovery())
 	// Hashed assets are requested on every cold navigation and say nothing
 	// useful in the log; keep Logger for pages and API calls.
-	requestLogger := gin.Logger()
+	requestLogger := gin.LoggerWithConfig(gin.LoggerConfig{Formatter: accessLogFormatter})
 	r.Use(func(c *gin.Context) {
 		if isStaticAssetPath(c.Request.URL.Path) || c.Request.URL.Path == "/api/sso/callback" {
 			c.Next()
@@ -168,6 +168,11 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/batch-delete/app-store", adminHandler(batchDeleteAppStoreApps))
 
 	registerV2(r, jwtMw)
+	// Logout only revokes the caller's own session, so it must work for any
+	// authenticated user — including members the admin authorizator rejects.
+	r.POST("/api/v2/logout",
+		byTransport(sessionOnlyMiddleware(authMiddleware), sessionOnlyMiddleware(secureAuth)),
+		csrfMiddleware(), logoutSession)
 	registerAgentInstall(r)
 	registerAppStorePublic(r)
 	fallback := fallbackToFrontend(frontendDist)

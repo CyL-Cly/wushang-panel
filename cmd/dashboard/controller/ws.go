@@ -94,6 +94,45 @@ func checkSameOrigin(r *http.Request) bool {
 	return equalASCIIFold(u.Host, r.Host)
 }
 
+// serverStream keeps a long-lived connection alive, so it must bound every
+// direction: writes get a deadline, a read loop detects dead or stalled peers,
+// and the authorizing session is re-checked while the stream is open.
+const (
+	wsWriteTimeout    = 10 * time.Second
+	wsReadTimeout     = 60 * time.Second
+	wsRevalidateEvery = 10 * time.Second
+	wsReadLimit       = 4096
+)
+
+// sessionStillValid re-checks the session that authorized a long-lived
+// connection. Revocation, expiry, a rotated token version, a deleted user or a
+// role change must end the stream instead of letting the connection keep the
+// privileges it had when it was opened.
+func sessionStillValid(keyID string, userID uint64, isAdmin bool) bool {
+	if keyID == "" {
+		// Guest stream: there is no session to revoke.
+		return true
+	}
+
+	var sess model.JWTSession
+	if err := singleton.DB.First(&sess, "key_id = ?", keyID).Error; err != nil {
+		return false
+	}
+	if sess.RevokedAt != nil || !time.Now().Before(sess.ExpiresAt) || sess.UserID != userID {
+		return false
+	}
+
+	var user model.User
+	if err := singleton.DB.First(&user, sess.UserID).Error; err != nil {
+		return false
+	}
+	if user.TokenVersion != sess.TokenVersion {
+		return false
+	}
+	// A demotion must not keep admin-only data flowing on this connection.
+	return user.Role.IsAdmin() == isAdmin
+}
+
 // Websocket server stream
 // @Summary Websocket server stream
 // @tags common
@@ -130,6 +169,7 @@ func serverStream(c *gin.Context) (any, error) {
 		userId = user.ID
 		isAdmin = user.Role.IsAdmin()
 	}
+	keyID := c.GetString(jwtClaimKeyID)
 
 	singleton.AddOnlineUser(connId, &model.OnlineUser{
 		UserID:      userId,
@@ -139,9 +179,34 @@ func serverStream(c *gin.Context) (any, error) {
 	})
 	defer singleton.RemoveOnlineUser(connId)
 
+	// A read loop is required for the Pong handler to run and for dead or
+	// stalled peers to be detected: without it a client that stops reading keeps
+	// its goroutine, subscription and online-user entry alive indefinitely.
+	peerGone := make(chan struct{})
+	go func() {
+		defer close(peerGone)
+		conn.SetReadLimit(wsReadLimit)
+		_ = conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
+		conn.SetPongHandler(func(string) error {
+			return conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
+		})
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+
 	// 先订阅再发首帧：连接建立期间发生的状态变化会排队，在首帧之后送达。
 	subID, changes := serverStatus.subscribe()
 	defer serverStatus.unsubscribe(subID)
+
+	write := func(messageType int, data []byte) error {
+		if err := conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout)); err != nil {
+			return err
+		}
+		return conn.WriteMessage(messageType, data)
+	}
 
 	count := 0
 	sendSnapshot := func() error {
@@ -150,12 +215,12 @@ func serverStream(c *gin.Context) (any, error) {
 			// 序列化失败时跳过这一帧，等下一个 tick，避免空转。
 			return nil
 		}
-		if err := conn.WriteMessage(websocket.TextMessage, stat); err != nil {
+		if err := write(websocket.TextMessage, stat); err != nil {
 			return err
 		}
 		count += 1
 		if count%4 == 0 {
-			if err := conn.WriteMessage(websocket.PingMessage, []byte{}); err != nil {
+			if err := write(websocket.PingMessage, []byte{}); err != nil {
 				return err
 			}
 		}
@@ -170,8 +235,17 @@ func serverStream(c *gin.Context) (any, error) {
 	ticker := time.NewTicker(time.Second * 2)
 	defer ticker.Stop()
 
+	revalidate := time.NewTicker(wsRevalidateEvery)
+	defer revalidate.Stop()
+
 	for {
 		select {
+		case <-peerGone:
+			return nil, newWsError("")
+		case <-revalidate.C:
+			if !sessionStillValid(keyID, userId, isAdmin) {
+				return nil, newWsError("session no longer valid")
+			}
 		case <-ticker.C:
 			// 快照继续按 2s 推送指标，并作为状态变更帧的兜底纠正。
 			if err := sendSnapshot(); err != nil {
@@ -202,7 +276,7 @@ func serverStream(c *gin.Context) (any, error) {
 				continue
 			}
 			// 状态变更立即推送，不等下一个快照周期。
-			if err := conn.WriteMessage(websocket.TextMessage, body); err != nil {
+			if err := write(websocket.TextMessage, body); err != nil {
 				return nil, newWsError("")
 			}
 		}

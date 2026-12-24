@@ -5,6 +5,146 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
+Add-Type -AssemblyName System.Numerics
+
+# --- Ed25519 verification (self-contained, no external tools required) ---
+# .NET exposes no Ed25519 primitive, and an unverified executable must never be
+# used to verify itself, so the check is implemented here with BigInteger math.
+$script:EdP = [Numerics.BigInteger]::Pow(2, 255) - 19
+$script:EdL = [Numerics.BigInteger]::Pow(2, 252) + [Numerics.BigInteger]::Parse('27742317777372353535851937790883648493')
+$script:EdD = $null
+
+function Get-EdMod([Numerics.BigInteger]$v) {
+    $r = $v % $script:EdP
+    if ($r.Sign -lt 0) { $r += $script:EdP }
+    return $r
+}
+function Get-EdMul([Numerics.BigInteger]$a, [Numerics.BigInteger]$b) { return (Get-EdMod ($a * $b)) }
+function Get-EdInv([Numerics.BigInteger]$a) {
+    return [Numerics.BigInteger]::ModPow((Get-EdMod $a), ($script:EdP - 2), $script:EdP)
+}
+function Get-EdD {
+    if ($null -eq $script:EdD) { $script:EdD = Get-EdMod (-121665 * (Get-EdInv 121666)) }
+    return $script:EdD
+}
+function ConvertFrom-EdBytes([byte[]]$bytes) {
+    # BigInteger consumes little-endian two's complement; the extra zero byte
+    # keeps the value positive.
+    $little = [byte[]]::new($bytes.Length + 1)
+    [Array]::Copy($bytes, $little, $bytes.Length)
+    $little[$bytes.Length] = 0
+    return [Numerics.BigInteger]::new($little)
+}
+function ConvertTo-EdBytes([Numerics.BigInteger]$value, [int]$length) {
+    $out = [byte[]]::new($length)
+    $x = $value
+    for ($i = 0; $i -lt $length; $i++) {
+        $out[$i] = [byte]($x -band 255)
+        $x = $x -shr 8
+    }
+    return $out
+}
+# Extended twisted Edwards coordinates (X, Y, Z, T) with x = X/Z, y = Y/Z, T = X*Y/Z.
+function Get-EdPointAdd($p, $q) {
+    $A = Get-EdMul (Get-EdMod ($p[1] - $p[0])) (Get-EdMod ($q[1] - $q[0]))
+    $B = Get-EdMul (Get-EdMod ($p[1] + $p[0])) (Get-EdMod ($q[1] + $q[0]))
+    $C = Get-EdMul (Get-EdMul $p[3] (2 * (Get-EdD))) $q[3]
+    $D = Get-EdMul (2 * $p[2]) $q[2]
+    $E = Get-EdMod ($B - $A)
+    $F = Get-EdMod ($D - $C)
+    $G = Get-EdMod ($D + $C)
+    $H = Get-EdMod ($B + $A)
+    return @((Get-EdMul $E $F), (Get-EdMul $G $H), (Get-EdMul $F $G), (Get-EdMul $E $H))
+}
+function Get-EdPointDouble($p) {
+    $A = Get-EdMul $p[0] $p[0]
+    $B = Get-EdMul $p[1] $p[1]
+    $C = Get-EdMul (2 * $p[2]) $p[2]
+    $H = Get-EdMod ($A + $B)
+    $s = Get-EdMod ($p[0] + $p[1])
+    $E = Get-EdMod ($H - (Get-EdMul $s $s))
+    $G = Get-EdMod ($A - $B)
+    $F = Get-EdMod ($C + $G)
+    return @((Get-EdMul $E $F), (Get-EdMul $G $H), (Get-EdMul $F $G), (Get-EdMul $E $H))
+}
+function Get-EdScalarMult($p, [Numerics.BigInteger]$k) {
+    $r = @([Numerics.BigInteger]::Zero, [Numerics.BigInteger]::One, [Numerics.BigInteger]::One, [Numerics.BigInteger]::Zero)
+    for ($i = 254; $i -ge 0; $i--) {
+        $r = Get-EdPointDouble $r
+        if (((($k -shr $i) -band 1) -eq 1)) { $r = Get-EdPointAdd $r $p }
+    }
+    return $r
+}
+function Get-EdDecompress([byte[]]$encoded) {
+    if ($encoded.Length -ne 32) { return $null }
+    $sign = ($encoded[31] -shr 7) -band 1
+    $yBytes = [byte[]]::new(32)
+    [Array]::Copy($encoded, $yBytes, 32)
+    $yBytes[31] = $yBytes[31] -band 0x7F
+    $y = ConvertFrom-EdBytes $yBytes
+    if ($y -ge $script:EdP) { return $null }
+    $y2 = Get-EdMul $y $y
+    $u = Get-EdMod ($y2 - 1)
+    $v = Get-EdMod ((Get-EdMul (Get-EdD) $y2) + 1)
+    $x2 = Get-EdMul $u (Get-EdInv $v)
+    $x = [Numerics.BigInteger]::ModPow($x2, (($script:EdP + 3) / 8), $script:EdP)
+    if ((Get-EdMul $x $x) -ne $x2) {
+        $x = Get-EdMul $x ([Numerics.BigInteger]::ModPow(2, (($script:EdP - 1) / 4), $script:EdP))
+    }
+    if ((Get-EdMul $x $x) -ne $x2) { return $null }
+    if (($x -band 1) -ne $sign) { $x = Get-EdMod ($script:EdP - $x) }
+    return @($x, $y, [Numerics.BigInteger]::One, (Get-EdMul $x $y))
+}
+function Get-EdEncode($p) {
+    $zi = Get-EdInv $p[2]
+    $x = Get-EdMul $p[0] $zi
+    $y = Get-EdMul $p[1] $zi
+    $out = ConvertTo-EdBytes $y 32
+    if (($x -band 1) -eq 1) { $out[31] = $out[31] -bor 0x80 }
+    return $out
+}
+function Test-Ed25519Signature([byte[]]$PublicKey, [byte[]]$Message, [byte[]]$Signature) {
+    if ($PublicKey.Length -ne 32 -or $Signature.Length -ne 64) { return $false }
+    $rBytes = [byte[]]::new(32)
+    $sBytes = [byte[]]::new(32)
+    [Array]::Copy($Signature, 0, $rBytes, 0, 32)
+    [Array]::Copy($Signature, 32, $sBytes, 0, 32)
+    $s = ConvertFrom-EdBytes $sBytes
+    if ($s -ge $script:EdL) { return $false }
+    $pointA = Get-EdDecompress $PublicKey
+    $pointR = Get-EdDecompress $rBytes
+    if ($null -eq $pointA -or $null -eq $pointR) { return $false }
+    $buffer = [byte[]]::new(64 + $Message.Length)
+    [Array]::Copy($rBytes, 0, $buffer, 0, 32)
+    [Array]::Copy($PublicKey, 0, $buffer, 32, 32)
+    [Array]::Copy($Message, 0, $buffer, 64, $Message.Length)
+    $sha = [Security.Cryptography.SHA512]::Create()
+    try { $hash = $sha.ComputeHash($buffer) } finally { $sha.Dispose() }
+    $k = (ConvertFrom-EdBytes $hash) % $script:EdL
+    $baseBytes = [byte[]]::new(32)
+    $baseBytes[0] = 0x58
+    for ($i = 1; $i -lt 32; $i++) { $baseBytes[$i] = 0x66 }
+    $base = Get-EdDecompress $baseBytes
+    $left = Get-EdScalarMult $base $s
+    # [S]B must equal R + [k]A.
+    $right = Get-EdPointAdd $pointR (Get-EdScalarMult $pointA $k)
+    $leftBytes = Get-EdEncode $left
+    $rightBytes = Get-EdEncode $right
+    for ($i = 0; $i -lt 32; $i++) {
+        if ($leftBytes[$i] -ne $rightBytes[$i]) { return $false }
+    }
+    return $true
+}
+function Get-Ed25519PublicKey([string]$Pem) {
+    $body = ($Pem -split "`n" | Where-Object { $_ -notmatch '-----' }) -join ''
+    $der = [Convert]::FromBase64String($body.Trim())
+    if ($der.Length -ne 44) { throw '发布公钥格式无效' }
+    $key = [byte[]]::new(32)
+    [Array]::Copy($der, 12, $key, 0, 32)
+    return $key
+}
+# --- end Ed25519 verification ---
+
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw '请在管理员 PowerShell 中运行'
@@ -21,12 +161,76 @@ if ($PairingCode -notmatch '^[0-9a-f]{64}$') {
 }
 $panelHost = $uri.Host -replace '^\[|\]$', ''
 $panelPort = $uri.Port
-$asset = 'https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download/wushang-agent-windows-amd64.zip'
+
+# Release signing key (Ed25519). Must stay identical to src/app/update.cpp.
+$releasePublicKeyPem = @'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAq5BQEbUjGyZ+h2XFjAE969nTQhdW7aWZ/HoE9CnTZJg=
+-----END PUBLIC KEY-----
+'@
+$releaseBase = 'https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download'
+$releasePlatform = 'windows-amd64'
+$assetName = 'wushang-agent-windows-amd64.zip'
+$manifestName = 'wushang-agent-windows-amd64.archive.manifest'
+
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $archive = Join-Path $work 'agent.zip'
-    Invoke-WebRequest -UseBasicParsing -Uri $asset -OutFile $archive
+    $archive = Join-Path $work $assetName
+    $manifestPath = Join-Path $work $manifestName
+    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$releaseBase/$manifestName" -OutFile $manifestPath
+    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$releaseBase/$assetName" -OutFile $archive
+
+    # Authenticate the archive with the pinned release key *before* anything is
+    # unpacked or executed. The manifest is 64 raw signature bytes followed by
+    # "wushang-archive-v1 <platform> <version> <size> <sha256>".
+    $manifestBytes = [IO.File]::ReadAllBytes($manifestPath)
+    if ($manifestBytes.Length -le 64 -or $manifestBytes.Length -gt 512) {
+        throw '发布签名清单无效'
+    }
+    $signature = [byte[]]::new(64)
+    [Array]::Copy($manifestBytes, 0, $signature, 0, 64)
+    $metadata = [byte[]]::new($manifestBytes.Length - 64)
+    [Array]::Copy($manifestBytes, 64, $metadata, 0, $metadata.Length)
+    $publicKey = Get-Ed25519PublicKey $releasePublicKeyPem
+    if (-not (Test-Ed25519Signature -PublicKey $publicKey -Message $metadata -Signature $signature)) {
+        throw '发布签名校验失败，拒绝安装'
+    }
+    $fields = ([Text.Encoding]::ASCII.GetString($metadata)).TrimEnd("`r", "`n") -split '\s+'
+    if ($fields.Count -ne 5) { throw '发布签名清单格式错误' }
+    if ($fields[0] -ne 'wushang-archive-v1') { throw '发布签名清单类型不符' }
+    if ($fields[1] -ne $releasePlatform) { throw '发布签名清单属于其它平台' }
+    if ($fields[2] -notmatch '^\d+\.\d+\.\d+$') { throw '发布版本号格式错误' }
+    if ($fields[3] -notmatch '^\d+$') { throw '安装包大小格式错误' }
+    if ($fields[4] -notmatch '^[0-9a-f]{64}$') { throw '安装包校验值格式错误' }
+    if ((Get-Item -LiteralPath $archive).Length -ne [int64]$fields[3]) {
+        throw '安装包大小与签名清单不一致'
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fields[4]) {
+        throw '安装包校验值与签名清单不一致'
+    }
+
+    # Reject archives that could write outside the extraction directory or exceed
+    # the unpacked size budget, before a single entry is extracted.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $total = [int64]0
+        foreach ($entry in $zip.Entries) {
+            $name = $entry.FullName
+            if ($name.StartsWith('/') -or $name -match '^[A-Za-z]:' -or $name -match '(^|/)\.\.(/|$)') {
+                throw "安装包包含不安全路径：$name"
+            }
+            if ($name.Contains('/') -and -not $name.EndsWith('/')) {
+                throw "安装包包含嵌套路径：$name"
+            }
+            $total += $entry.Length
+            if ($total -gt 536870912) { throw '安装包解压后过大' }
+        }
+    } finally {
+        $zip.Dispose()
+    }
+
     $packageDir = Join-Path $work 'package'
     Expand-Archive -LiteralPath $archive -DestinationPath $packageDir
     $packageExe = Join-Path $packageDir 'wushang-agent.exe'

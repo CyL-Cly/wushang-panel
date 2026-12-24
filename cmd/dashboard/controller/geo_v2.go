@@ -21,26 +21,41 @@ type geoIPRefreshResponse struct {
 }
 
 func lookupProvince(countryCode, ipStr string) string {
+	province, _ := resolveProvince(countryCode, ipStr)
+	return province
+}
+
+// resolveProvince returns the province for a country/IP pair and reports whether
+// the answer is authoritative. An unresolved lookup (region database not ready,
+// unmapped region) must not be mistaken for "no province": callers that refresh
+// existing metadata keep the previous value in that case, while a definite
+// answer — including an empty one for countries without provinces — replaces it.
+func resolveProvince(countryCode, ipStr string) (string, bool) {
 	switch countryCode {
 	case "hk":
-		return "香港"
+		return "香港", true
 	case "mo":
-		return "澳门"
+		return "澳门", true
 	case "tw":
-		return "台湾"
+		return "台湾", true
 	case "cn":
 		addr, err := netip.ParseAddr(ipStr)
 		if err != nil {
-			return ""
+			return "", false
 		}
 		region, ready := singleton.LookupRegion(addr.Unmap())
 		if !ready || region == "" {
-			return ""
+			return "", false
 		}
 		_, province := accessLocation(region)
-		return province
+		if province == "" {
+			return "", false
+		}
+		return province, true
 	default:
-		return ""
+		// Countries without a province concept: an empty province is correct and
+		// must clear any stale value left over from a previous country.
+		return "", true
 	}
 }
 
@@ -88,6 +103,10 @@ func recordAddress(clientID uint64, ipStr string) error {
 
 // RefreshServerGeoIP re-resolves CountryCode and Province for all servers that already have a recorded IP
 // and pushes updated accessChina flags to active agent sessions.
+//
+// The update is a compare-and-swap on the recorded IP: a server that reconnected
+// and recorded a new IP while the refresh was running keeps its fresh metadata,
+// and only the location fields of a still-matching entry are replaced.
 func RefreshServerGeoIP() int {
 	if singleton.ServerShared == nil {
 		return 0
@@ -112,21 +131,18 @@ func RefreshServerGeoIP() int {
 		if cc == "" {
 			cc = server.GeoIP.CountryCode
 		}
-		province := lookupProvince(cc, ip)
-		countryChanged := location != "" && location != server.GeoIP.CountryCode
-		provinceChanged := province != "" && province != server.GeoIP.Province
+		province, provinceKnown := resolveProvince(cc, ip)
+		countryChanged := cc != server.GeoIP.CountryCode
+		// A province that is no longer valid for the current country must be
+		// cleared, not kept: only an unresolved lookup (database not ready) keeps
+		// the previous value.
+		provinceChanged := provinceKnown && province != server.GeoIP.Province
 		if !countryChanged && !provinceChanged {
 			continue
 		}
-		next := *server.GeoIP
-		if countryChanged {
-			next.CountryCode = location
+		if singleton.ServerShared.UpdateAddressLocation(server.ID, server.GeoIP.IP, cc, province, provinceKnown) {
+			updated++
 		}
-		if provinceChanged {
-			next.Province = province
-		}
-		singleton.ServerShared.SetAddress(server.ID, next)
-		updated++
 	}
 	refreshAccessChina()
 	return updated

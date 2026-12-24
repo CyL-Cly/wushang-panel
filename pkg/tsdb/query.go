@@ -168,13 +168,22 @@ type DailyServiceStats struct {
 }
 
 func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days int) ([]DailyServiceStats, error) {
+	stats, _, err := db.QueryServiceDailyStatsWithCounts(serviceID, today, days)
+	return stats, err
+}
+
+// QueryServiceDailyStatsWithCounts behaves like QueryServiceDailyStats but also
+// returns how many delay samples produced each day's average. Callers that merge
+// TSDB statistics with SQLite fallback history need the sample counts to keep
+// the combined average weighted correctly instead of averaging two averages.
+func (db *TSDB) QueryServiceDailyStatsWithCounts(serviceID uint64, today time.Time, days int) ([]DailyServiceStats, []int, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	if db.closed {
-		return nil, fmt.Errorf("TSDB is closed")
+		return nil, nil, fmt.Errorf("TSDB is closed")
 	}
 	if days <= 0 {
-		return []DailyServiceStats{}, nil
+		return []DailyServiceStats{}, []int{}, nil
 	}
 
 	// Normalize to midnight in the panel location and use calendar-day bounds.
@@ -201,11 +210,11 @@ func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days i
 
 	statusData, err := db.queryMetricByServiceID(MetricServiceStatus, serviceIDStr, tr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	delayData, err := db.queryMetricByServiceID(MetricServiceDelay, serviceIDStr, tr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	for _, points := range statusData {
@@ -222,19 +231,25 @@ func (db *TSDB) QueryServiceDailyStats(serviceID uint64, today time.Time, days i
 		}
 	}
 
-	delayCount := make([]int, days)
+	delaySums := make([]float64, days)
+	delayCounts := make([]int, days)
 	for _, points := range delayData {
 		for _, p := range points {
 			index := dayIndex(p.timestamp)
 			if index < 0 {
 				continue
 			}
-			stats[index].Delay = (stats[index].Delay*float64(delayCount[index]) + p.value) / float64(delayCount[index]+1)
-			delayCount[index]++
+			delaySums[index] += p.value
+			delayCounts[index]++
+		}
+	}
+	for i := range stats {
+		if delayCounts[i] > 0 {
+			stats[i].Delay = delaySums[i] / float64(delayCounts[i])
 		}
 	}
 
-	return stats, nil
+	return stats, delayCounts, nil
 }
 
 type metricPoint struct {

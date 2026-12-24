@@ -56,23 +56,99 @@ if [ "$platform" = auto ]; then
   if [ -f /etc/openwrt_release ]; then platform=openwrt; else platform=linux; fi
 fi
 case "$platform" in
-  linux) asset=wushang-agent-linux-amd64.tar.gz ;;
-  openwrt) asset=wushang-agent-openwrt-25.12-arm64.tar.gz ;;
+  linux)
+    asset=wushang-agent-linux-amd64.tar.gz
+    release_platform=linux-amd64 ;;
+  openwrt)
+    asset=wushang-agent-openwrt-25.12-arm64.tar.gz
+    release_platform=openwrt-25.12-arm64 ;;
   *) fail "Unsupported platform: $platform" ;;
 esac
+
+# Release signing key (Ed25519). Must stay identical to src/app/update.cpp.
+release_pubkey='-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAq5BQEbUjGyZ+h2XFjAE969nTQhdW7aWZ/HoE9CnTZJg=
+-----END PUBLIC KEY-----'
+release_base=https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download
+manifest=wushang-agent-$release_platform.archive.manifest
+
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 5 --retry 2 \
+      --connect-timeout 15 --max-time 600 "$release_base/$1" -o "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --max-redirect=5 --tries=2 --timeout=15 "$release_base/$1" -O "$1"
+  else
+    fail "curl or wget is required"
+  fi
+}
+
+# Authenticate the archive with the pinned release key *before* anything is
+# unpacked or executed. The manifest is 64 raw signature bytes followed by
+# "wushang-archive-v1 <platform> <version> <size> <sha256>".
+verify_release() {
+  command -v openssl >/dev/null 2>&1 || fail "openssl is required to verify the release signature"
+  command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required to verify the release"
+  manifest_bytes=$(wc -c < "$manifest" | tr -d ' ')
+  [ "$manifest_bytes" -gt 64 ] && [ "$manifest_bytes" -le 512 ] || fail "Invalid release manifest"
+  dd if="$manifest" of=manifest.sig bs=1 count=64 2>/dev/null
+  dd if="$manifest" of=manifest.meta bs=1 skip=64 2>/dev/null
+  printf '%s\n' "$release_pubkey" > release-pub.pem
+  openssl pkeyutl -verify -rawin -pubin -inkey release-pub.pem -in manifest.meta -sigfile manifest.sig >/dev/null 2>&1 ||
+    fail "Release signature verification failed; refusing to install (OpenSSL 3.0+ with Ed25519 is required)"
+  set -- $(cat manifest.meta)
+  [ "$#" -eq 5 ] || fail "Invalid release metadata"
+  [ "$1" = wushang-archive-v1 ] || fail "Unexpected release manifest type"
+  [ "$2" = "$release_platform" ] || fail "Release manifest belongs to a different platform"
+  case "$3" in ''|*[!0-9.]*) fail "Invalid release version" ;; esac
+  case "$4" in ''|*[!0-9]*) fail "Invalid release size" ;; esac
+  case "$5" in ''|*[!0-9a-f]*) fail "Invalid release checksum" ;; esac
+  [ "${#5}" -eq 64 ] || fail "Invalid release checksum"
+  [ "$4" = "$(wc -c < "$asset" | tr -d ' ')" ] || fail "Archive size does not match the signed manifest"
+  [ "$5" = "$(sha256sum "$asset" | cut -d' ' -f1)" ] || fail "Archive checksum does not match the signed manifest"
+}
+
+# Reject archives that could write outside the extraction directory, carry links
+# or exceed the unpacked size budget, before a single byte is extracted.
+check_listing() {
+  while IFS= read -r entry; do
+    case "$entry" in
+      /*|*..*) fail "Unsafe path in release archive: $entry" ;;
+      ./*) entry=${entry#./} ;;
+    esac
+    case "$entry" in
+      ''|*/) ;;
+      */*) fail "Nested path in release archive: $entry" ;;
+      *) ;;
+    esac
+  done < "$1"
+  awk '
+    { type = substr($1, 1, 1); total += $3 + 0;
+      if (type != "-" && type != "d") { printf "unsafe entry type: %s\n", $0; exit 1 } }
+    END { if (total > 536870912) { printf "unpacked archive too large: %d bytes\n", total; exit 1 } }
+  ' "$2" || fail "Unsafe release archive structure"
+}
+
+inspect_archive() {
+  tar -tzf "$asset" > archive.list 2>/dev/null || fail "Cannot read the release archive"
+  [ -s archive.list ] || fail "Empty release archive"
+  tar -tzvf "$asset" > archive.verbose 2>/dev/null || fail "Cannot inspect the release archive"
+  check_listing archive.list archive.verbose
+}
 
 umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-download_url="https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download/$asset"
-if command -v curl >/dev/null 2>&1; then
-  curl -fL "$download_url" -o agent.tar.gz
-else
-  wget -O agent.tar.gz "$download_url"
-fi
-tar -xzf agent.tar.gz
-sha256sum -c SHA256SUMS
+fetch "$manifest"
+fetch "$asset"
+verify_release
+inspect_archive
+mkdir package
+tar -xzf "$asset" -C package || fail "Cannot unpack the release archive"
+cd package
+[ -f wushang-agent ] && [ ! -L wushang-agent ] || fail "Release archive does not contain the agent binary"
+sha256sum -c SHA256SUMS >/dev/null
 
 if [ -f wushang-agent.init ]; then
   [ -f /etc/openwrt_release ] || fail "This package requires OpenWrt"

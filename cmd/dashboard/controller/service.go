@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -179,6 +180,12 @@ func getServiceHistory(c *gin.Context) (*model.ServiceHistoryResponse, error) {
 		return nil, err
 	}
 
+	// Retained SQLite rows cover the periods TSDB was unavailable; merge them so
+	// the chart keeps showing fallback history after TSDB recovers.
+	if err := mergeSQLiteServiceHistory(serviceID, period, result); err != nil {
+		return nil, err
+	}
+
 	serverMap := singleton.ServerShared.GetList()
 
 	filtered := result.Servers[:0]
@@ -193,6 +200,78 @@ func getServiceHistory(c *gin.Context) (*model.ServiceHistoryResponse, error) {
 	response.Servers = filtered
 
 	return response, nil
+}
+
+// mergeSQLiteServiceHistory merges the retained SQLite per-server rows into a
+// TSDB history response. Rows are never migrated into TSDB, so the merge stays a
+// pure read union and repeated requests always return the same data.
+func mergeSQLiteServiceHistory(serviceID uint64, period tsdb.QueryPeriod, result *model.ServiceHistoryResponse) error {
+	since := time.Now().Add(-period.Duration())
+
+	var histories []model.ServiceHistory
+	if err := singleton.DB.Where("service_id = ? AND server_id != 0 AND created_at >= ?", serviceID, since).
+		Order("server_id, created_at").Find(&histories).Error; err != nil {
+		return err
+	}
+	if len(histories) == 0 {
+		return nil
+	}
+
+	grouped := make(map[uint64][]model.ServiceHistory)
+	for _, h := range histories {
+		grouped[h.ServerID] = append(grouped[h.ServerID], h)
+	}
+
+	indexByServer := make(map[uint64]int, len(result.Servers))
+	for i := range result.Servers {
+		indexByServer[result.Servers[i].ServerID] = i
+	}
+
+	for serverID, records := range grouped {
+		position, exists := indexByServer[serverID]
+		stats := model.ServerServiceStats{ServerID: serverID}
+		if exists {
+			stats = result.Servers[position]
+		}
+
+		existingPoints := len(stats.Stats.DataPoints)
+		var delaySum float64
+		var up, down uint64
+		for _, r := range records {
+			status := uint8(1)
+			if r.Down > 0 && r.Up == 0 {
+				status = 0
+			}
+			stats.Stats.DataPoints = append(stats.Stats.DataPoints, model.DataPoint{
+				Timestamp: r.CreatedAt.Unix() * 1000,
+				Delay:     r.AvgDelay,
+				Status:    status,
+			})
+			delaySum += r.AvgDelay
+			up += r.Up
+			down += r.Down
+		}
+		slices.SortFunc(stats.Stats.DataPoints, func(a, b model.DataPoint) int {
+			return cmp.Compare(a.Timestamp, b.Timestamp)
+		})
+
+		stats.Stats.TotalUp += up
+		stats.Stats.TotalDown += down
+		stats.Stats.AvgDelay = (stats.Stats.AvgDelay*float64(existingPoints) + delaySum) /
+			float64(existingPoints+len(records))
+		if stats.Stats.TotalUp+stats.Stats.TotalDown > 0 {
+			stats.Stats.UpPercent = float32(stats.Stats.TotalUp) /
+				float32(stats.Stats.TotalUp+stats.Stats.TotalDown) * 100
+		}
+
+		if exists {
+			result.Servers[position] = stats
+		} else {
+			result.Servers = append(result.Servers, stats)
+		}
+	}
+
+	return nil
 }
 
 func queryServiceHistoryFromDB(c *gin.Context, serviceID uint64, period tsdb.QueryPeriod, response *model.ServiceHistoryResponse) (*model.ServiceHistoryResponse, error) {
@@ -319,6 +398,11 @@ func listServerServices(c *gin.Context) ([]*model.ServiceInfos, error) {
 		return nil, err
 	}
 
+	sqliteRecords, err := loadSQLiteServerServiceRecords(serverID, period)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, service := range services {
 		if service.Cover == model.ServiceCoverAll {
 			if service.SkipServers[serverID] {
@@ -331,11 +415,15 @@ func listServerServices(c *gin.Context) ([]*model.ServiceInfos, error) {
 		}
 
 		historyResult, ok := historyResults[service.ID]
-		if !ok || len(historyResult.Servers) == 0 {
+		records := sqliteRecords[service.ID]
+		if (!ok || len(historyResult.Servers) == 0) && len(records) == 0 {
 			continue
 		}
 
-		serverStats := historyResult.Servers[0]
+		var dataPoints []model.DataPoint
+		if ok && len(historyResult.Servers) > 0 {
+			dataPoints = historyResult.Servers[0].Stats.DataPoints
+		}
 
 		infos := &model.ServiceInfos{
 			ServiceID:    service.ID,
@@ -343,19 +431,43 @@ func listServerServices(c *gin.Context) ([]*model.ServiceInfos, error) {
 			ServiceName:  service.Name,
 			ServerName:   server.Name,
 			DisplayIndex: service.DisplayIndex,
-			CreatedAt:    make([]int64, len(serverStats.Stats.DataPoints)),
-			AvgDelay:     make([]float64, len(serverStats.Stats.DataPoints)),
+			CreatedAt:    make([]int64, 0, len(dataPoints)+len(records)),
+			AvgDelay:     make([]float64, 0, len(dataPoints)+len(records)),
 		}
 
-		for i, dp := range serverStats.Stats.DataPoints {
-			infos.CreatedAt[i] = dp.Timestamp
-			infos.AvgDelay[i] = dp.Delay
+		for _, dp := range dataPoints {
+			infos.CreatedAt = append(infos.CreatedAt, dp.Timestamp)
+			infos.AvgDelay = append(infos.AvgDelay, dp.Delay)
+		}
+		// Retained SQLite rows cover periods TSDB was unavailable; append them so
+		// the series stays continuous after TSDB recovers.
+		for _, r := range records {
+			infos.CreatedAt = append(infos.CreatedAt, r.CreatedAt.Truncate(time.Minute).Unix()*1000)
+			infos.AvgDelay = append(infos.AvgDelay, r.AvgDelay)
 		}
 
 		result = append(result, infos)
 	}
 
 	return result, nil
+}
+
+// loadSQLiteServerServiceRecords returns the retained SQLite history of one server
+// grouped by service ID, using the same window as the TSDB query.
+func loadSQLiteServerServiceRecords(serverID uint64, period tsdb.QueryPeriod) (map[uint64][]model.ServiceHistory, error) {
+	since := time.Now().Add(-period.Duration())
+
+	var histories []model.ServiceHistory
+	if err := singleton.DB.Where("server_id = ? AND created_at >= ?", serverID, since).
+		Order("service_id, created_at").Find(&histories).Error; err != nil {
+		return nil, err
+	}
+
+	grouped := make(map[uint64][]model.ServiceHistory)
+	for _, h := range histories {
+		grouped[h.ServiceID] = append(grouped[h.ServiceID], h)
+	}
+	return grouped, nil
 }
 
 func queryServerServicesFromDB(serverID uint64, serverName string, period tsdb.QueryPeriod, services []*model.Service) ([]*model.ServiceInfos, error) {

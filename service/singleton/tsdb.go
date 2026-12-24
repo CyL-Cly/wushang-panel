@@ -65,14 +65,50 @@ func InitTSDB() error {
 
 	log.Println("NEZHA>> TSDB initialized successfully")
 
-	if DB != nil && DB.Migrator().HasTable("service_histories") {
-		log.Println("NEZHA>> Dropping legacy service_histories table (TSDB is now enabled). Historical data will NOT be migrated.")
-		if err := DB.Migrator().DropTable("service_histories"); err != nil {
-			log.Printf("NEZHA>> Warning: failed to drop service_histories table: %v", err)
-		}
-	}
+	retainSQLiteServiceHistory()
 
 	return nil
+}
+
+// retainSQLiteServiceHistory keeps SQLite service history readable after TSDB
+// becomes available again.
+//
+// Rows in service_histories are written either by installations that never
+// enabled TSDB or by the disk-full fallback path in InitTSDB. Dropping the
+// table as soon as TSDB opens permanently deletes monitoring history that was
+// recorded while TSDB was unavailable, so the table is never dropped
+// automatically. ServiceSentinel and the history APIs dual-read these rows
+// together with TSDB data (see service_history_dualread.go), which makes
+// recovery idempotent: restarting any number of times keeps the same rows and
+// the same aggregated statistics.
+//
+// Cleanup stays an explicit operator decision: rows may only be removed after
+// they have been exported or verified as no longer needed.
+func retainSQLiteServiceHistory() {
+	if DB == nil {
+		return
+	}
+
+	if err := DB.AutoMigrate(model.ServiceHistory{}); err != nil {
+		log.Printf("NEZHA>> Warning: failed to prepare SQLite service history table: %v", err)
+		return
+	}
+
+	var total int64
+	if err := DB.Model(&model.ServiceHistory{}).Count(&total).Error; err != nil {
+		log.Printf("NEZHA>> Warning: failed to count retained SQLite service history rows: %v", err)
+		return
+	}
+	if total == 0 {
+		return
+	}
+
+	var fallback int64
+	if err := DB.Model(&model.ServiceHistory{}).Where("fallback = ?", true).Count(&fallback).Error; err != nil {
+		log.Printf("NEZHA>> Warning: failed to count fallback SQLite service history rows: %v", err)
+	}
+
+	log.Printf("NEZHA>> Retaining %d SQLite service history rows (%d written as TSDB fallback); they are read together with TSDB and are never dropped automatically", total, fallback)
 }
 
 func TSDBEnabled() bool {

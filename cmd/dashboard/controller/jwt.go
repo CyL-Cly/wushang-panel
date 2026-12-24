@@ -267,14 +267,30 @@ func unauthorized() func(c *gin.Context, code int, message string) {
 // @Success 200 {object} model.CommonResponse[model.LoginResponse]
 // @Router /refresh-token [post]
 func refreshResponse(c *gin.Context, code int, token string, expire time.Time) {
-	if keyID := c.GetString(jwtClaimKeyID); keyID != "" {
-		_ = singleton.DB.Model(&model.JWTSession{}).
-			Where("key_id = ?", keyID).
-			Updates(map[string]interface{}{
-				"expires_at":   expire,
-				"last_used_at": time.Now(),
-			}).Error
+	keyID := c.GetString(jwtClaimKeyID)
+	if keyID == "" {
+		// Without a session key the database validity cannot be extended, so the
+		// new cookie would advertise a session the backend does not back.
+		log.Printf("NEZHA>> Refusing token refresh without a session key")
+		refreshFailed(c)
+		return
 	}
+
+	result := singleton.DB.Model(&model.JWTSession{}).
+		Where("key_id = ? AND revoked_at IS NULL", keyID).
+		Updates(map[string]interface{}{
+			"expires_at":   expire,
+			"last_used_at": time.Now(),
+		})
+	if result.Error != nil || result.RowsAffected == 0 {
+		// A failed write (locked database, revoked or deleted session) must not be
+		// reported as a successful renewal: the client would keep an unusable
+		// session until it expires instead of retrying or re-authenticating.
+		log.Printf("NEZHA>> Failed to extend JWT session validity: %v (rows affected: %d)", result.Error, result.RowsAffected)
+		refreshFailed(c)
+		return
+	}
+
 	setSessionCookie(c, token, expire)
 	c.JSON(http.StatusOK, model.CommonResponse[model.LoginResponse]{
 		Success: true,
@@ -282,6 +298,17 @@ func refreshResponse(c *gin.Context, code int, token string, expire time.Time) {
 
 			Expire: expire.Format(time.RFC3339),
 		},
+	})
+}
+
+// refreshFailed answers a refresh that could not extend the stored session. The
+// stale cookie is cleared so the client stops presenting a session the backend
+// no longer honours.
+func refreshFailed(c *gin.Context) {
+	c.SetCookie(sessionCookieName(c), "", -1, "/", "", secured(c), true)
+	c.JSON(http.StatusInternalServerError, model.CommonResponse[model.LoginResponse]{
+		Success: false,
+		Error:   "ApiErrorUnauthorized",
 	})
 }
 
@@ -315,6 +342,52 @@ func fallbackAuthMiddleware(mw *jwt.GinJWTMiddleware) func(c *gin.Context) {
 		if identity := mw.IdentityHandler(c); identity != nil {
 			c.Set(mw.IdentityKey, identity)
 		}
+		c.Next()
+	}
+}
+
+// sessionOnlyMiddleware authenticates the caller and loads its session identity
+// without applying the admin authorizator, and rejects the request when no valid
+// session backs the token.
+//
+// It exists for endpoints that only act on the caller's own session: a member
+// that was issued a JWT must be able to revoke that session. Every other
+// authenticated route keeps requiring an admin through the regular middleware.
+func sessionOnlyMiddleware(mw *jwt.GinJWTMiddleware) func(c *gin.Context) {
+	return func(c *gin.Context) {
+		claims, err := mw.GetClaimsFromJWT(c)
+		if err != nil {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+
+		switch v := claims["exp"].(type) {
+		case nil:
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		case float64:
+			if int64(v) < mw.TimeFunc().Unix() {
+				c.AbortWithStatus(http.StatusUnauthorized)
+				return
+			}
+		case json.Number:
+			n, convErr := v.Int64()
+			if convErr != nil || n < mw.TimeFunc().Unix() {
+				c.AbortWithStatus(http.StatusUnauthorized)
+				return
+			}
+		default:
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+
+		c.Set("JWT_PAYLOAD", claims)
+		identity := mw.IdentityHandler(c)
+		if identity == nil {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		c.Set(mw.IdentityKey, identity)
 		c.Next()
 	}
 }

@@ -10,6 +10,85 @@ import type {
 } from "@/types/nezha-api";
 
 let lastestRefreshTokenAt = 0;
+let sessionExpiresAt = 0;
+let refreshFailures = 0;
+let refreshInFlight = false;
+
+// Renew ahead of the server-side expiry; a failed attempt only backs off
+// exponentially instead of silencing renewal for a full hour.
+const REFRESH_LEAD_MS = 10 * 60 * 1000;
+const REFRESH_MIN_RETRY_MS = 60 * 1000;
+const REFRESH_MAX_RETRY_MS = 15 * 60 * 1000;
+const REFRESH_FALLBACK_INTERVAL_MS = 60 * 60 * 1000;
+
+const noteSessionExpiry = (expire: unknown) => {
+	if (typeof expire !== "string") {
+		return;
+	}
+	const at = Date.parse(expire);
+	if (!Number.isNaN(at)) {
+		sessionExpiresAt = at;
+	}
+};
+
+const shouldRefresh = (now: number): boolean => {
+	if (refreshInFlight) {
+		return false;
+	}
+	if (refreshFailures > 0) {
+		const delay = Math.min(
+			REFRESH_MIN_RETRY_MS * 2 ** (refreshFailures - 1),
+			REFRESH_MAX_RETRY_MS,
+		);
+		if (now - lastestRefreshTokenAt < delay) {
+			return false;
+		}
+	}
+	if (sessionExpiresAt > 0) {
+		return now >= sessionExpiresAt - REFRESH_LEAD_MS;
+	}
+	return now - lastestRefreshTokenAt >= REFRESH_FALLBACK_INTERVAL_MS;
+};
+
+const triggerAutoRefresh = () => {
+	if (!document.cookie) {
+		return;
+	}
+	const now = Date.now();
+	if (!shouldRefresh(now)) {
+		return;
+	}
+
+	refreshInFlight = true;
+	lastestRefreshTokenAt = now;
+	const csrfToken = getCsrfToken();
+	void (async () => {
+		try {
+			const response = await fetch("/api/v1/refresh-token", {
+				method: "POST",
+				headers: {
+					"X-CSRF-Token": csrfToken,
+				},
+			});
+			if (!response.ok) {
+				throw new Error(`refresh failed (${response.status})`);
+			}
+			const body = (await response.json().catch(() => null)) as
+				| { success?: boolean; error?: string; data?: { expire?: string } }
+				| null;
+			if (body && body.success === false) {
+				throw new Error(body.error || "refresh failed");
+			}
+			noteSessionExpiry(body?.data?.expire);
+			refreshFailures = 0;
+		} catch {
+			refreshFailures += 1;
+		} finally {
+			refreshInFlight = false;
+			lastestRefreshTokenAt = Date.now();
+		}
+	})();
+};
 
 const getCookieValue = (name: string): string | undefined => {
 	const cookie = document.cookie
@@ -44,20 +123,7 @@ export const fetchLoginUser = async (): Promise<LoginUserResponse> => {
 	}
 
 	// auto refresh token
-	if (
-		document.cookie &&
-		(!lastestRefreshTokenAt ||
-			Date.now() - lastestRefreshTokenAt > 1000 * 60 * 60)
-	) {
-		lastestRefreshTokenAt = Date.now();
-		const csrfToken = getCsrfToken();
-		fetch("/api/v1/refresh-token", {
-			method: "POST",
-			headers: {
-				"X-CSRF-Token": csrfToken,
-			},
-		});
-	}
+	triggerAutoRefresh();
 
 	return data;
 };

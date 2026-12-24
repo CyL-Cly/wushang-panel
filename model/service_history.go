@@ -14,4 +14,7 @@ type ServiceHistory struct {
 	Up        uint64    `json:"up,omitempty"`                                                                   // 检查状态良好计数
 	Down      uint64    `json:"down,omitempty"`                                                                 // 检查状态异常计数
 	Data      string    `json:"data,omitempty"`
+	// Fallback 标记该行是在 TSDB 不可用（磁盘满、TSDB 未启用）期间写入 SQLite 的备用历史。
+	// 启用 TSDB 后这些行不会被删除，而是与 TSDB 数据一起被双读，避免恢复后历史丢失。
+	Fallback bool `json:"fallback,omitempty"`
 }

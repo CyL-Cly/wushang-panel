@@ -22,9 +22,40 @@ export enum FetcherMethod {
 }
 
 let lastestRefreshTokenAt = 0
+let sessionExpiresAt = 0
+let refreshFailures = 0
+let refreshInFlight = false
+
+// Renew ahead of the server-side expiry instead of on a fixed hourly cadence,
+// and never let one failed attempt silence renewal for an hour.
+const REFRESH_LEAD_MS = 10 * 60 * 1000
+const REFRESH_MIN_RETRY_MS = 60 * 1000
+const REFRESH_MAX_RETRY_MS = 15 * 60 * 1000
+const REFRESH_FALLBACK_INTERVAL_MS = 60 * 60 * 1000
 
 const csrfCookieName = "nz-csrf"
 const csrfHeaderName = "X-CSRF-Token"
+
+function refreshRetryDelay(): number {
+    if (refreshFailures === 0) return 0
+    return Math.min(REFRESH_MIN_RETRY_MS * 2 ** (refreshFailures - 1), REFRESH_MAX_RETRY_MS)
+}
+
+// The backend is the authority on session validity: login and refresh both
+// return the new expiry, so the client can schedule renewal from it.
+export function noteSessionExpiry(expire: unknown) {
+    if (typeof expire !== "string") return
+    const at = Date.parse(expire)
+    if (!Number.isNaN(at)) sessionExpiresAt = at
+}
+
+function shouldRefresh(now: number): boolean {
+    if (refreshInFlight) return false
+    // A failed attempt only delays the next try by an exponential backoff.
+    if (now - lastestRefreshTokenAt < refreshRetryDelay()) return false
+    if (sessionExpiresAt > 0) return now >= sessionExpiresAt - REFRESH_LEAD_MS
+    return now - lastestRefreshTokenAt >= REFRESH_FALLBACK_INTERVAL_MS
+}
 
 function readCookie(name: string): string {
     const prefix = name + "="
@@ -90,6 +121,7 @@ export async function fetcher<T>(method: FetcherMethod, path: string, data?: any
         if (!responseData.success) {
             throw new Error(responseData.error)
         }
+        noteSessionExpiry((responseData.data as { expire?: unknown } | null)?.expire)
         triggerAutoRefresh()
         return responseData.data
     }
@@ -98,21 +130,38 @@ export async function fetcher<T>(method: FetcherMethod, path: string, data?: any
 }
 
 // Refresh route is POST behind the CSRF gate. Defer until an nz-csrf cookie is
-// available: firing without the header would only 403 and burn the 1h throttle,
-// stranding sessions that predate the cookie until the backend seeds one on a
-// safe GET.
+// available: firing without the header would only 403. The throttle timestamp is
+// recorded per attempt and a failure only schedules an exponential backoff, so a
+// transient error can no longer strand an active session until it expires.
 function triggerAutoRefresh() {
+    if (!document.cookie) return
     if (!readCookie(csrfCookieName)) return
-    if (
-        document.cookie &&
-        (!lastestRefreshTokenAt || Date.now() - lastestRefreshTokenAt > 1000 * 60 * 60)
-    ) {
-        lastestRefreshTokenAt = Date.now()
-        fetch("/api/v1/refresh-token", {
-            method: "POST",
-            headers: csrfHeaders(FetcherMethod.POST, "/api/v1/refresh-token"),
-        })
-    }
+    const now = Date.now()
+    if (!shouldRefresh(now)) return
+
+    refreshInFlight = true
+    lastestRefreshTokenAt = now
+    ;(async () => {
+        try {
+            const response = await fetch("/api/v1/refresh-token", {
+                method: "POST",
+                headers: csrfHeaders(FetcherMethod.POST, "/api/v1/refresh-token"),
+            })
+            if (!response.ok) throw new Error(`refresh failed (${response.status})`)
+            const text = await response.text()
+            if (text !== "") {
+                const parsed = JSON.parse(text) as CommonResponse<{ expire?: string }>
+                if (!parsed.success) throw new Error(parsed.error || "refresh failed")
+                noteSessionExpiry(parsed.data?.expire)
+            }
+            refreshFailures = 0
+        } catch {
+            refreshFailures += 1
+        } finally {
+            refreshInFlight = false
+            lastestRefreshTokenAt = Date.now()
+        }
+    })()
 }
 
 export async function swrFetcher<T>(input: string | URL | globalThis.Request, init?: RequestInit) {

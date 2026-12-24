@@ -1,0 +1,5 @@
+# pnpm 11 reads dependency overrides from here (the package.json "pnpm" field
+# is no longer honoured). recharts pulls es-toolkit transitively and the
+# version it accepts is affected by GHSA-mc5p-3gj7-h877.
+overrides:
+  es-toolkit: ^1.54.0

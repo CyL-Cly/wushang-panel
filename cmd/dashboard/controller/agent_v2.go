@@ -444,26 +444,38 @@ func DispatchProbes(bus <-chan *model.Service) {
 	}
 }
 func nodeID(c *gin.Context) uint64 { id, _ := strconv.ParseUint(c.Param("id"), 10, 64); return id }
+
+// logoutSession revokes the session that authenticated this request.
+//
+// It is registered outside the admin-only v2 group: any authenticated user must
+// be able to end the session it was issued, otherwise a member can log in but
+// never log out. The session key comes from the validated token, so a caller can
+// only ever revoke its own session.
+func logoutSession(c *gin.Context) {
+	k := c.GetString(jwtClaimKeyID)
+	if k == "" {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	if singleton.DB.Model(&model.JWTSession{}).Where("key_id = ?", k).Update("revoked_at", time.Now()).Error != nil {
+		c.AbortWithStatus(500)
+		return
+	}
+	c.SetCookie(sessionCookieName(c), "", -1, "/", "", secured(c), true)
+	pauseMyWeb(c)
+	c.Status(204)
+}
+
 func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	r.POST("/api/v2/agent/pair", pair)
 	r.GET("/api/v2/agent/connect", connect)
 	api := r.Group("/api/v2", jwt, csrfMiddleware(), func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
-		if !callerIsAdmin(c) || (!secured(c) && c.Request.URL.Path != "/api/v2/logout") {
+		if !callerIsAdmin(c) || !secured(c) {
 			c.AbortWithStatus(403)
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
-	})
-	api.POST("/logout", func(c *gin.Context) {
-		k := c.GetString(jwtClaimKeyID)
-		if singleton.DB.Model(&model.JWTSession{}).Where("key_id = ?", k).Update("revoked_at", time.Now()).Error != nil {
-			c.AbortWithStatus(500)
-			return
-		}
-		c.SetCookie(sessionCookieName(c), "", -1, "/", "", secured(c), true)
-		pauseMyWeb(c)
-		c.Status(204)
 	})
 	api.POST("/pairing-codes", newPairing)
 	api.POST("/servers/check-update", checkAllAgentUpdates)

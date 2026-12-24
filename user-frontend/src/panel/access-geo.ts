@@ -39,9 +39,17 @@ export function heat(count: number, peak: number) {
 	);
 	return colors[level];
 }
+// A province is only meaningful while the node is still in China: a stale
+// province from a previous IP must never pin an overseas node to a Chinese
+// province after its country changed.
 function resolveChinaProvince(node: NodeLocation): string | undefined {
-	if (node.province && provincial.has(node.province)) return node.province;
-	switch (node.place?.toUpperCase()) {
+	const place = node.place?.toUpperCase();
+	if (place === "CN") {
+		return node.province && provincial.has(node.province)
+			? node.province
+			: undefined;
+	}
+	switch (place) {
 		case "HK":
 			return "香港";
 		case "MO":

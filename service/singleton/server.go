@@ -129,6 +129,41 @@ func (c *ServerClass) SetAddress(id uint64, addr model.GeoIP) {
 	c.listMu.Unlock()
 	c.sortList()
 }
+
+// UpdateAddressLocation applies a location-only update when the recorded IP is
+// still the one the caller resolved.
+//
+// A background refresh works from a snapshot: if the node reconnected meanwhile
+// and recorded a new IP, replacing the whole address structure would overwrite
+// that fresh metadata with a stale one. The compare-and-swap keeps the newest
+// IP and only rewrites the location fields of an unchanged entry. provinceKnown
+// distinguishes a resolved empty province (which must clear a stale value) from
+// an unresolved lookup (which must keep the previous value).
+func (c *ServerClass) UpdateAddressLocation(id uint64, ip model.IP, countryCode, province string, provinceKnown bool) bool {
+	c.lockLifecycleWrite()
+	defer c.unlockLifecycleWrite()
+
+	c.listMu.Lock()
+	old := c.list[id]
+	if old == nil || old.GeoIP == nil || old.GeoIP.IP != ip {
+		c.listMu.Unlock()
+		return false
+	}
+
+	next := old.RuntimeCopy(old.RuntimeSnapshot())
+	next.CopyFromRunningServer(old)
+	updated := *old.GeoIP
+	updated.CountryCode = countryCode
+	if provinceKnown {
+		updated.Province = province
+	}
+	next.GeoIP = &updated
+	c.list[id] = next
+	c.listMu.Unlock()
+
+	c.sortList()
+	return true
+}
 func (c *ServerClass) UpdateDDNS(server *model.Server, ip *model.IP) error {
 	confServers := strings.Split(Conf.DNSServers, ",")
 	ctx := context.WithValue(context.Background(), ddns.DNSServerKey{}, utils.IfOr(confServers[0] != "", confServers, utils.DNSServers))

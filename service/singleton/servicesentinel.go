@@ -122,6 +122,7 @@ func (ss *ServiceSentinel) flushServiceHistory(serviceID uint64, status *service
 			Data:      status.lastData,
 			Up:        status.history.Up,
 			Down:      status.history.Down,
+			Fallback:  true,
 		}).Error; err != nil {
 			log.Printf("NEZHA>> Failed to save service monitor metrics: %v", err)
 			return
@@ -219,7 +220,14 @@ func NewServiceSentinel(serviceSentinelDispatchBus chan<- *model.Service) (*Serv
 
 	year, month, day := time.Now().Date()
 	today := time.Date(year, month, day, 0, 0, 0, 0, Loc)
-	ss.loadTodayStats(today)
+	if TSDBEnabled() {
+		// TSDB holds the samples written while it was available; retained SQLite
+		// rows cover the periods it was not. Reading both keeps history visible
+		// across a disk-full fallback and recovery.
+		ss.loadTodayStatsDualRead(today)
+	} else {
+		ss.loadTodayStatsFromDB(today)
+	}
 
 	// 启动服务监控器
 	ss.workerWG.Add(1)
@@ -347,7 +355,7 @@ func (ss *ServiceSentinel) loadServiceHistory() error {
 	}
 
 	if TSDBEnabled() {
-		ss.loadMonthlyStatusFromTSDB(services, today)
+		ss.loadMonthlyStatusDualRead(services, today)
 	} else {
 		ss.loadMonthlyStatusFromDB(today)
 	}
@@ -356,12 +364,26 @@ func (ss *ServiceSentinel) loadServiceHistory() error {
 }
 
 func (ss *ServiceSentinel) loadMonthlyStatusFromTSDB(services []*model.Service, today time.Time) {
+	ss.loadMonthlyStatusFromTSDBWithCounts(services, today)
+}
+
+// loadMonthlyStatusFromTSDBWithCounts loads the monthly statistics from TSDB and
+// returns the number of delay samples behind every day, keyed by service ID. The
+// counts let the dual-read loader merge retained SQLite rows without degrading
+// the average into an average of averages.
+func (ss *ServiceSentinel) loadMonthlyStatusFromTSDBWithCounts(services []*model.Service, today time.Time) map[uint64][]int {
+	delayCounts := make(map[uint64][]int, len(services))
 	for _, service := range services {
-		dailyStats, err := TSDBShared.QueryServiceDailyStats(service.ID, today, 30)
+		counts := make([]int, 30)
+		delayCounts[service.ID] = counts
+
+		dailyStats, tsdbCounts, err := TSDBShared.QueryServiceDailyStatsWithCounts(service.ID, today, 30)
 		if err != nil {
 			log.Printf("NEZHA>> Failed to load TSDB history for service %d: %v", service.ID, err)
 			continue
 		}
+		copy(counts, tsdbCounts)
+
 		ms := ss.monthlyStatus[service.ID]
 		for i := 0; i < 29; i++ {
 			ms.Up[i] = dailyStats[i].Up
@@ -371,6 +393,7 @@ func (ss *ServiceSentinel) loadMonthlyStatusFromTSDB(services []*model.Service, 
 			ms.Delay[i] = dailyStats[i].Delay
 		}
 	}
+	return delayCounts
 }
 
 func (ss *ServiceSentinel) loadMonthlyStatusFromDB(today time.Time) {
@@ -408,43 +431,58 @@ func (ss *ServiceSentinel) loadMonthlyStatusFromDB(today time.Time) {
 
 func (ss *ServiceSentinel) loadTodayStats(today time.Time) {
 	if TSDBEnabled() {
-		for serviceID, ms := range ss.monthlyStatus {
-			dailyStats, err := TSDBShared.QueryServiceDailyStats(serviceID, today, 1)
-			if err != nil {
-				log.Printf("NEZHA>> Failed to load TSDB today stats for service %d: %v", serviceID, err)
-				continue
-			}
-			stats := dailyStats[0]
-			ss.serviceStatusToday[serviceID].Up = stats.Up
-			ss.serviceStatusToday[serviceID].Down = stats.Down
-			ss.serviceStatusToday[serviceID].Delay = stats.Delay
-			ms.TotalUp += stats.Up
-			ms.TotalDown += stats.Down
-		}
+		ss.loadTodayStatsFromTSDBWithCounts(today)
 	} else {
-		var mhs []model.ServiceHistory
-		DB.Where("created_at >= ? AND created_at < ? AND server_id = 0", today, today.AddDate(0, 0, 1)).Find(&mhs)
-		totalDelay := make(map[uint64]float64)
-		totalDelayCount := make(map[uint64]int)
-		for _, mh := range mhs {
-			todayStats := ss.serviceStatusToday[mh.ServiceID]
-			monthlyStats := ss.monthlyStatus[mh.ServiceID]
-			// History can outlive a deleted service or belong to a quarantined
-			// service. Neither has startup status entries; skip its rows before
-			// accumulating counts or delays so retained history cannot panic startup.
-			if todayStats == nil || monthlyStats == nil {
-				continue
-			}
-			todayStats.Up += mh.Up
-			monthlyStats.TotalUp += mh.Up
-			todayStats.Down += mh.Down
-			monthlyStats.TotalDown += mh.Down
-			totalDelay[mh.ServiceID] += mh.AvgDelay
-			totalDelayCount[mh.ServiceID]++
+		ss.loadTodayStatsFromDB(today)
+	}
+}
+
+// loadTodayStatsFromTSDBWithCounts loads today's statistics from TSDB and returns
+// the number of delay samples behind each service's average.
+func (ss *ServiceSentinel) loadTodayStatsFromTSDBWithCounts(today time.Time) map[uint64]int {
+	delayCounts := make(map[uint64]int, len(ss.monthlyStatus))
+	for serviceID, ms := range ss.monthlyStatus {
+		dailyStats, counts, err := TSDBShared.QueryServiceDailyStatsWithCounts(serviceID, today, 1)
+		if err != nil {
+			log.Printf("NEZHA>> Failed to load TSDB today stats for service %d: %v", serviceID, err)
+			continue
 		}
-		for id, delay := range totalDelay {
-			ss.serviceStatusToday[id].Delay = delay / float64(totalDelayCount[id])
+		stats := dailyStats[0]
+		if len(counts) > 0 {
+			delayCounts[serviceID] = counts[0]
 		}
+		ss.serviceStatusToday[serviceID].Up = stats.Up
+		ss.serviceStatusToday[serviceID].Down = stats.Down
+		ss.serviceStatusToday[serviceID].Delay = stats.Delay
+		ms.TotalUp += stats.Up
+		ms.TotalDown += stats.Down
+	}
+	return delayCounts
+}
+
+func (ss *ServiceSentinel) loadTodayStatsFromDB(today time.Time) {
+	var mhs []model.ServiceHistory
+	DB.Where("created_at >= ? AND created_at < ? AND server_id = 0", today, today.AddDate(0, 0, 1)).Find(&mhs)
+	totalDelay := make(map[uint64]float64)
+	totalDelayCount := make(map[uint64]int)
+	for _, mh := range mhs {
+		todayStats := ss.serviceStatusToday[mh.ServiceID]
+		monthlyStats := ss.monthlyStatus[mh.ServiceID]
+		// History can outlive a deleted service or belong to a quarantined
+		// service. Neither has startup status entries; skip its rows before
+		// accumulating counts or delays so retained history cannot panic startup.
+		if todayStats == nil || monthlyStats == nil {
+			continue
+		}
+		todayStats.Up += mh.Up
+		monthlyStats.TotalUp += mh.Up
+		todayStats.Down += mh.Down
+		monthlyStats.TotalDown += mh.Down
+		totalDelay[mh.ServiceID] += mh.AvgDelay
+		totalDelayCount[mh.ServiceID]++
+	}
+	for id, delay := range totalDelay {
+		ss.serviceStatusToday[id].Delay = delay / float64(totalDelayCount[id])
 	}
 }
 
@@ -742,6 +780,7 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 					AvgDelay:  ts.ping,
 					Data:      mh.Data,
 					ServerID:  r.Reporter,
+					Fallback:  true,
 				}).Error; err != nil {
 					log.Printf("NEZHA>> Failed to save service monitor metrics: %v", err)
 				}

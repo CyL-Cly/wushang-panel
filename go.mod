@@ -2,6 +2,12 @@ module github.com/CyL-Cly/wushang-panel
 
 go 1.26.6
 
+// Build with the patched 1.27.5 toolchain: earlier patch releases ship
+// standard-library vulnerabilities (GO-2026-6859, GO-2026-7038, GO-2026-7051,
+// GO-2026-6617) that end up inside the released binary. Keep this in sync with
+// .github/workflows/test.yml.
+toolchain go1.27.5
+
 require (
 	github.com/VictoriaMetrics/VictoriaMetrics v1.151.0
 	github.com/andybalholm/brotli v1.2.6
@@ -17,10 +23,10 @@ require (
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.3.6
 	github.com/leonelquinteros/gotext v1.7.2
-	github.com/lionsoul2014/ip2region/binding/golang v0.0.0-20261215033249-990b1af09582
 	github.com/libdns/cloudflare v0.2.2
 	github.com/libdns/he v1.2.2
 	github.com/libdns/libdns v1.1.1
+	github.com/lionsoul2014/ip2region/binding/golang v0.0.0-20261215033249-990b1af09582
 	github.com/miekg/dns v1.1.73
 	github.com/nezhahq/libdns-tencentcloud v0.0.0-20260628095405-2ab294ec675b
 	github.com/ory/graceful v0.2.0
@@ -30,12 +36,12 @@ require (
 	github.com/sqids/sqids-go v0.4.1
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.19.0
-	golang.org/x/crypto v0.55.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/exp v0.0.0-20260824195058-e88cd73687aa
-	golang.org/x/net v0.58.0
+	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.36.0
-	golang.org/x/sync v0.22.0
-	golang.org/x/text v0.41.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.2
@@ -93,7 +99,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/arch v0.27.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
 

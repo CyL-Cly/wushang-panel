@@ -44,7 +44,7 @@ func randomFrame(size int) *pb.Frame {
 	return &pb.Frame{Body: &pb.Frame_Compressed{Compressed: &pb.CompressedFrame{Data: data, RawSize: uint32(size)}}}
 }
 
-func zlibPack(t *testing.T, raw []byte) []byte {
+func zlibPack(t testing.TB, raw []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	w := zlib.NewWriter(&buf)
