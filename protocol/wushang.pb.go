@@ -598,10 +598,12 @@ func (x *Hello) GetCapabilities() []string {
 	return nil
 }
 
+// capabilities echoes the transport features the panel enables for this session.
 type Welcome struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
 	Session       string                 `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	Capabilities  []string               `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -648,6 +650,13 @@ func (x *Welcome) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *Welcome) GetCapabilities() []string {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
 }
 
 type Subscription struct {
@@ -2993,6 +3002,60 @@ func (x *OpenWrtAck) GetSeq() uint64 {
 	return 0
 }
 
+// frame-zlib-v1: data is a zlib (RFC 1950) stream of one serialized Frame and
+// raw_size its uncompressed length, used for preallocation and bounds checks.
+type CompressedFrame struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	RawSize       uint32                 `protobuf:"varint,2,opt,name=raw_size,json=rawSize,proto3" json:"raw_size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompressedFrame) Reset() {
+	*x = CompressedFrame{}
+	mi := &file_protocol_wushang_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompressedFrame) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompressedFrame) ProtoMessage() {}
+
+func (x *CompressedFrame) ProtoReflect() protoreflect.Message {
+	mi := &file_protocol_wushang_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompressedFrame.ProtoReflect.Descriptor instead.
+func (*CompressedFrame) Descriptor() ([]byte, []int) {
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *CompressedFrame) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *CompressedFrame) GetRawSize() uint32 {
+	if x != nil {
+		return x.RawSize
+	}
+	return 0
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Body:
@@ -3018,6 +3081,7 @@ type Frame struct {
 	//	*Frame_OpenwrtSettings
 	//	*Frame_OpenwrtReport
 	//	*Frame_OpenwrtAck
+	//	*Frame_Compressed
 	Body          isFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3025,7 +3089,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_protocol_wushang_proto_msgTypes[32]
+	mi := &file_protocol_wushang_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3037,7 +3101,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_protocol_wushang_proto_msgTypes[32]
+	mi := &file_protocol_wushang_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3050,7 +3114,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_protocol_wushang_proto_rawDescGZIP(), []int{32}
+	return file_protocol_wushang_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Frame) GetBody() isFrame_Body {
@@ -3249,6 +3313,15 @@ func (x *Frame) GetOpenwrtAck() *OpenWrtAck {
 	return nil
 }
 
+func (x *Frame) GetCompressed() *CompressedFrame {
+	if x != nil {
+		if x, ok := x.Body.(*Frame_Compressed); ok {
+			return x.Compressed
+		}
+	}
+	return nil
+}
+
 type isFrame_Body interface {
 	isFrame_Body()
 }
@@ -3337,6 +3410,10 @@ type Frame_OpenwrtAck struct {
 	OpenwrtAck *OpenWrtAck `protobuf:"bytes,21,opt,name=openwrt_ack,json=openwrtAck,proto3,oneof"`
 }
 
+type Frame_Compressed struct {
+	Compressed *CompressedFrame `protobuf:"bytes,22,opt,name=compressed,proto3,oneof"`
+}
+
 func (*Frame_Hello) isFrame_Body() {}
 
 func (*Frame_Welcome) isFrame_Body() {}
@@ -3378,6 +3455,8 @@ func (*Frame_OpenwrtSettings) isFrame_Body() {}
 func (*Frame_OpenwrtReport) isFrame_Body() {}
 
 func (*Frame_OpenwrtAck) isFrame_Body() {}
+
+func (*Frame_Compressed) isFrame_Body() {}
 
 var File_protocol_wushang_proto protoreflect.FileDescriptor
 
@@ -3441,10 +3520,11 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\n" +
 	"management\x18\x03 \x01(\bR\n" +
 	"management\x12\"\n" +
-	"\fcapabilities\x18\x04 \x03(\tR\fcapabilities\"=\n" +
+	"\fcapabilities\x18\x04 \x03(\tR\fcapabilities\"a\n" +
 	"\aWelcome\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession\"@\n" +
+	"\asession\x18\x02 \x01(\tR\asession\x12\"\n" +
+	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"@\n" +
 	"\fSubscription\x12\x16\n" +
 	"\x06topics\x18\x01 \x03(\tR\x06topics\x12\x18\n" +
 	"\aseconds\x18\x02 \x01(\rR\aseconds\"\x94\x02\n" +
@@ -3691,7 +3771,10 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\n" +
 	"OpenWrtAck\x12\x12\n" +
 	"\x04boot\x18\x01 \x01(\tR\x04boot\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq\"\xa2\b\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq\"@\n" +
+	"\x0fCompressedFrame\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x19\n" +
+	"\braw_size\x18\x02 \x01(\rR\arawSize\"\xda\b\n" +
 	"\x05Frame\x12\"\n" +
 	"\x05hello\x18\x01 \x01(\v2\n" +
 	".ws2.HelloH\x00R\x05hello\x12(\n" +
@@ -3720,7 +3803,10 @@ const file_protocol_wushang_proto_rawDesc = "" +
 	"\x10openwrt_settings\x18\x13 \x01(\v2\x14.ws2.OpenWrtSettingsH\x00R\x0fopenwrtSettings\x12;\n" +
 	"\x0eopenwrt_report\x18\x14 \x01(\v2\x12.ws2.OpenWrtReportH\x00R\ropenwrtReport\x122\n" +
 	"\vopenwrt_ack\x18\x15 \x01(\v2\x0f.ws2.OpenWrtAckH\x00R\n" +
-	"openwrtAckB\x06\n" +
+	"openwrtAck\x126\n" +
+	"\n" +
+	"compressed\x18\x16 \x01(\v2\x14.ws2.CompressedFrameH\x00R\n" +
+	"compressedB\x06\n" +
 	"\x04body*\x86\x01\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\r\n" +
@@ -3747,7 +3833,7 @@ func file_protocol_wushang_proto_rawDescGZIP() []byte {
 }
 
 var file_protocol_wushang_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_protocol_wushang_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_protocol_wushang_proto_goTypes = []any{
 	(Action)(0),                     // 0: ws2.Action
 	(*Host)(nil),                    // 1: ws2.Host
@@ -3782,15 +3868,16 @@ var file_protocol_wushang_proto_goTypes = []any{
 	(*OpenWrtReport)(nil),           // 30: ws2.OpenWrtReport
 	(*OpenWrtSettings)(nil),         // 31: ws2.OpenWrtSettings
 	(*OpenWrtAck)(nil),              // 32: ws2.OpenWrtAck
-	(*Frame)(nil),                   // 33: ws2.Frame
-	nil,                             // 34: ws2.Row.LabelsEntry
-	nil,                             // 35: ws2.Row.MetricsEntry
+	(*CompressedFrame)(nil),         // 33: ws2.CompressedFrame
+	(*Frame)(nil),                   // 34: ws2.Frame
+	nil,                             // 35: ws2.Row.LabelsEntry
+	nil,                             // 36: ws2.Row.MetricsEntry
 }
 var file_protocol_wushang_proto_depIdxs = []int32{
 	4,  // 0: ws2.State.temperatures:type_name -> ws2.State_SensorTemperature
 	3,  // 1: ws2.State.gpus:type_name -> ws2.State_GPU
-	34, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
-	35, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
+	35, // 2: ws2.Row.labels:type_name -> ws2.Row.LabelsEntry
+	36, // 3: ws2.Row.metrics:type_name -> ws2.Row.MetricsEntry
 	0,  // 4: ws2.Row.allowed:type_name -> ws2.Action
 	8,  // 5: ws2.Snapshot.rows:type_name -> ws2.Row
 	0,  // 6: ws2.ManagementAction.action:type_name -> ws2.Action
@@ -3823,11 +3910,12 @@ var file_protocol_wushang_proto_depIdxs = []int32{
 	31, // 33: ws2.Frame.openwrt_settings:type_name -> ws2.OpenWrtSettings
 	30, // 34: ws2.Frame.openwrt_report:type_name -> ws2.OpenWrtReport
 	32, // 35: ws2.Frame.openwrt_ack:type_name -> ws2.OpenWrtAck
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	33, // 36: ws2.Frame.compressed:type_name -> ws2.CompressedFrame
+	37, // [37:37] is the sub-list for method output_type
+	37, // [37:37] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_protocol_wushang_proto_init() }
@@ -3841,7 +3929,7 @@ func file_protocol_wushang_proto_init() {
 	file_protocol_wushang_proto_msgTypes[26].OneofWrappers = []any{}
 	file_protocol_wushang_proto_msgTypes[27].OneofWrappers = []any{}
 	file_protocol_wushang_proto_msgTypes[28].OneofWrappers = []any{}
-	file_protocol_wushang_proto_msgTypes[32].OneofWrappers = []any{
+	file_protocol_wushang_proto_msgTypes[33].OneofWrappers = []any{
 		(*Frame_Hello)(nil),
 		(*Frame_Welcome)(nil),
 		(*Frame_Host)(nil),
@@ -3863,6 +3951,7 @@ func file_protocol_wushang_proto_init() {
 		(*Frame_OpenwrtSettings)(nil),
 		(*Frame_OpenwrtReport)(nil),
 		(*Frame_OpenwrtAck)(nil),
+		(*Frame_Compressed)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -3870,7 +3959,7 @@ func file_protocol_wushang_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protocol_wushang_proto_rawDesc), len(file_protocol_wushang_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   35,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

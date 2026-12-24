@@ -86,7 +86,7 @@ func TestOpenWrtWakeAdmin(t *testing.T) {
 	defer s.conn.Close()
 	require.False(t, s.hello.Management)
 	require.Equal(t, 202, call("POST", wake, payload, true).Code)
-	frame, err := readFrame(client)
+	frame, err := readFrame(client, legacyReadTimeout)
 	require.NoError(t, err)
 	a := frame.GetAction()
 	require.Equal(t, pb.Action_WAKE_ON_LAN, a.GetAction())

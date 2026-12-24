@@ -1,4 +1,5 @@
 import { updateSettings } from "@/api/settings"
+import { GeoIPStatusCard } from "@/components/geoip-status"
 import { SettingsTab } from "@/components/settings-tab"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -532,6 +533,7 @@ export default function SettingsPage() {
                     </form>
                 </Form>
             </div>
+            <GeoIPStatusCard />
         </div>
     )
 }

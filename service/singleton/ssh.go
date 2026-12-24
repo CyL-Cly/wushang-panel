@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CyL-Cly/wushang-panel/model"
@@ -12,7 +13,48 @@ import (
 	"gorm.io/gorm"
 )
 
-var SSHRegions = geoip.NewRegionDBs()
+var (
+	SSHRegions = geoip.NewRegionDBs()
+	regionMu   sync.RWMutex
+	regionDir  string
+)
+
+// InitRegions stores the ip2region directory, loads any existing valid databases
+// synchronously, and registers an optional callback invoked when a database finishes downloading.
+func InitRegions(dir string, onReady func()) {
+	regionMu.Lock()
+	regionDir = dir
+	regionMu.Unlock()
+	for _, d := range SSHRegions {
+		if onReady != nil {
+			d.AddOnReady(onReady)
+		}
+		d.LoadExisting(dir)
+	}
+}
+
+// LookupRegion queries the ip2region database for addr.
+// When the database for addr's IP family is not ready yet, it triggers a non-blocking download.
+func LookupRegion(addr netip.Addr) (string, bool) {
+	if !addr.IsValid() {
+		return "", false
+	}
+	addr = addr.Unmap()
+	d := SSHRegions[0]
+	if !addr.Is4() {
+		d = SSHRegions[1]
+	}
+	if region, ready := d.Lookup(addr); ready {
+		return region, true
+	}
+	regionMu.RLock()
+	dir := regionDir
+	regionMu.RUnlock()
+	if dir != "" {
+		d.Ensure(dir)
+	}
+	return "", false
+}
 
 func locationKey(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))

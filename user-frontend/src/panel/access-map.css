@@ -56,8 +56,21 @@
 	background: #28539a;
 	color: #fff;
 }
-.flow-head button.flow-expand {
+.flow-head button.flow-expand,
+.flow-head button.flow-refresh {
 	padding: 4px;
+}
+.flow-head button:disabled {
+	opacity: 0.55;
+	cursor: wait;
+}
+.flow-spin {
+	animation: flow-spin 0.9s linear infinite;
+}
+@keyframes flow-spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 .flow-chart {
 	flex: 1;
@@ -128,6 +141,9 @@
 .flow-chart .flow-number {
 	fill: #7ddacb;
 	font-size: 19px;
+}
+.flow-chart .flow-ext-label {
+	font-size: 16px;
 }
 .flow-foot {
 	gap: 12px;

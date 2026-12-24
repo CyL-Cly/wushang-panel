@@ -191,11 +191,13 @@ export function Detail({
 		["磁盘", size(h?.disk_total)],
 		[
 			"位置",
-			m.place && /^[a-z]{2}$/.test(m.place)
-				? new Intl.DisplayNames("zh-CN", { type: "region" }).of(
-						m.place.toUpperCase(),
-					)
-				: "—",
+			m.place === "cn" && m.province
+				? `中国 · ${m.province}`
+				: m.place && /^[a-z]{2}$/.test(m.place)
+					? new Intl.DisplayNames("zh-CN", { type: "region" }).of(
+							m.place.toUpperCase(),
+						)
+					: "—",
 		],
 	];
 	const extra = [

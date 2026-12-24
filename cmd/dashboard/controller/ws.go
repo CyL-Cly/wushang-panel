@@ -252,9 +252,10 @@ func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewer
 		if server.HideForGuest && !isOwnerOrAdmin {
 			continue
 		}
-		var countryCode string
+		var countryCode, province string
 		if server.GeoIP != nil {
 			countryCode = server.GeoIP.CountryCode
+			province = server.GeoIP.Province
 		}
 		publicHost := runtime.Host
 		if publicHost != nil && !isOwnerOrAdmin {
@@ -268,6 +269,7 @@ func filterServersForViewer(servers []*model.Server, viewerUserID uint64, viewer
 			Host:         publicHost,
 			State:        runtime.State,
 			CountryCode:  countryCode,
+			Province:     province,
 			LastActive:   runtime.LastActive,
 			Online:       runtime.Online,
 		})

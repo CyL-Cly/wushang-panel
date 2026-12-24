@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -25,6 +26,42 @@ type RegionDB struct {
 	reader     *xdb.Searcher
 	loading    bool
 	retry      time.Time
+	onReady    []func()
+}
+
+func (d *RegionDB) AddOnReady(fn func()) {
+	if fn == nil {
+		return
+	}
+	d.mu.Lock()
+	d.onReady = append(d.onReady, fn)
+	d.mu.Unlock()
+}
+
+func (d *RegionDB) LoadExisting(dir string) bool {
+	d.mu.Lock()
+	if d.reader != nil {
+		d.mu.Unlock()
+		return true
+	}
+	d.mu.Unlock()
+
+	path := filepath.Join(dir, d.name)
+	if !d.valid(path) {
+		return false
+	}
+	reader, err := xdb.NewWithFileOnly(d.version, path)
+	if err != nil {
+		return false
+	}
+	d.mu.Lock()
+	if d.reader == nil {
+		d.reader = reader
+	} else {
+		reader.Close()
+	}
+	d.mu.Unlock()
+	return true
 }
 
 func NewRegionDBs() [2]*RegionDB {
@@ -59,14 +96,19 @@ func (d *RegionDB) Ensure(dir string) {
 	go func() {
 		reader, err := d.open(dir)
 		d.mu.Lock()
-		defer d.mu.Unlock()
 		d.loading = false
 		if err != nil {
 			log.Printf("SSH IP 库 %s: %v", d.name, err)
 			d.retry = time.Now().Add(5 * time.Minute)
+			d.mu.Unlock()
 			return
 		}
 		d.reader = reader
+		callbacks := append([]func(){}, d.onReady...)
+		d.mu.Unlock()
+		for _, fn := range callbacks {
+			fn()
+		}
 	}()
 }
 
@@ -86,7 +128,17 @@ func (d *RegionDB) valid(path string) bool {
 }
 
 func (d *RegionDB) download(path, url string) error {
-	client := http.Client{Timeout: 180 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext
+	transport.TLSHandshakeTimeout = 10 * time.Second
+	transport.ResponseHeaderTimeout = 20 * time.Second
+	client := http.Client{
+		Transport: transport,
+		Timeout:   180 * time.Second,
+	}
 	res, err := client.Get(url)
 	if err != nil {
 		return err
@@ -120,11 +172,23 @@ func (d *RegionDB) open(dir string) (*xdb.Searcher, error) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return nil, err
 		}
-		url := "https://raw.githubusercontent.com/lionsoul2014/ip2region/v3.18.0/data/" + d.name
-		if err := d.download(path, url); err != nil {
-			if err = d.download(path, "https://gh-proxy.com/"+url); err != nil {
-				return nil, err
+		rawURL := "https://raw.githubusercontent.com/lionsoul2014/ip2region/v3.18.0/data/" + d.name
+		urls := []string{rawURL}
+		if d.size < 20<<20 {
+			urls = append(urls, "https://cdn.jsdelivr.net/gh/lionsoul2014/ip2region@v3.18.0/data/"+d.name)
+		}
+		urls = append(urls, "https://gh-proxy.com/"+rawURL)
+		var lastErr error
+		for _, url := range urls {
+			if err := d.download(path, url); err == nil {
+				lastErr = nil
+				break
+			} else {
+				lastErr = err
 			}
+		}
+		if lastErr != nil {
+			return nil, lastErr
 		}
 	}
 	return xdb.NewWithFileOnly(d.version, path)

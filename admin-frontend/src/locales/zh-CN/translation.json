@@ -274,5 +274,18 @@
         "connections": "连接",
         "history": "历史"
     },
-    "DeviceAuthFailed": "设备认证失败"
+    "DeviceAuthFailed": "设备认证失败",
+    "GeoIPDatabase": "GeoIP 地理位置数据库",
+    "GeoIPStatus": "状态",
+    "GeoIPStateReady": "就绪",
+    "GeoIPStateUpdating": "更新中",
+    "GeoIPStateError": "失败",
+    "GeoIPStateUninitialized": "未初始化",
+    "GeoIPUpdatedAt": "更新时间",
+    "GeoIPBuildTime": "数据构建时间",
+    "GeoIPSource": "来源镜像",
+    "GeoIPSize": "文件大小",
+    "RefreshGeoIP": "手动刷新",
+    "GeoIPRefreshing": "刷新中…",
+    "GeoIPRefreshSuccess": "已刷新，更新 {{count}} 台服务器位置"
 }

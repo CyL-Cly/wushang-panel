@@ -274,5 +274,18 @@
         "connections": "Connections",
         "history": "History"
     },
-    "DeviceAuthFailed": "Device authentication failed"
+    "DeviceAuthFailed": "Device authentication failed",
+    "GeoIPDatabase": "GeoIP Database",
+    "GeoIPStatus": "Status",
+    "GeoIPStateReady": "Ready",
+    "GeoIPStateUpdating": "Updating",
+    "GeoIPStateError": "Error",
+    "GeoIPStateUninitialized": "Uninitialized",
+    "GeoIPUpdatedAt": "Updated At",
+    "GeoIPBuildTime": "Build Time",
+    "GeoIPSource": "Source Mirror",
+    "GeoIPSize": "File Size",
+    "RefreshGeoIP": "Refresh",
+    "GeoIPRefreshing": "Refreshing...",
+    "GeoIPRefreshSuccess": "Refreshed, updated {{count}} server(s)"
 }

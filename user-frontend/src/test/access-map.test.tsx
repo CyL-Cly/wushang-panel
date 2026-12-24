@@ -77,4 +77,97 @@ it("never requests private visit data for guests", () => {
 	expect(container.querySelectorAll(".flow-pin")).toHaveLength(2);
 	expect(container.querySelector(".flow-beam")).toBeNull();
 	expect(screen.getByText("服务器地图")).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "刷新 GeoIP 数据库" }),
+	).toBeNull();
+});
+it("allows admin to refresh GeoIP database and reloads access map data", async () => {
+	const user = userEvent.setup();
+	const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (String(input) === "/api/v1/geoip/refresh") {
+			expect(init?.method).toBe("POST");
+			return Response.json({
+				success: true,
+				data: { status: { state: "ready" }, updated_servers: 2 },
+			});
+		}
+		return Response.json({ data: flows });
+	});
+	vi.stubGlobal("fetch", fetch);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<AccessMap list={list} privileged={true} />
+		</QueryClientProvider>,
+	);
+	await screen.findByText("累计 103 次");
+	const accessMapCallsBefore = fetch.mock.calls.filter(
+		([url]) => String(url) === "/api/v2/access-map",
+	).length;
+	await user.click(screen.getByRole("button", { name: "刷新 GeoIP 数据库" }));
+	await screen.findByText("GeoIP 已更新（更新 2 台服务器）");
+	expect(fetch).toHaveBeenCalledWith(
+		"/api/v1/geoip/refresh",
+		expect.objectContaining({ method: "POST" }),
+	);
+	const accessMapCallsAfter = fetch.mock.calls.filter(
+		([url]) => String(url) === "/api/v2/access-map",
+	).length;
+	expect(accessMapCallsAfter).toBeGreaterThan(accessMapCallsBefore);
+});
+it("pins Chinese and HK/MO/TW servers directly on China map provinces and keeps overseas servers on the right", async () => {
+	const user = userEvent.setup();
+	const chinaNodes = [
+		{ id: 1, place: "cn", province: "广东", name: "深圳节点" },
+		{ id: 2, place: "hk", name: "香港节点" },
+		{ id: 3, place: "us", name: "美国节点" },
+	];
+	const chinaFlows = [
+		{ server_id: 1, country: "CN", province: "北京", visits: 10 },
+		{ server_id: 2, country: "CN", province: "广东", visits: 20 },
+		{ server_id: 3, country: "CN", province: "上海", visits: 5 },
+	];
+	const plotted = plot(chinaNodes, chinaFlows, true);
+	expect(plotted.pins.has("广东")).toBe(true);
+	expect(plotted.pins.has("香港")).toBe(true);
+	expect(plotted.pins.has("US")).toBe(true);
+	expect(plotted.externalPins.has("广东")).toBe(false);
+	expect(plotted.externalPins.has("香港")).toBe(false);
+	expect(plotted.externalPins.has("US")).toBe(true);
+	const gdPoint = provinces.find((p) => p.code === "广东")?.point;
+	const hkPoint = provinces.find((p) => p.code === "香港")?.point;
+	expect(plotted.pins.get("广东")).toEqual(gdPoint);
+	expect(plotted.pins.get("香港")).toEqual(hkPoint);
+
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => Response.json({ data: chinaFlows })),
+	);
+	const queryClient = new QueryClient();
+	const view = render(
+		<QueryClientProvider client={queryClient}>
+			<AccessMap list={chinaNodes} privileged={true} />
+		</QueryClientProvider>,
+	);
+	await user.click(screen.getByRole("button", { name: "中国" }));
+	expect(view.container.querySelector('[data-pin="广东"]')?.getAttribute("data-external")).toBeNull();
+	expect(view.container.querySelector('[data-pin="香港"]')?.getAttribute("data-external")).toBeNull();
+	expect(view.container.querySelector('[data-pin="US"]')?.getAttribute("data-external")).toBe("true");
+	expect(view.container.querySelector('[data-pin="US"] text')?.textContent).toBe("美国");
+
+	// Guest mode also pins Chinese provinces directly and ranks only provincial targets.
+	view.rerender(
+		<QueryClientProvider client={queryClient}>
+			<AccessMap list={[{ id: 1, place: "cn", name: "深圳节点" }, { id: 2, place: "hk", name: "香港节点" }]} privileged={false} />
+		</QueryClientProvider>,
+	);
+	expect(view.container.querySelector('[data-pin="广东"]')).toBeNull();
+	expect(view.container.querySelector('[data-pin="香港"]')).not.toBeNull();
+	// Re-render when province arrives asynchronously — memo comparator must detect province change.
+	view.rerender(
+		<QueryClientProvider client={queryClient}>
+			<AccessMap list={[{ id: 1, place: "cn", province: "广东", name: "深圳节点" }, { id: 2, place: "hk", name: "香港节点" }]} privileged={false} />
+		</QueryClientProvider>,
+	);
+	expect(view.container.querySelector('[data-pin="广东"]')).not.toBeNull();
+	expect(view.container.querySelector('[data-pin="香港"]')).not.toBeNull();
 });

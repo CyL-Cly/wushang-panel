@@ -66,7 +66,7 @@ func TestInstallQwenWork(t *testing.T) {
 	s.conn = <-conns
 	defer s.conn.Close()
 	require.Equal(t, 202, post(body, true).Code)
-	frame, err := readFrame(client)
+	frame, err := readFrame(client, legacyReadTimeout)
 	require.NoError(t, err)
 	a := frame.GetAction()
 	require.Equal(t, pb.Action_INSTALL_QWENWORK, a.GetAction())

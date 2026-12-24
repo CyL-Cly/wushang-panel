@@ -11,6 +11,7 @@ type StreamServer struct {
 	Host        *Host      `json:"host,omitempty"`
 	State       *HostState `json:"state,omitempty"`
 	CountryCode string     `json:"country_code,omitempty"`
+	Province    string     `json:"province,omitempty"`
 	LastActive  time.Time  `json:"last_active,omitempty"`
 	// Online 由服务端判定：agent 会话存在即为在线。
 	Online bool `json:"online"`

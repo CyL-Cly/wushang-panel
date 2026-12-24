@@ -23,6 +23,7 @@ import (
 
 	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller"
 	"github.com/CyL-Cly/wushang-panel/model"
+	"github.com/CyL-Cly/wushang-panel/pkg/geoip"
 	"github.com/CyL-Cly/wushang-panel/pkg/idcodec"
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
@@ -86,6 +87,21 @@ func initSystem(bus chan<- *model.Service) error {
 		if err := singleton.DB.Where("at < ?", time.Now().AddDate(0, 0, -30).Unix()).Delete(&model.SSHLogin{}).Error; err != nil {
 			log.Printf("清理 SSH 登录记录失败: %v", err)
 		}
+	}); err != nil {
+		return err
+	}
+	if _, err := singleton.CronShared.AddFunc("0 15 4 * * 0", func() {
+		go func() {
+			if _, err := geoip.Refresh(context.Background()); err != nil {
+				if !errors.Is(err, geoip.ErrAlreadyUpdating) {
+					log.Printf("NEZHA>> GeoIP scheduled refresh failed: %v", err)
+				}
+				return
+			}
+			if n := controller.RefreshServerGeoIP(); n > 0 {
+				log.Printf("NEZHA>> GeoIP scheduled refresh updated %d server(s)", n)
+			}
+		}()
 	}); err != nil {
 		return err
 	}
@@ -173,7 +189,18 @@ func main() {
 	singleton.CleanMonitorHistory()
 	go controller.DispatchProbes(serviceSentinelDispatchBus)
 	go singleton.AlertSentinelStart()
-	singleton.StartSSHAnalysis(filepath.Join(filepath.Dir(dashboardCliParam.DatabaseLocation), "ip2region"))
+	regionDir := filepath.Join(filepath.Dir(dashboardCliParam.DatabaseLocation), "ip2region")
+	singleton.InitRegions(regionDir, func() {
+		if n := controller.RefreshServerGeoIP(); n > 0 {
+			log.Printf("NEZHA>> Region DB ready, updated %d server(s)", n)
+		}
+	})
+	singleton.StartSSHAnalysis(regionDir)
+	geoip.Init(filepath.Join(filepath.Dir(dashboardCliParam.DatabaseLocation), "geoip"), func() {
+		if n := controller.RefreshServerGeoIP(); n > 0 {
+			log.Printf("NEZHA>> GeoIP ready, updated %d server(s)", n)
+		}
+	})
 
 	muxHandler := controller.ServeWeb(frontendDist)
 	controller.InitUpgrader()

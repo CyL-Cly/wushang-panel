@@ -17,6 +17,7 @@ export interface NezhaServer {
 	public_note: string;
 	last_active: string;
 	country_code: string;
+	province?: string;
 	host: NezhaServerHost;
 	state: NezhaServerStatus;
 	/** 由服务端判定：agent 会话在线即为 true，前端不自行计算。 */

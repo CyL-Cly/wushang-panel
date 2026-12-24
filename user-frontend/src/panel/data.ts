@@ -137,6 +137,7 @@ export function machine(
 		id: s.id,
 		name: s.name,
 		place: s.country_code?.toLowerCase(),
+		province: s.province || undefined,
 		offline,
 		groups: groups
 			.filter((g) => g.servers?.includes(s.id))

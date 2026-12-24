@@ -11,7 +11,7 @@
 | `admin-frontend/` | React 管理后台，使用 npm 管理依赖 |
 | `user-frontend/` | React 展示站，使用 pnpm 管理依赖 |
 | `protocol/` | 与 Agent 同步的 v2 Protobuf 协议及摘要 |
-| `docs/` | 架构、部署和迁移文档 |
+| `docs/` | 架构、部署、使用、统一登录和迁移文档 |
 
 `admin-frontend/src/routes/task-manager.tsx`、`admin-frontend/src/components/task-{table,charts}.tsx`、`admin-frontend/src/hooks/useMonitor.ts` 和 `admin-frontend/src/lib/task.ts` 负责详细浏览和内存历史。`user-frontend` 用独立 Vite 构建，保留本地国旗资源。产物嵌入 `cmd/dashboard` 的两份 dist，不从其他仓库下载页面。
 
@@ -21,11 +21,11 @@
 
 ## 数据与订阅
 
-`cmd/dashboard/controller/agent_v2.go` 管理配对与连接。`metrics_v2.go` 和 `geo_v2.go` 连接原有监控、流量、地址变动与历史逻辑。`task_manager.go` 合并订阅、组装分块和增量、管理操作请求与审计。详情由已登录同源管理员通过 WebSocket 订阅。公开首页只使用现有展示模型，不订阅这些表。整机数据写 TSDB，服务探测分 HTTP/TCP/ICMP。外网 IP 来自当前设备连接，不保证双栈地址同时可见。
+`cmd/dashboard/controller/agent_v2.go` 管理配对与连接。`metrics_v2.go` 和 `geo_v2.go` 连接原有监控、流量、地址变动与历史逻辑。`task_manager.go` 合并订阅、组装分块和增量、管理操作请求与审计。`server_status.go` 与 `/api/v1/ws/server` 提供服务器状态实时推送，`agent_update.go` 负责单台与批量检查 Agent 更新，`app_store.go` 提供 `/app-store/apps.json` 与启用的安装脚本，`openwrt_wol.go` 负责 OpenWrt 主 LAN 快捷远程开机。详情由已登录同源管理员通过 WebSocket 订阅。公开首页只使用现有展示模型，不订阅这些表。整机数据写 TSDB，服务探测分 HTTP/TCP/ICMP。外网 IP 来自当前设备连接，不保证双栈地址同时可见。
 
 ## 管理操作
 
-操作使用登录 Cookie、CSRF 和单独的 POST，按 UUID 去重。设备按面板切换只读或可控。开启远程控制后，进程、服务和服务自启动无需逐项授权。面板按 Agent 上报的可用操作显示按钮，执行前复核会话、当前快照和对象身份。响应未知时不自动重试，先刷新确认。操作审计保留 90 天，界面显示最近 200 条中的当前设备记录。退出时撤销会话，订阅按秒校验。
+管理操作使用登录 Cookie、CSRF 和单独的 POST，按 UUID 去重。面板按 Agent 上报的可用操作与本地远程控制开关显示动作，执行前复核会话、当前快照和对象身份。响应未知时不自动重试。操作审计保留 90 天，界面显示最近 200 条中的当前设备记录。退出时撤销会话，订阅按秒校验。
 
 管理员手动提交 `POST /api/v2/servers/:id/install-qwenwork`，请求体只含 UUID v4 字段 `id`。仅向开启远程控制并声明 `install-qwenwork-v1` 的 Windows 会话下发 `INSTALL_QWENWORK`，不接受路径、下载地址或命令行参数。返回 202 后通过 `GET /api/v2/servers/:id/operations/:requestId` 查询结果。安装等待上限为 45 分钟，其他管理操作仍为 15 秒。
 

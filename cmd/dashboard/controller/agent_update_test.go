@@ -59,7 +59,7 @@ func TestAgentUpdateRequest(t *testing.T) {
 	s.hello.Capabilities = []string{"update-check-v1"}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- post(true) }()
-	frame, err := readFrame(client)
+	frame, err := readFrame(client, legacyReadTimeout)
 	require.NoError(t, err)
 	id := frame.GetUpdateCheck().GetId()
 	require.Len(t, id, 32)
@@ -86,7 +86,7 @@ func TestCheckAllAgentUpdatesStreamsResults(t *testing.T) {
 	for _, item := range []struct {
 		id   uint64
 		name string
-	}{{11, "甲"}, {12, "乙"}, {13, "丙"}} {
+	}{{11, "在线"}, {12, "离线"}, {13, "不支持"}} {
 		node := &model.Server{Common: model.Common{ID: item.id}, Name: item.name, UUID: token()[:32]}
 		model.InitServer(node)
 		servers.Update(node, node.UUID)
@@ -186,11 +186,11 @@ func TestCheckAllAgentUpdatesStreamsResults(t *testing.T) {
 		doneSeen[ev.Done] = true
 	}
 	require.Equal(t, "offline", early[12].Status)
-	require.Equal(t, "乙", early[12].Name)
+	require.Equal(t, "离线", early[12].Name)
 	require.Equal(t, "unsupported", early[13].Status)
 	require.True(t, doneSeen[1] && doneSeen[2])
 
-	frame, err := readFrame(agentClient)
+	frame, err := readFrame(agentClient, legacyReadTimeout)
 	require.NoError(t, err)
 	checkID := frame.GetUpdateCheck().GetId()
 	require.Len(t, checkID, 32)

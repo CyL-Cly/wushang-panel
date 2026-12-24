@@ -32,6 +32,35 @@ func (s *deviceSession) initAccess(ip string) {
 	s.sendAccessLocked()
 }
 
+func refreshAccessChina() {
+	if singleton.ServerShared == nil {
+		return
+	}
+	gateway.Lock()
+	sessions := make([]*deviceSession, 0, len(gateway.nodes))
+	for _, s := range gateway.nodes {
+		sessions = append(sessions, s)
+	}
+	gateway.Unlock()
+
+	for _, s := range sessions {
+		if !s.supportsAccess() {
+			continue
+		}
+		server, ok := singleton.ServerShared.Get(s.id)
+		if !ok || server == nil || server.GeoIP == nil || server.GeoIP.CountryCode == "" {
+			continue
+		}
+		china := server.GeoIP.CountryCode == "cn"
+		s.accessMu.Lock()
+		if s.accessReady && s.accessChina != china {
+			s.accessChina = china
+			s.sendAccessLocked()
+		}
+		s.accessMu.Unlock()
+	}
+}
+
 func (s *deviceSession) sendAccessLocked() {
 	if !s.accessReady {
 		return

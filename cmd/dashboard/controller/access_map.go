@@ -61,7 +61,7 @@ func accessLocation(region string) (string, string) {
 	case "TW":
 		return "CN", "台湾"
 	case "CN", "":
-		rest := strings.TrimLeft(strings.TrimPrefix(text, name), " -|·")
+		rest := strings.TrimLeft(strings.TrimPrefix(text, name), " -|·/")
 		for _, p := range provinces {
 			if strings.HasPrefix(rest, p) {
 				return "CN", p

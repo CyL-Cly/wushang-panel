@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { Globe2, Maximize2 } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Globe2, Maximize2, RefreshCw } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
 	colors,
 	type Flow,
@@ -20,9 +20,57 @@ const empty: Flow[] = [];
 const format = (n: number) => n.toLocaleString("zh-CN");
 
 function AccessMap({ list, privileged }: Props) {
+	const queryClient = useQueryClient();
 	const [detail, setDetail] = useState(false);
 	const [large, expand] = useState(false);
 	const [hint, hover] = useState("");
+	const [refreshing, setRefreshing] = useState(false);
+	const [notice, setNotice] = useState("");
+	const noticeTimer = useRef<number | undefined>(undefined);
+	useEffect(() => {
+		return () => {
+			if (noticeTimer.current !== undefined) {
+				window.clearTimeout(noticeTimer.current);
+			}
+		};
+	}, []);
+	function showNotice(text: string) {
+		if (noticeTimer.current !== undefined) {
+			window.clearTimeout(noticeTimer.current);
+		}
+		setNotice(text);
+		noticeTimer.current = window.setTimeout(() => {
+			setNotice("");
+			noticeTimer.current = undefined;
+		}, 4000);
+	}
+	async function refreshGeoIP() {
+		if (refreshing) return;
+		if (noticeTimer.current !== undefined) {
+			window.clearTimeout(noticeTimer.current);
+			noticeTimer.current = undefined;
+		}
+		setRefreshing(true);
+		setNotice("正在刷新 GeoIP 数据库…");
+		try {
+			const res = await request<{
+				status?: { state?: string };
+				updated_servers?: number;
+			}>("v1/geoip/refresh", "POST");
+			await queryClient.invalidateQueries({ queryKey: ["access-map"] });
+			const updated = res?.updated_servers ?? 0;
+			showNotice(
+				updated > 0
+					? `GeoIP 已更新（更新 ${updated} 台服务器）`
+					: "GeoIP 数据库已刷新",
+			);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : "未知错误";
+			showNotice(`GeoIP 刷新失败：${message}`);
+		} finally {
+			setRefreshing(false);
+		}
+	}
 	const { data, isError, isLoading } = useQuery({
 		queryKey: ["access-map", privileged],
 		queryFn: () => request<Flow[]>("v2/access-map"),
@@ -79,6 +127,18 @@ function AccessMap({ list, privileged }: Props) {
 						</button>
 					))}
 				</div>
+				{privileged && (
+					<button
+						type="button"
+						className="flow-refresh"
+						aria-label="刷新 GeoIP 数据库"
+						title="刷新 GeoIP 数据库"
+						disabled={refreshing}
+						onClick={refreshGeoIP}
+					>
+						<RefreshCw size={14} className={refreshing ? "flow-spin" : undefined} />
+					</button>
+				)}
 				{!large && (
 					<button
 						type="button"
@@ -149,6 +209,7 @@ function AccessMap({ list, privileged }: Props) {
 				{[...pins].map(([iso, [x, y]]) => {
 					const target = map.targets.get(iso);
 					if (!target) return null;
+					const isExternal = detail && map.externalPins.has(iso);
 					const tip =
 						label(iso) +
 						" · " +
@@ -162,16 +223,23 @@ function AccessMap({ list, privileged }: Props) {
 							key={iso}
 							transform={`translate(${x} ${y})`}
 							className="flow-pin"
+							data-pin={iso}
+							data-external={isExternal ? "true" : undefined}
 							onPointerEnter={() => hover(tip)}
 							onPointerDown={() => hover(tip)}
 							onClick={!detail && iso === "CN" ? () => change(true) : undefined}
 						>
 							<title>{tip}</title>
 							<circle r="14" fill="transparent" />
-							<circle r="8" className="flow-pulse" />
-							<circle r="5.5" fill="#ffcb66" stroke="#fff9db" strokeWidth="2" />
-							{detail && (
-								<text x="21" y="7">
+							<circle r={detail && !isExternal ? 7 : 8} className="flow-pulse" />
+							<circle
+								r={detail && !isExternal ? 4.5 : 5.5}
+								fill="#ffcb66"
+								stroke="#fff9db"
+								strokeWidth="2"
+							/>
+							{isExternal && (
+								<text x="16" y="6" className="flow-ext-label">
 									{label(iso)}
 								</text>
 							)}
@@ -185,10 +253,12 @@ function AccessMap({ list, privileged }: Props) {
 						</text>
 						{(privileged
 							? [...counts]
-							: [...map.targets].map(([code, t]): [string, number] => [
-									code,
-									t.servers.length,
-								])
+							: [...map.targets]
+									.filter(([code]) => map.pins.has(code))
+									.map(([code, t]): [string, number] => [
+										code,
+										t.servers.length,
+									])
 						)
 							.sort((a, b) => b[1] - a[1])
 							.slice(0, 5)
@@ -205,8 +275,8 @@ function AccessMap({ list, privileged }: Props) {
 				)}
 			</svg>
 			<div className="flow-foot">
-				<span title={hint || status}>{hint || status}</span>
-				{!hint && (
+				<span title={hint || notice || status}>{hint || notice || status}</span>
+				{!hint && !notice && (
 					<>
 						<span className="flow-key" title="服务器按国家或地区示意">
 							<i />
@@ -235,7 +305,7 @@ function AccessMap({ list, privileged }: Props) {
 						"颜色表示已定位的累计访问次数，流线指向服务器，不代表实时请求。"}
 					{detail &&
 						privileged &&
-						"仅统计可定位到省级的访问，右侧显示访问量最高的六个服务器地区。"}
+						"仅统计可定位到省级的访问，国内及港澳台服务器按省份标示在地图上，境外服务器有国内访问时显示在右侧。"}
 					{!detail && "点击中国查看省级地图。"}
 				</p>
 			)}
@@ -263,6 +333,7 @@ export default memo(
 			(s, i) =>
 				s.id === b.list[i].id &&
 				s.place === b.list[i].place &&
+				s.province === b.list[i].province &&
 				s.name === b.list[i].name,
 		),
 );

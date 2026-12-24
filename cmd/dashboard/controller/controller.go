@@ -158,6 +158,8 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/online-user/batch-block", adminHandler(batchBlockOnlineUser))
 	auth.PATCH("/setting", adminHandler(updateConfig))
 	auth.POST("/maintenance", adminHandler(runMaintenance))
+	auth.GET("/geoip/status", adminHandler(getGeoIPStatus))
+	auth.POST("/geoip/refresh", adminHandler(refreshGeoIP))
 
 	auth.GET("/app-store/draft", serveAppStoreDraft)
 	auth.GET("/app-store", adminHandler(listAppStoreApps))

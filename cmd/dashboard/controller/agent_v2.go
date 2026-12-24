@@ -1,10 +1,13 @@
 package controller
 
 import (
+	"bytes"
+	"compress/zlib"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/netip"
@@ -154,6 +157,8 @@ type deviceSession struct {
 	id          uint64
 	session     string
 	hello       *pb.Hello
+	compress    bool
+	readTimeout time.Duration
 	conn        *websocket.Conn
 	writeMu     sync.Mutex
 	viewers     map[string]viewRequest
@@ -171,8 +176,105 @@ type deviceSession struct {
 	sshReady    bool
 }
 
+const (
+	capFrameZlib     = "frame-zlib-v1"
+	capIdleHeartbeat = "idle-heartbeat-v1"
+	// Frames below this size are never worth a compression pass.
+	compressMinBytes = 512
+	// A packed frame must save at least this many bytes over the raw encoding.
+	compressGainBytes = 16
+	inflateLimit      = 2 << 20
+	legacyReadTimeout = 22 * time.Second
+	idleReadTimeout   = 55 * time.Second
+)
+
+// dashboardCapabilities are the transport features this panel can enable; only
+// the ones the agent also declares are echoed back in Welcome.
+var dashboardCapabilities = []string{capFrameZlib, capIdleHeartbeat}
+
+func negotiateCapabilities(agent []string) []string {
+	echo := make([]string, 0, len(dashboardCapabilities))
+	for _, c := range dashboardCapabilities {
+		if slices.Contains(agent, c) {
+			echo = append(echo, c)
+		}
+	}
+	return echo
+}
+
+var zlibWriters = sync.Pool{New: func() any {
+	w, _ := zlib.NewWriterLevel(io.Discard, zlib.BestSpeed)
+	return w
+}}
+
+// A reader is only returned to the pool after a clean full read, so a truncated
+// or oversized stream never leaks its state into the next frame.
+type pooledReader struct{ zr io.ReadCloser }
+
+var zlibReaders sync.Pool
+
+func acquireReader(data []byte) (*pooledReader, error) {
+	if p, ok := zlibReaders.Get().(*pooledReader); ok {
+		if p.zr.(zlib.Resetter).Reset(bytes.NewReader(data), nil) == nil {
+			return p, nil
+		}
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return &pooledReader{zr: zr}, nil
+}
+
+func encodeFrame(f *pb.Frame, compress bool) ([]byte, error) {
+	b, err := proto.Marshal(f)
+	if err != nil || !compress || len(b) < compressMinBytes {
+		return b, err
+	}
+	var buf bytes.Buffer
+	w := zlibWriters.Get().(*zlib.Writer)
+	w.Reset(&buf)
+	_, err = w.Write(b)
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	zlibWriters.Put(w)
+	if err != nil || buf.Len()+compressGainBytes >= len(b) {
+		return b, nil
+	}
+	return proto.Marshal(&pb.Frame{Body: &pb.Frame_Compressed{Compressed: &pb.CompressedFrame{Data: buf.Bytes(), RawSize: uint32(len(b))}}})
+}
+
+func decodeFrame(b []byte) (*pb.Frame, error) {
+	f := new(pb.Frame)
+	if proto.Unmarshal(b, f) != nil {
+		return nil, errors.New("invalid protocol")
+	}
+	c := f.GetCompressed()
+	if c == nil {
+		return f, nil
+	}
+	if c.RawSize == 0 || c.RawSize > inflateLimit {
+		return nil, errors.New("compressed frame too large")
+	}
+	r, err := acquireReader(c.Data)
+	if err != nil {
+		return nil, errors.New("invalid compressed frame")
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.zr, inflateLimit+1))
+	if err != nil || len(raw) != int(c.RawSize) {
+		return nil, errors.New("invalid compressed frame")
+	}
+	zlibReaders.Put(r)
+	inner := new(pb.Frame)
+	if proto.Unmarshal(raw, inner) != nil || inner.GetCompressed() != nil {
+		return nil, errors.New("invalid protocol")
+	}
+	return inner, nil
+}
+
 func (s *deviceSession) send(f *pb.Frame) error {
-	b, e := proto.Marshal(f)
+	b, e := encodeFrame(f, s.compress)
 	if e != nil {
 		return e
 	}
@@ -185,17 +287,16 @@ func (s *deviceSession) send(f *pb.Frame) error {
 	}
 	return err
 }
-func readFrame(conn *websocket.Conn) (*pb.Frame, error) {
-	conn.SetReadDeadline(time.Now().Add(22 * time.Second))
+func readFrame(conn *websocket.Conn, timeout time.Duration) (*pb.Frame, error) {
+	conn.SetReadDeadline(time.Now().Add(timeout))
 	t, b, e := conn.ReadMessage()
 	if e != nil {
 		return nil, e
 	}
-	f := new(pb.Frame)
-	if t != websocket.BinaryMessage || proto.Unmarshal(b, f) != nil {
+	if t != websocket.BinaryMessage {
 		return nil, errors.New("invalid protocol")
 	}
-	return f, nil
+	return decodeFrame(b)
 }
 func connect(c *gin.Context) {
 	key := strings.TrimPrefix(c.GetHeader("Authorization"), "Device ")
@@ -215,12 +316,16 @@ func connect(c *gin.Context) {
 	}
 	defer conn.Close()
 	conn.SetReadLimit(2 << 20)
-	first, e := readFrame(conn)
+	first, e := readFrame(conn, legacyReadTimeout)
 	if e != nil || conn.Subprotocol() != "wushang-v2" || first.GetHello().GetVersion() != 2 || len(first.GetHello().Capabilities) > 32 || !slices.Contains([]string{"windows", "linux", "openwrt"}, first.GetHello().Platform) {
 		return
 	}
 	id := dev.ServerID
-	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]pendingOperation{}, probes: map[uint64]probeLease{}}
+	enabled := negotiateCapabilities(first.GetHello().GetCapabilities())
+	s := &deviceSession{id: id, session: token()[:32], hello: first.GetHello(), compress: slices.Contains(enabled, capFrameZlib), readTimeout: legacyReadTimeout, conn: conn, viewers: map[string]viewRequest{}, tables: map[string]*table{}, partial: map[string]*pb.Snapshot{}, pending: map[string]pendingOperation{}, probes: map[uint64]probeLease{}}
+	if slices.Contains(enabled, capIdleHeartbeat) {
+		s.readTimeout = idleReadTimeout
+	}
 	gateway.Lock()
 	node, ok := singleton.ServerShared.Get(id)
 	if !ok || singleton.DB.First(&dev, "digest = ?", digest(key)).Error != nil {
@@ -258,7 +363,7 @@ func connect(c *gin.Context) {
 			s.completeLocked(k, "unknown")
 		}
 	}()
-	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: 2, Session: s.session}}}) != nil {
+	if s.send(&pb.Frame{Body: &pb.Frame_Welcome{Welcome: &pb.Welcome{Version: 2, Session: s.session, Capabilities: enabled}}}) != nil {
 		return
 	}
 	_ = recordAddress(id, c.GetString(model.CtxKeyRealIPStr))
@@ -271,7 +376,7 @@ func connect(c *gin.Context) {
 		}
 	}
 	for {
-		f, e := readFrame(conn)
+		f, e := readFrame(conn, s.readTimeout)
 		if e != nil || gateway.get(id) != s {
 			return
 		}

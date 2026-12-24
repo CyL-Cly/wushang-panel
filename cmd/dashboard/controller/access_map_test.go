@@ -36,7 +36,7 @@ func TestAccessMap(t *testing.T) {
 	w := get("https")
 	require.Equal(t, 200, w.Code)
 	require.JSONEq(t, `{"data":[{"server_id":1,"country":"CN","province":"广东","visits":3},{"server_id":1,"country":"CN","province":"香港","visits":5},{"server_id":1,"country":"US","visits":7},{"server_id":2,"country":"US","visits":8}]}`, w.Body.String())
-	for _, test := range [][3]string{{"中国内蒙古自治区", "CN", "内蒙古"}, {"中国", "CN", ""}, {"中国 台湾省", "CN", "台湾"}, {"日本 东京都", "JP", ""}, {"尼日利亚", "NG", ""}, {"英国", "GB", ""}, {"新加坡", "SG", ""}, {"中国大陆 辽宁", "CN", "辽宁"}} {
+	for _, test := range [][3]string{{"中国内蒙古自治区", "CN", "内蒙古"}, {"中国 / 广东省 / 深圳市", "CN", "广东"}, {"中国", "CN", ""}, {"中国 台湾省", "CN", "台湾"}, {"日本 东京都", "JP", ""}, {"尼日利亚", "NG", ""}, {"英国", "GB", ""}, {"新加坡", "SG", ""}, {"中国大陆 辽宁", "CN", "辽宁"}} {
 		country, province := accessLocation(test[0])
 		require.Equal(t, test[1], country, test[0])
 		require.Equal(t, test[2], province, test[0])

@@ -212,4 +212,5 @@ func (p *IP) Join() string {
 type GeoIP struct {
 	IP          IP     `json:"ip,omitempty"`
 	CountryCode string `json:"country_code,omitempty"`
+	Province    string `json:"province,omitempty"`
 }

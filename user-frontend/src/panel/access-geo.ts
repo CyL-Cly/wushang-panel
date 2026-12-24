@@ -19,7 +19,12 @@ const centers = new Map(coordinates);
 const provincial = new Map(provinces.map((f) => [f.code, f.point]));
 const shapes = new Set(world.map((f) => f.code));
 
-export type NodeLocation = { id: number; place?: string; name: string };
+export type NodeLocation = {
+	id: number;
+	place?: string;
+	province?: string;
+	name: string;
+};
 export type Flow = {
 	server_id: number;
 	country: string;
@@ -33,6 +38,19 @@ export function heat(count: number, peak: number) {
 		(Math.log1p(count) / Math.log1p(peak)) * (colors.length - 1),
 	);
 	return colors[level];
+}
+function resolveChinaProvince(node: NodeLocation): string | undefined {
+	if (node.province && provincial.has(node.province)) return node.province;
+	switch (node.place?.toUpperCase()) {
+		case "HK":
+			return "香港";
+		case "MO":
+			return "澳门";
+		case "TW":
+			return "台湾";
+		default:
+			return undefined;
+	}
 }
 function arc([x, y]: Point, [u, v]: Point) {
 	const length = Math.hypot(x - u, y - v);
@@ -50,8 +68,12 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 		{ from: string; to: string; visits: number }
 	>();
 	for (const node of nodes) {
-		const code = node.place?.toUpperCase();
-		if (!code || !centers.has(code)) continue;
+		const code = detail
+			? resolveChinaProvince(node) || node.place?.toUpperCase()
+			: node.place?.toUpperCase();
+		if (!code) continue;
+		if (detail ? !provincial.has(code) && !centers.has(code) : !centers.has(code))
+			continue;
 		locations.set(node.id, code);
 		const dest = targets.get(code) ?? { servers: [], visits: 0 };
 		dest.servers.push(node.name);
@@ -78,13 +100,25 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 	}
 	const points = detail ? provincial : centers;
 	const pins = new Map<string, Point>();
+	const externalPins = new Set<string>();
 	const ranked = [...targets.entries()].sort(
 		(a, b) => b[1].visits - a[1].visits,
 	);
 	if (detail) {
-		const active = ranked.filter(([, t]) => t.visits).slice(0, 6);
-		active.forEach(([iso], i) => {
-			pins.set(iso, [604, 200 + (i - (active.length - 1) / 2) * 57]);
+		const external: Array<[string, { servers: string[]; visits: number }]> = [];
+		for (const entry of ranked) {
+			const [key, t] = entry;
+			const p = provincial.get(key);
+			if (p) {
+				pins.set(key, p);
+			} else if (t.visits > 0) {
+				external.push(entry);
+			}
+		}
+		const shownExternal = external.slice(0, 6);
+		shownExternal.forEach(([iso], i) => {
+			pins.set(iso, [610, 200 + (i - (shownExternal.length - 1) / 2) * 48]);
+			externalPins.add(iso);
 		});
 	} else {
 		for (const [iso] of ranked) {
@@ -110,6 +144,7 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 		peak: Math.max(1, ...counts.values()),
 		targets,
 		pins,
+		externalPins,
 		lines,
 		origins,
 	};
