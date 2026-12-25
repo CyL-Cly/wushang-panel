@@ -286,3 +286,62 @@ func getServerMetrics(c *gin.Context) (*model.ServerMetricsResponse, error) {
 
 	return response, nil
 }
+
+// Get server temperature history per sensor
+// @Summary Get per-sensor temperature history
+// @Security BearerAuth
+// @Schemes
+// @Description Get temperature history split by sensor so the dashboard can overlay the series
+// @Tags common
+// @param id path uint true "Server ID"
+// @param period query string false "Time period: 1d, 7d, 30d (default: 1d)"
+// @Produce json
+// @Success 200 {object} model.CommonResponse[model.ServerMetricSeriesResponse]
+// @Router /server/{id}/temperatures [get]
+func getServerTemperatures(c *gin.Context) (*model.ServerMetricSeriesResponse, error) {
+	idStr := c.Param("id")
+	serverID, err := strconv.ParseUint(idStr, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	server, ok := singleton.ServerShared.Get(serverID)
+	if !ok {
+		return nil, singleton.Localizer.ErrorT("server not found")
+	}
+
+	if !userCanViewServer(c, server) {
+		return nil, singleton.Localizer.ErrorT("unauthorized")
+	}
+	_, isMember := c.Get(model.CtxKeyAuthorizedUser)
+
+	periodStr := c.DefaultQuery("period", "1d")
+	period, err := tsdb.ParseQueryPeriod(periodStr)
+	if err != nil {
+		return nil, err
+	}
+
+	if !isMember && period != tsdb.Period1Day {
+		return nil, singleton.Localizer.ErrorT("unauthorized: only 1d data available for guests")
+	}
+
+	response := &model.ServerMetricSeriesResponse{
+		ServerID:   serverID,
+		ServerName: server.Name,
+		Metric:     "temperature",
+		Series:     make([]model.ServerMetricSeries, 0),
+	}
+
+	if !singleton.TSDBEnabled() {
+		return response, nil
+	}
+
+	series, err := singleton.TSDBShared.QueryServerSensorTemperatures(serverID, period)
+	if err != nil {
+		return nil, err
+	}
+
+	response.Series = series
+
+	return response, nil
+}

@@ -456,6 +456,50 @@ describe("TrendChart interactions", () => {
 		dispatchTouchEvent(canvas, "touchend", []);
 	});
 
+	it("overlays multiple series with a legend and per-series tooltip", () => {
+		const start = END - HOUR;
+		const series = [
+			{
+				name: "cpu_thermal",
+				points: [
+					{ ts: start + 60_000, value: 61 },
+					{ ts: start + 120_000, value: 62 },
+				],
+			},
+			{
+				name: "mt7915_phy0",
+				points: [
+					{ ts: start + 60_000, value: 55 },
+					{ ts: start + 120_000, value: 56 },
+				],
+			},
+		];
+		const { container } = renderTrend({ points: [], series });
+		const svg = screen.getByRole("img");
+		expect(svg).toHaveAttribute(
+			"aria-label",
+			expect.stringContaining("2 条曲线"),
+		);
+
+		const legend = container.querySelector(".detail-trend-legend");
+		expect(legend?.textContent).toContain("cpu_thermal");
+		expect(legend?.textContent).toContain("mt7915_phy0");
+		// 每条序列一条折线
+		expect(container.querySelectorAll('path[fill="none"]')).toHaveLength(2);
+
+		const canvas = mockCanvasRect(container);
+		fireEvent.pointerMove(canvas, {
+			pointerType: "mouse",
+			clientX: 120,
+			clientY: 100,
+		});
+		const tip = container.querySelector("output");
+		expect(tip?.textContent).toContain("cpu_thermal");
+		expect(tip?.textContent).toContain("mt7915_phy0");
+		expect(tip?.textContent).toMatch(/6[12]/);
+		expect(tip?.textContent).toMatch(/5[56]/);
+	});
+
 	it("keeps Y max synced when polled data updates while zoomed", () => {
 		vi.useFakeTimers();
 		const pts = makeSpikeDataset();

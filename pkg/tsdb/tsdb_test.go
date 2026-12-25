@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CyL-Cly/wushang-panel/model"
 )
 
 func TestConfig_Defaults(t *testing.T) {
@@ -511,6 +513,87 @@ func TestTSDB_QueryServerMetrics_Float64Precision(t *testing.T) {
 
 	// float64 可以精确表示该值，float32 会丢失精度
 	assert.Equal(t, float64(largeMemValue), result[0].Value)
+}
+
+func TestTSDB_QueryServerSensorTemperatures(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "tsdb_test")
+	require.NoError(t, err)
+	defer os.RemoveAll(tempDir)
+
+	config := &Config{
+		DataPath:           filepath.Join(tempDir, "tsdb"),
+		RetentionDays:      1,
+		MinFreeDiskSpaceGB: 1,
+		DedupInterval:      time.Second,
+	}
+
+	db, err := Open(config)
+	require.NoError(t, err)
+	defer db.Close()
+
+	now := time.Now()
+	serverID := uint64(1)
+
+	for i := 0; i < 5; i++ {
+		require.NoError(t, db.WriteServerMetrics(&ServerMetrics{
+			ServerID:    serverID,
+			Timestamp:   now.Add(-time.Duration(i) * time.Minute),
+			Temperature: 60,
+			Sensors: []model.SensorTemperature{
+				{Name: "cpu_thermal", Temperature: 60 + float64(i)},
+				{Name: "mt7915_phy0", Temperature: 50 + float64(i)},
+				{Name: "", Temperature: 99}, // 未命名传感器不入库
+			},
+		}))
+	}
+
+	db.Flush()
+
+	series, err := db.QueryServerSensorTemperatures(serverID, Period1Day)
+	require.NoError(t, err)
+	require.Len(t, series, 2)
+	require.Equal(t, "cpu_thermal", series[0].Name)
+	require.Equal(t, "mt7915_phy0", series[1].Name)
+	for _, s := range series {
+		require.NotEmpty(t, s.DataPoints)
+	}
+}
+
+func TestTSDB_QueryServerSensorTemperatures_Empty(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "tsdb_test")
+	require.NoError(t, err)
+	defer os.RemoveAll(tempDir)
+
+	db, err := Open(&Config{
+		DataPath:           filepath.Join(tempDir, "tsdb"),
+		RetentionDays:      1,
+		MinFreeDiskSpaceGB: 1,
+		DedupInterval:      time.Second,
+	})
+	require.NoError(t, err)
+	defer db.Close()
+
+	series, err := db.QueryServerSensorTemperatures(4242, Period1Day)
+	require.NoError(t, err)
+	assert.Empty(t, series)
+}
+
+func TestTSDB_QueryServerSensorTemperatures_ClosedDB(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "tsdb_test")
+	require.NoError(t, err)
+	defer os.RemoveAll(tempDir)
+
+	db, err := Open(&Config{
+		DataPath:           filepath.Join(tempDir, "tsdb"),
+		RetentionDays:      1,
+		MinFreeDiskSpaceGB: 1,
+		DedupInterval:      time.Second,
+	})
+	require.NoError(t, err)
+	db.Close()
+
+	_, err = db.QueryServerSensorTemperatures(1, Period1Day)
+	assert.Error(t, err)
 }
 
 func TestTSDB_QueryServiceHistoryByServerID(t *testing.T) {

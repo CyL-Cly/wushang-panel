@@ -4,6 +4,7 @@ import type {
 	MetricType,
 	MonitorResponse,
 	ServerGroupResponse,
+	ServerMetricSeriesResponse,
 	ServerMetricsResponse,
 	ServiceResponse,
 	SettingResponse,
@@ -170,6 +171,21 @@ export const fetchServerMetrics = async (
 		? `?metric=${metric}&period=${period}`
 		: `?metric=${metric}`;
 	const response = await fetch(`/api/v1/server/${server_id}/metrics${query}`);
+	const data = await response.json();
+	if (data.error) {
+		throw new Error(data.error);
+	}
+	return data;
+};
+
+export const fetchServerTemperatures = async (
+	server_id: number,
+	period?: MetricPeriod,
+): Promise<ServerMetricSeriesResponse> => {
+	const query = period ? `?period=${period}` : "";
+	const response = await fetch(
+		`/api/v1/server/${server_id}/temperatures${query}`,
+	);
 	const data = await response.json();
 	if (data.error) {
 		throw new Error(data.error);

@@ -69,6 +69,7 @@ type (
 	ServerServiceStats    = model.ServerServiceStats
 	ServiceHistoryResult  = model.ServiceHistoryResponse
 	MetricDataPoint       = model.ServerMetricsDataPoint
+	MetricSeries          = model.ServerMetricSeries
 )
 
 type rawDataPoint struct {
@@ -543,6 +544,93 @@ func (db *TSDB) QueryServerMetrics(serverID uint64, metric MetricType, period Qu
 	}
 
 	return downsampleMetrics(points, period.DownsampleInterval(), isCumulativeMetric(metric)), nil
+}
+
+// QueryServerSensorTemperatures returns one downsampled series per sensor so
+// the dashboard can overlay them in a single chart. Series are sorted by name
+// to keep the frontend ordering stable between polls.
+func (db *TSDB) QueryServerSensorTemperatures(serverID uint64, period QueryPeriod) ([]MetricSeries, error) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.closed {
+		return nil, fmt.Errorf("TSDB is closed")
+	}
+
+	now := time.Now()
+	tr := storage.TimeRange{
+		MinTimestamp: now.Add(-period.Duration()).UnixMilli(),
+		MaxTimestamp: now.UnixMilli(),
+	}
+
+	serverIDStr := strconv.FormatUint(serverID, 10)
+
+	tfs := storage.NewTagFilters()
+	if err := tfs.Add(nil, []byte(MetricServerSensorTemperature), false, false); err != nil {
+		return nil, err
+	}
+	if err := tfs.Add([]byte("server_id"), []byte(serverIDStr), false, false); err != nil {
+		return nil, err
+	}
+
+	deadline := uint64(time.Now().Add(30 * time.Second).Unix())
+
+	var search storage.Search
+	search.Init(nil, db.storage, []*storage.TagFilters{tfs}, tr, 100000, deadline)
+	defer search.MustClose()
+
+	perSensor := make(map[string][]rawDataPoint)
+	var timestamps []int64
+	var values []float64
+
+	for search.NextMetricBlock() {
+		mbr := search.MetricBlockRef
+		var block storage.Block
+		mbr.BlockRef.MustReadBlock(&block)
+
+		mn := storage.GetMetricName()
+		if err := mn.Unmarshal(mbr.MetricName); err != nil {
+			log.Printf("NEZHA>> TSDB: failed to unmarshal metric name: %v", err)
+			storage.PutMetricName(mn)
+			continue
+		}
+		sensor := string(mn.GetTagValue("sensor"))
+		storage.PutMetricName(mn)
+		if sensor == "" {
+			continue
+		}
+
+		if err := block.UnmarshalData(); err != nil {
+			log.Printf("NEZHA>> TSDB: failed to unmarshal block data: %v", err)
+			continue
+		}
+
+		timestamps = timestamps[:0]
+		values = values[:0]
+		timestamps, values = block.AppendRowsWithTimeRangeFilter(timestamps, values, tr)
+
+		for i := range timestamps {
+			perSensor[sensor] = append(perSensor[sensor], rawDataPoint{
+				timestamp: timestamps[i],
+				value:     values[i],
+			})
+		}
+	}
+
+	if err := search.Error(); err != nil {
+		return nil, err
+	}
+
+	interval := period.DownsampleInterval()
+	series := make([]MetricSeries, 0, len(perSensor))
+	for name, points := range perSensor {
+		series = append(series, MetricSeries{
+			Name:       name,
+			DataPoints: downsampleMetrics(points, interval, false),
+		})
+	}
+	sort.Slice(series, func(i, j int) bool { return series[i].Name < series[j].Name })
+
+	return series, nil
 }
 
 func (db *TSDB) QueryServiceHistoryByServerID(serverID uint64, period QueryPeriod) (map[uint64]*ServiceHistoryResult, error) {

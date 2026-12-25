@@ -109,6 +109,7 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	optionalAuth.GET("/service/:id/history", commonHandler(getServiceHistory))
 	optionalAuth.GET("/server/:id/service", commonHandler(listServerServices))
 	optionalAuth.GET("/server/:id/metrics", commonHandler(getServerMetrics))
+	optionalAuth.GET("/server/:id/temperatures", commonHandler(getServerTemperatures))
 	optionalAuth.GET("/server/:id/online-history", commonHandler(getServerOnlineHistory))
 
 	auth := api.Group("", jwtMw, csrfMiddleware())

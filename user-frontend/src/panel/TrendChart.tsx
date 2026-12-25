@@ -3,6 +3,11 @@ import type { MetricDataPoint } from "@/types/nezha-api";
 
 export type ScaleMode = "number" | "percent" | "bytes" | "ratio";
 
+export interface TrendSeries {
+	name: string;
+	points: MetricDataPoint[];
+}
+
 export interface ZoomWindow {
 	start: number;
 	end: number;
@@ -10,6 +15,8 @@ export interface ZoomWindow {
 
 export interface TrendChartProps {
 	points: MetricDataPoint[];
+	/** 多序列叠加；为空时退化为单序列（points）。 */
+	series?: TrendSeries[];
 	end: number;
 	span: number;
 	rangeLabel: string;
@@ -19,6 +26,14 @@ export interface TrendChartProps {
 	total?: number;
 	empty: string;
 }
+
+const SERIES_COLORS = [
+	"var(--blue)",
+	"var(--orange)",
+	"var(--purple)",
+	"var(--teal)",
+	"var(--green)",
+];
 
 const NICE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const DEFAULT_WIDTH = 640;
@@ -242,6 +257,7 @@ function findNearestByTs(
 
 export function TrendChart({
 	points,
+	series,
 	end,
 	span,
 	rangeLabel,
@@ -273,32 +289,43 @@ export function TrendChart({
 	const fullEnd = end;
 	const gapMs = Math.max(120_000, span / 50);
 
-	const { rows, segments, fullPeak, fullYMax, minSpan } = useMemo(() => {
-		const filtered = points
-			.filter(
-				(p) =>
-					Number.isFinite(p.ts) &&
-					Number.isFinite(p.value) &&
-					p.ts >= fullStart &&
-					p.ts <= fullEnd,
-			)
-			.sort((a, b) => a.ts - b.ts);
-		const segs: MetricDataPoint[][] = [];
-		for (let i = 0; i < filtered.length; i++) {
-			if (!i || filtered[i].ts - filtered[i - 1].ts > gapMs) {
-				segs.push([]);
-			}
-			segs[segs.length - 1].push(filtered[i]);
-		}
-		const peak = filtered.reduce((v, p) => Math.max(v, p.value), 0);
-		return {
-			rows: filtered,
-			segments: segs,
-			fullPeak: peak,
-			fullYMax: computeYMax(peak, scaleMode, total),
-			minSpan: estimateMinSpan(filtered, span, gapMs),
-		};
-	}, [points, fullStart, fullEnd, gapMs, scaleMode, total, span]);
+	const { rows, tracks, segments, fullPeak, fullYMax, minSpan } =
+		useMemo(() => {
+			const inputs: TrendSeries[] = series?.length
+				? series
+				: [{ name: "", points }];
+			const built = inputs.map((input) => {
+				const filtered = input.points
+					.filter(
+						(p) =>
+							Number.isFinite(p.ts) &&
+							Number.isFinite(p.value) &&
+							p.ts >= fullStart &&
+							p.ts <= fullEnd,
+					)
+					.sort((a, b) => a.ts - b.ts);
+				const segs: MetricDataPoint[][] = [];
+				for (let i = 0; i < filtered.length; i++) {
+					if (!i || filtered[i].ts - filtered[i - 1].ts > gapMs) {
+						segs.push([]);
+					}
+					segs[segs.length - 1].push(filtered[i]);
+				}
+				return { name: input.name, rows: filtered, segments: segs };
+			});
+			const merged = built.flatMap((t) => t.rows).sort((a, b) => a.ts - b.ts);
+			const peak = merged.reduce((v, p) => Math.max(v, p.value), 0);
+			return {
+				rows: merged,
+				tracks: built,
+				segments: built.flatMap((t) => t.segments),
+				fullPeak: peak,
+				fullYMax: computeYMax(peak, scaleMode, total),
+				minSpan: estimateMinSpan(merged, span, gapMs),
+			};
+		}, [points, series, fullStart, fullEnd, gapMs, scaleMode, total, span]);
+
+	const isMulti = tracks.length > 1;
 
 	const hasRows = rows.length > 0;
 	const segmentsRef = useRef(segments);
@@ -715,17 +742,27 @@ export function TrendChart({
 		};
 	});
 
-	const visibleSegments = segments.filter(
-		(seg) =>
-			seg.length > 0 &&
-			seg[seg.length - 1].ts >= viewStart &&
-			seg[0].ts <= viewEnd,
-	);
-	const showAllDots =
-		visibleSegments.length === 1 &&
-		visibleRows.length <= 24 &&
-		visibleRows.length > 1;
-	const showEndpointDots = visibleSegments.length > 1;
+	const visibleTracks = tracks.map((track) => {
+		const trackSegments = track.segments.filter(
+			(seg) =>
+				seg.length > 0 &&
+				seg[seg.length - 1].ts >= viewStart &&
+				seg[0].ts <= viewEnd,
+		);
+		const trackRows = isZoomed
+			? track.rows.filter((p) => p.ts >= viewStart && p.ts <= viewEnd)
+			: track.rows;
+		return {
+			name: track.name,
+			rows: trackRows,
+			segments: trackSegments,
+			showAllDots:
+				trackSegments.length === 1 &&
+				trackRows.length <= 24 &&
+				trackRows.length > 1,
+			showEndpointDots: trackSegments.length > 1,
+		};
+	});
 
 	const hoveredPoint =
 		hoveredTs === null
@@ -733,10 +770,34 @@ export function TrendChart({
 			: (visibleRows.find((p) => p.ts === hoveredTs) ?? null);
 	const hoveredX = hoveredPoint ? xOf(hoveredPoint.ts) : 0;
 	const hoveredY = hoveredPoint ? yOf(hoveredPoint.value) : 0;
+	const hoveredTracks = hoveredPoint
+		? visibleTracks
+				.map((track, i) => ({
+					name: track.name,
+					color: isMulti
+						? SERIES_COLORS[i % SERIES_COLORS.length]
+						: "currentColor",
+					point:
+						track.rows.find((p) => p.ts === hoveredPoint.ts) ??
+						findNearestByTs(track.rows, hoveredPoint.ts),
+				}))
+				.filter((entry) => entry.point !== null)
+		: [];
 	const tipLabel = hoveredPoint ? tooltipFormat(hoveredPoint.value) : "";
+	const tipWidthChars = isMulti
+		? hoveredTracks.reduce(
+				(acc, entry) =>
+					Math.max(
+						acc,
+						`${entry.name} ${tooltipFormat(entry.point ? entry.point.value : Number.NaN)}`
+							.length,
+					),
+				19,
+			)
+		: tipLabel.length;
 	const tipHalf = Math.min(
 		boxSize.width / 2,
-		Math.max(86, Math.ceil(Math.max(19, tipLabel.length) * 3.8) + 18),
+		Math.max(86, Math.ceil(Math.max(19, tipWidthChars) * 3.8) + 18),
 	);
 
 	return (
@@ -803,7 +864,9 @@ export function TrendChart({
 					viewBox={`0 0 ${boxSize.width} ${boxSize.height}`}
 					className="detail-trend-svg"
 					role="img"
-					aria-label={`历史趋势，共 ${visibleRows.length} 个样本，峰值 ${tooltipFormat(visiblePeak)}`}
+					aria-label={`历史趋势，共 ${visibleRows.length} 个样本，峰值 ${tooltipFormat(visiblePeak)}${
+						isMulti ? `，${visibleTracks.length} 条曲线` : ""
+					}`}
 					data-zoomed={isZoomed ? "true" : "false"}
 					data-y-max={String(yMax)}
 					data-view-start={String(Math.round(viewStart))}
@@ -860,72 +923,67 @@ export function TrendChart({
 					))}
 
 					<g clipPath={`url(#${clipId})`}>
-						{visibleSegments.map((seg) => {
-							const pts = seg.map((p) => [xOf(p.ts), yOf(p.value)] as const);
-							let line = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-							for (let i = 1; i < pts.length; i++) {
-								const [x, y] = pts[i];
-								const [px, py] = pts[i - 1];
-								const mid = (px + x) / 2;
-								line += ` C${mid.toFixed(1)},${py.toFixed(1)} ${mid.toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
-							}
-							const firstX = pts[0][0];
-							const lastX = pts[pts.length - 1][0];
-							const single = pts.length === 1;
-							return (
-								<g key={seg[0].ts}>
-									{!single && (
-										<path
-											d={`${line} L${lastX.toFixed(1)},${bottomY.toFixed(1)} L${firstX.toFixed(1)},${bottomY.toFixed(1)}Z`}
-											fill={`url(#${gradId})`}
-										/>
-									)}
-									{!single && (
-										<path
-											d={line}
-											fill="none"
-											stroke="currentColor"
-											strokeWidth={2}
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										/>
-									)}
-									{single && (
-										<circle
-											cx={firstX}
-											cy={pts[0][1]}
-											r={3.5}
-											fill="currentColor"
-										/>
-									)}
-									{showEndpointDots && !single && (
-										<>
-											<circle
-												cx={firstX}
-												cy={pts[0][1]}
-												r={3}
-												fill="currentColor"
+						{visibleTracks.map((track, trackIndex) => {
+							const color = isMulti
+								? SERIES_COLORS[trackIndex % SERIES_COLORS.length]
+								: "currentColor";
+							return track.segments.map((seg) => {
+								const pts = seg.map((p) => [xOf(p.ts), yOf(p.value)] as const);
+								let line = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+								for (let i = 1; i < pts.length; i++) {
+									const [x, y] = pts[i];
+									const [px, py] = pts[i - 1];
+									const mid = (px + x) / 2;
+									line += ` C${mid.toFixed(1)},${py.toFixed(1)} ${mid.toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
+								}
+								const firstX = pts[0][0];
+								const lastX = pts[pts.length - 1][0];
+								const single = pts.length === 1;
+								return (
+									<g key={`${track.name}:${seg[0].ts}`}>
+										{!single && !isMulti && (
+											<path
+												d={`${line} L${lastX.toFixed(1)},${bottomY.toFixed(1)} L${firstX.toFixed(1)},${bottomY.toFixed(1)}Z`}
+												fill={`url(#${gradId})`}
 											/>
-											<circle
-												cx={lastX}
-												cy={pts[pts.length - 1][1]}
-												r={3}
-												fill="currentColor"
+										)}
+										{!single && (
+											<path
+												d={line}
+												fill="none"
+												stroke={color}
+												strokeWidth={2}
+												strokeLinecap="round"
+												strokeLinejoin="round"
 											/>
-										</>
-									)}
-									{showAllDots &&
-										pts.map(([px, py], i) => (
-											<circle
-												key={seg[i].ts}
-												cx={px}
-												cy={py}
-												r={2.5}
-												fill="currentColor"
-											/>
-										))}
-								</g>
-							);
+										)}
+										{single && (
+											<circle cx={firstX} cy={pts[0][1]} r={3.5} fill={color} />
+										)}
+										{track.showEndpointDots && !single && (
+											<>
+												<circle cx={firstX} cy={pts[0][1]} r={3} fill={color} />
+												<circle
+													cx={lastX}
+													cy={pts[pts.length - 1][1]}
+													r={3}
+													fill={color}
+												/>
+											</>
+										)}
+										{track.showAllDots &&
+											pts.map(([px, py], i) => (
+												<circle
+													key={seg[i].ts}
+													cx={px}
+													cy={py}
+													r={2.5}
+													fill={color}
+												/>
+											))}
+									</g>
+								);
+							});
 						})}
 
 						{hoveredPoint && (
@@ -939,12 +997,25 @@ export function TrendChart({
 									opacity=".55"
 									strokeDasharray="3 3"
 								/>
-								<circle
-									cx={hoveredX}
-									cy={hoveredY}
-									r={4.5}
-									className="trend-point-active"
-								/>
+								{isMulti
+									? hoveredTracks.map((entry) => (
+											<circle
+												key={entry.name}
+												cx={hoveredX}
+												cy={yOf(entry.point ? entry.point.value : 0)}
+												r={4.5}
+												className="trend-point-active"
+												style={{ color: entry.color }}
+											/>
+										))
+									: hoveredTracks[0]?.point && (
+											<circle
+												cx={hoveredX}
+												cy={hoveredY}
+												r={4.5}
+												className="trend-point-active"
+											/>
+										)}
 							</>
 						)}
 					</g>
@@ -957,10 +1028,34 @@ export function TrendChart({
 					>
 						{formatTime(hoveredPoint.ts)}
 						<br />
-						<b>{tipLabel}</b>
+						{isMulti ? (
+							hoveredTracks.map((entry) => (
+								<span className="trend-tip-row" key={entry.name}>
+									<i style={{ color: entry.color }} />
+									{entry.name}
+									<b>
+										{tooltipFormat(
+											entry.point ? entry.point.value : Number.NaN,
+										)}
+									</b>
+								</span>
+							))
+						) : (
+							<b>{tipLabel}</b>
+						)}
 					</output>
 				)}
 			</div>
+			{isMulti && (
+				<div className="detail-trend-legend">
+					{visibleTracks.map((track, i) => (
+						<span key={track.name || i}>
+							<i style={{ color: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+							{track.name}
+						</span>
+					))}
+				</div>
+			)}
 			<div className="detail-trend-foot">
 				{isZoomed ? (
 					<>

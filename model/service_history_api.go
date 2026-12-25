@@ -54,3 +54,17 @@ type ServerMetricsResponse struct {
 	Metric     string                   `json:"metric"`
 	DataPoints []ServerMetricsDataPoint `json:"data_points"`
 }
+
+// ServerMetricSeries 单个传感器的历史序列
+type ServerMetricSeries struct {
+	Name       string                   `json:"name"`
+	DataPoints []ServerMetricsDataPoint `json:"data_points"`
+}
+
+// ServerMetricSeriesResponse 多序列指标历史查询响应（如按传感器拆分的温度）
+type ServerMetricSeriesResponse struct {
+	ServerID   uint64               `json:"server_id"`
+	ServerName string               `json:"server_name,omitempty"`
+	Metric     string               `json:"metric"`
+	Series     []ServerMetricSeries `json:"series"`
+}

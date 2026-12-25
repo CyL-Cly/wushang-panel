@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { BellPlus, MonitorCog } from "lucide-react";
 import { useState } from "react";
-import { fetchMonitor, fetchServerMetrics } from "@/lib/nezha-api";
+import {
+	fetchMonitor,
+	fetchServerMetrics,
+	fetchServerTemperatures,
+} from "@/lib/nezha-api";
 import type {
 	MetricDataPoint,
 	MetricPeriod,
@@ -105,6 +109,21 @@ export function Detail({
 		staleTime: 60000,
 		retry: false,
 	});
+	// 温度按传感器拆分上报，叠加展示每个传感器的历史曲线；旧数据没有
+	// 分传感器序列时回退到聚合后的最大值曲线。
+	const temperatures = useQuery({
+		queryKey: ["detail-temperatures", m.id, period, admin],
+		queryFn: async () =>
+			(await fetchServerTemperatures(m.id, period)).data.series ?? [],
+		enabled: key === "temperature",
+		refetchInterval: 30000,
+		retry: false,
+	});
+	const sensorSeries = temperatures.data ?? [];
+	const temperaturesFallback =
+		key === "temperature" &&
+		temperatures.isSuccess &&
+		sensorSeries.length === 0;
 	const history = useQuery({
 		queryKey: ["detail", m.id, key, period, admin],
 		queryFn: async () =>
@@ -112,6 +131,7 @@ export function Detail({
 				? ((await fetchMonitor(m.id, period)).data ?? [])
 				: ((await fetchServerMetrics(m.id, key, period)).data.data_points ??
 					[]),
+		enabled: key !== "temperature" || temperaturesFallback,
 		refetchInterval: 30000,
 		retry: false,
 	});
@@ -127,6 +147,10 @@ export function Detail({
 		: key === "latency"
 			? []
 			: ((history.data ?? []) as MetricDataPoint[]);
+	const series =
+		key === "temperature" && sensorSeries.length
+			? sensorSeries.map((s) => ({ name: s.name, points: s.data_points ?? [] }))
+			: undefined;
 	const isCapacity = key === "memory" || key === "disk" || key === "swap";
 	const total =
 		(key === "memory"
@@ -172,7 +196,9 @@ export function Detail({
 		tcp_conn: s?.tcp_conn_count,
 		udp_conn: s?.udp_conn_count,
 		load1: s?.load_1,
-		temperature: s?.temperatures?.[0]?.Temperature,
+		temperature: s?.temperatures?.length
+			? Math.max(...s.temperatures.map((t) => t.Temperature))
+			: undefined,
 		gpu: s?.gpu?.[0],
 		latency: selected
 			? selected.avg_delay[selected.avg_delay.length - 1]
@@ -299,6 +325,7 @@ export function Detail({
 					<TrendChart
 						key={`${m.id}:${key}:${time}:${selected?.monitor_id ?? ""}`}
 						points={points}
+						series={series}
 						end={m.sample}
 						span={span}
 						rangeLabel={time}
@@ -307,13 +334,19 @@ export function Detail({
 						scaleMode={scaleMode}
 						total={total}
 						empty={
-							history.isPending
-								? "正在读取历史数据…"
-								: history.isError
-									? "历史数据暂不可用"
-									: key === "latency"
-										? "暂无延迟探测记录"
+							key === "temperature"
+								? temperatures.isPending
+									? "正在读取历史数据…"
+									: temperatures.isError
+										? "历史数据暂不可用"
 										: "该时段暂无采样"
+								: history.isPending
+									? "正在读取历史数据…"
+									: history.isError
+										? "历史数据暂不可用"
+										: key === "latency"
+											? "暂无延迟探测记录"
+											: "该时段暂无采样"
 						}
 					/>
 				</article>

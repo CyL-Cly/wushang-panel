@@ -171,6 +171,30 @@
 	gap: 8px;
 	min-height: 24px;
 }
+.app .detail-trend output .trend-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 3px;
+}
+.app .detail-trend output .trend-tip-row b {
+	margin-left: auto;
+	padding-left: 10px;
+	font-variant-numeric: tabular-nums;
+}
+.app .detail-trend-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	margin: 2px 0 6px;
+	font-size: 12px;
+	color: var(--sub);
+}
+.app .detail-trend-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
 .app .detail-trend-foot .trend-hint {
 	opacity: 0.78;
 }

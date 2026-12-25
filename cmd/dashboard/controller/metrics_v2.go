@@ -55,6 +55,7 @@ func recordState(lease model.StateStreamLease, clientID uint64, innerState model
 				UDPConnCount:   innerState.UdpConnCount,
 				ProcessCount:   innerState.ProcessCount,
 				Temperature:    maxTemp,
+				Sensors:        innerState.Temperatures,
 				Uptime:         innerState.Uptime,
 				GPU:            maxGPU,
 			}); err != nil {

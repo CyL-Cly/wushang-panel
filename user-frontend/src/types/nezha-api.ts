@@ -216,3 +216,20 @@ export interface ServerMetricsResponse {
 	success: boolean;
 	data: ServerMetricsData;
 }
+
+export interface ServerMetricSeries {
+	name: string;
+	data_points: MetricDataPoint[];
+}
+
+export interface ServerMetricSeriesData {
+	server_id: number;
+	server_name: string;
+	metric: string;
+	series: ServerMetricSeries[];
+}
+
+export interface ServerMetricSeriesResponse {
+	success: boolean;
+	data: ServerMetricSeriesData;
+}

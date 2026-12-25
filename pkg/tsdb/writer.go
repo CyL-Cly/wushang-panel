@@ -2,12 +2,15 @@ package tsdb
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
+
+	"github.com/CyL-Cly/wushang-panel/model"
 )
 
 type bufferedWriter struct {
@@ -113,6 +116,8 @@ const (
 	MetricServerTemperature    MetricType = "nezha_server_temperature"
 	MetricServerUptime         MetricType = "nezha_server_uptime"
 	MetricServerGPU            MetricType = "nezha_server_gpu"
+	// MetricServerSensorTemperature 按传感器拆分的温度，sensor 标签区分来源。
+	MetricServerSensorTemperature MetricType = "nezha_server_sensor_temperature"
 
 	// 服务监控指标
 	MetricServiceDelay  MetricType = "nezha_service_delay"
@@ -140,8 +145,10 @@ type ServerMetrics struct {
 	UDPConnCount         uint64
 	ProcessCount         uint64
 	Temperature          float64
-	Uptime               uint64
-	GPU                  float64
+	// Sensors 保留每个传感器的原始读数，用于多曲线叠加展示。
+	Sensors []model.SensorTemperature
+	Uptime  uint64
+	GPU     float64
 }
 
 // ServiceMetrics 服务监控指标数据
@@ -187,6 +194,7 @@ func (db *TSDB) WriteServerMetrics(m *ServerMetrics) error {
 	if !m.NoTemperature {
 		rows = append(rows, makeServerMetricRow(MetricServerTemperature, serverIDStr, ts, m.Temperature))
 	}
+	rows = append(rows, sensorTemperatureRows(m.Sensors, serverIDStr, ts)...)
 	if m.DiskRead != nil {
 		rows = append(rows, makeServerMetricRow(MetricServerDiskRead, serverIDStr, ts, *m.DiskRead))
 	}
@@ -256,6 +264,36 @@ func makeServiceMetricRow(metric MetricType, serviceID, serverID string, timesta
 	}
 }
 
+func makeSensorTemperatureRow(sensor, serverID string, timestamp int64, value float64) storage.MetricRow {
+	labels := []prompb.Label{
+		{Name: "__name__", Value: string(MetricServerSensorTemperature)},
+		{Name: "sensor", Value: sensor},
+		{Name: "server_id", Value: serverID},
+	}
+	return storage.MetricRow{
+		MetricNameRaw: storage.MarshalMetricNameRaw(nil, labels),
+		Timestamp:     timestamp,
+		Value:         value,
+	}
+}
+
+// sensorTemperatureRows writes one series per sensor so the dashboard can
+// overlay them. Unnamed or non-finite readings are dropped: an empty sensor
+// label would collapse every source into a single indistinguishable series.
+func sensorTemperatureRows(sensors []model.SensorTemperature, serverID string, timestamp int64) []storage.MetricRow {
+	if len(sensors) == 0 {
+		return nil
+	}
+	rows := make([]storage.MetricRow, 0, len(sensors))
+	for _, sensor := range sensors {
+		if sensor.Name == "" || math.IsNaN(sensor.Temperature) || math.IsInf(sensor.Temperature, 0) {
+			continue
+		}
+		rows = append(rows, makeSensorTemperatureRow(sensor.Name, serverID, timestamp, sensor.Temperature))
+	}
+	return rows
+}
+
 func (db *TSDB) WriteBatchServerMetrics(metrics []*ServerMetrics) error {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
@@ -286,6 +324,7 @@ func (db *TSDB) WriteBatchServerMetrics(metrics []*ServerMetrics) error {
 			makeServerMetricRow(MetricServerUptime, serverIDStr, ts, float64(m.Uptime)),
 			makeServerMetricRow(MetricServerGPU, serverIDStr, ts, m.GPU),
 		)
+		rows = append(rows, sensorTemperatureRows(m.Sensors, serverIDStr, ts)...)
 	}
 
 	if db.writer != nil {
