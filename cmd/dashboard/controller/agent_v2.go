@@ -159,6 +159,7 @@ func (g *registry) closeUpgradeLocked(id uint64) {
 func (g *registry) revoke(id uint64) {
 	g.Lock()
 	defer g.Unlock()
+	clearAgentUpgradeDiagnostics(id)
 	g.closeUpgradeLocked(id)
 	if s := g.nodes[id]; s != nil {
 		delete(g.nodes, id)
@@ -168,6 +169,7 @@ func (g *registry) revoke(id uint64) {
 func CloseGateway() {
 	gateway.Lock()
 	defer gateway.Unlock()
+	upgradeDiags.clearAll()
 	for _, s := range gateway.nodes {
 		s.conn.Close()
 	}
@@ -401,6 +403,7 @@ func connect(c *gin.Context) {
 			return
 		}
 	}
+	clearAgentUpgradeDiagnostics(id)
 	gateway.closeUpgradeLocked(id)
 	if old := gateway.nodes[id]; old != nil {
 		old.conn.Close()

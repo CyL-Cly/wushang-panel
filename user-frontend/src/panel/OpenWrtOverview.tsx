@@ -15,6 +15,8 @@ import {
 import { type ReactNode, useState } from "react";
 import {
 	bandLabel,
+	clientDisplayName,
+	connectionMedium,
 	DASH,
 	formatSignal,
 	percentOf,
@@ -30,7 +32,7 @@ import type {
 export const pct = (v?: number | null) =>
 	v == null ? DASH : Math.round(v) + "%";
 const decimal = (n: number) => Number(n.toPrecision(3)).toString();
-export function rate(bytes?: number) {
+export function rate(bytes?: number | null) {
 	if (bytes == null) return DASH;
 	const bits = bytes * 8;
 	const index = bits >= 1e9 ? 3 : bits >= 1e6 ? 2 : bits >= 1e3 ? 1 : 0;
@@ -40,7 +42,7 @@ export function rate(bytes?: number) {
 		["bit/s", "kbit/s", "Mbit/s", "Gbit/s"][index]
 	);
 }
-export function size(bytes?: number) {
+export function size(bytes?: number | null) {
 	if (bytes == null) return DASH;
 	const index =
 		bytes >= 2 ** 30 ? 3 : bytes >= 2 ** 20 ? 2 : bytes >= 1024 ? 1 : 0;
@@ -48,7 +50,7 @@ export function size(bytes?: number) {
 		decimal(bytes / 1024 ** index) + " " + ["B", "KiB", "MiB", "GiB"][index]
 	);
 }
-export function elapsed(seconds?: number) {
+export function elapsed(seconds?: number | null) {
 	if (seconds == null) return DASH;
 	const n = Math.max(0, Math.floor(seconds));
 	return n >= 86400
@@ -325,13 +327,16 @@ export function NetworkPath({
 	}));
 	if (ports.length) {
 		const wired = clients.filter((c) => c.kind === "wired");
+		const hasBridged = clients.some(
+			(c) => c.kind === "wired" && connectionMedium(c).ambiguous,
+		);
 		branches.push({
 			id: "wired",
 			height: Math.max(88, ports.length * 72),
 			live: ports.some((p) => p.tx_rate || p.rx_rate),
 			label: (
 				<>
-					<span>有线</span>
+					<span>{hasBridged ? "有线 / 桥接" : "有线"}</span>
 					<strong>{wired.length} 台设备</strong>↓{" "}
 					{rate(ports.reduce((v, p) => v + (p.tx_rate ?? 0), 0))}
 				</>
@@ -345,7 +350,8 @@ export function NetworkPath({
 						<>
 							<strong>
 								{p.name}
-								{(c || p.peer) && " · " + (c?.name || c?.mac || p.peer)}
+								{(c || p.peer) &&
+									` · ${c ? clientDisplayName(c) : p.peer}`}
 							</strong>
 							<span>{link(p)}</span>↓ {rate(p.tx_rate ?? 0)} ↑{" "}
 							{rate(p.rx_rate ?? 0)}

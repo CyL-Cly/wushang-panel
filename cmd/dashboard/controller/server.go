@@ -282,9 +282,9 @@ func getServerMetrics(c *gin.Context) (*model.ServerMetricsResponse, error) {
 		return nil, err
 	}
 
-	response.DataPoints = points
+	response.DataPoints = prepareMetricPoints(points, metricName, metricsMaxPoints(c))
 
-	return response, nil
+	return nil, serveETagJSON(c, response, metricsCacheControl)
 }
 
 // Get server temperature history per sensor
@@ -341,7 +341,11 @@ func getServerTemperatures(c *gin.Context) (*model.ServerMetricSeriesResponse, e
 		return nil, err
 	}
 
+	maxPoints := metricsMaxPoints(c)
+	for i := range series {
+		series[i].DataPoints = prepareMetricPoints(series[i].DataPoints, "temperature", maxPoints)
+	}
 	response.Series = series
 
-	return response, nil
+	return nil, serveETagJSON(c, response, metricsCacheControl)
 }

@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { getCsrfToken } from "@/lib/nezha-api";
 import { Modal } from "./controls";
+import {
+	clientDisplayName,
+	connectionMedium,
+	isUnnamedClient,
+} from "./openwrt-format";
 import type { OpenWrtClient, OpenWrtDashboardData } from "./openwrt-types";
 import "./openwrt-wake.css";
 
@@ -76,7 +81,13 @@ export function useWakeTargets(serverId: number) {
 				disabled={saved || !list}
 				onClick={() => {
 					close?.();
-					setDraft({ id: 0, name: client.name, mac: client.mac });
+					setDraft({
+						id: 0,
+						name: isUnnamedClient(client)
+							? clientDisplayName(client)
+							: client.name,
+						mac: client.mac,
+					});
 				}}
 			>
 				{saved ? "已加入" : "加入快捷开机"}
@@ -189,22 +200,32 @@ function Editor({ wake, clients }: { wake: Wake; clients: OpenWrtClient[] }) {
 						<div className="wol-choices">
 							{choices.map((c) => {
 								const added = items.some((t) => t.mac === c.mac);
+								const medium = connectionMedium(c);
 								return (
 									<button
 										key={c.mac}
 										disabled={added}
 										type="button"
 										aria-pressed={draft.mac === c.mac}
+										title={medium.ambiguous ? medium.hint : undefined}
 										onClick={() =>
-											setDraft({ ...draft, mac: c.mac, name: c.name })
+											setDraft({
+												...draft,
+												mac: c.mac,
+												name: isUnnamedClient(c)
+													? clientDisplayName(c)
+													: c.name,
+											})
 										}
 									>
-										<strong>{c.name || "未命名设备"}</strong>
+										<strong>{clientDisplayName(c)}</strong>
 										<span>
 											{added
 												? "已加入"
-												: c.connection ||
-													(c.kind === "wired" ? "有线" : "无线")}
+												: medium.ambiguous
+													? medium.label
+													: c.connection ||
+														(c.kind === "wired" ? "有线" : "无线")}
 										</span>
 										<small>
 											{c.mac} · {c.ip || "未知 IP"}
@@ -358,7 +379,10 @@ function WakeRow({
 	return (
 		<li>
 			<div className="wol-id">
-				<strong>{target.name || client?.name || "未命名设备"}</strong>
+				<strong>
+					{target.name ||
+						(client ? clientDisplayName(client) : "未命名设备")}
+				</strong>
 				<span className="owrt-muted">
 					{target.mac} · {client?.ip || "未知 IP"}
 				</span>

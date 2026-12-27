@@ -38,6 +38,9 @@ func loadSQLiteAggregateHistory(from, to time.Time) ([]model.ServiceHistory, err
 	if DB == nil {
 		return nil, nil
 	}
+	if !DB.Migrator().HasTable(&model.ServiceHistory{}) {
+		return nil, nil
+	}
 	var rows []model.ServiceHistory
 	err := DB.Where("created_at >= ? AND created_at < ? AND server_id = 0", from, to).
 		Order("created_at").Find(&rows).Error

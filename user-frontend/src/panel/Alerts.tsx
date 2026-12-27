@@ -127,6 +127,46 @@ const status: Record<string, string> = {
 	sent: "已发送",
 	closed: "规则或目标已移除",
 };
+
+const emptyHints: Record<string, string> = {
+	当前异常: "暂无当前异常 · 受监控节点运行正常",
+	告警规则: "暂无告警规则 · 点击「新建规则」配置",
+	历史告警: "暂无历史告警记录",
+	通知记录: "暂无通知记录",
+};
+
+function AlertEmptyState({ tab, loading }: { tab: string; loading: boolean }) {
+	const [expanded, setExpanded] = useState(false);
+	if (loading) {
+		return (
+			<div className="empty-strip alerts-empty-strip" role="status">
+				<i className="empty-dot" aria-hidden="true" />
+				<span className="empty-strip-msg">{`正在加载${tab}…`}</span>
+			</div>
+		);
+	}
+	return (
+		<div className="alerts-empty-compact">
+			<div className="empty-strip alerts-empty-strip" role="status">
+				<i className="empty-dot" aria-hidden="true" />
+				<span className="empty-strip-msg">{emptyHints[tab] ?? `暂无${tab}`}</span>
+				<button
+					type="button"
+					className="link empty-strip-toggle"
+					aria-expanded={expanded}
+					onClick={() => setExpanded((v) => !v)}
+				>
+					{expanded ? "收起" : "展开视图"}
+				</button>
+			</div>
+			{expanded && (
+				<div className="panel alerts-empty-expanded">
+					<p className="empty">{`暂无${tab}`}</p>
+				</div>
+			)}
+		</div>
+	);
+}
 export function Alerts({
 	machines,
 	now,
@@ -357,9 +397,11 @@ export function Alerts({
 							);
 						})}
 				{!(tab === alertTabs[1] ? rules.data?.length : list.length) && (
-					<p className="empty">
-						{rules.isLoading || events.isLoading ? "加载中…" : `暂无${tab}`}
-					</p>
+					<AlertEmptyState
+						key={tab}
+						tab={tab}
+						loading={rules.isLoading || events.isLoading}
+					/>
 				)}
 			</div>
 			{legacy && (

@@ -71,7 +71,7 @@ function Header() {
 	const customLogo = window.CustomLogo || "/logo.svg";
 
 	// @ts-expect-error CustomDesc is a global variable
-	const customDesc = window.CustomDesc || t("nezha");
+	const customDesc = window.CustomDesc || "Wushang";
 
 	const customMobileBackgroundImage =
 		window.CustomMobileBackgroundImage !== ""
@@ -92,7 +92,7 @@ function Header() {
 	}, [customLogo]);
 
 	useEffect(() => {
-		document.title = siteName || "哪吒监控 Nezha Monitoring";
+		document.title = siteName || "Wushang";
 	}, [siteName]);
 
 	const handleBackgroundToggle = () => {
@@ -136,7 +136,7 @@ function Header() {
 					{isLoading ? (
 						<Skeleton className="h-6 w-20 rounded-[5px] bg-muted-foreground/10 animate-none" />
 					) : (
-						siteName || "NEZHA"
+						siteName || "Wushang"
 					)}
 					<Separator
 						orientation="vertical"

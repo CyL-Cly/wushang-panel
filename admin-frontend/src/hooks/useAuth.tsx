@@ -21,6 +21,29 @@ const AuthContext = createContext<AuthContextProps>({
 // client-side; default unknown roles to a non-admin value instead.
 const NON_ADMIN_ROLE = 1
 const LOGOUT_TIMEOUT_MS = 10_000
+
+type LogoutAttemptResult = "success" | "unauthorized" | "csrf" | "failed"
+
+function postLogout(signal: AbortSignal): Promise<LogoutAttemptResult> {
+    return fetch("/api/v2/logout", {
+        method: "POST",
+        headers: csrfHeaders(FetcherMethod.POST, "/api/v2/logout"),
+        keepalive: true,
+        signal,
+    }).then(
+        (response) => {
+            if (response.ok) return "success"
+            if (response.status === 401) return "unauthorized"
+            if (response.status === 403) return "csrf"
+            return "failed"
+        },
+        () => "failed",
+    )
+}
+
+function clearCSRFCookie() {
+    document.cookie = "nz-csrf=; Max-Age=0; Path=/"
+}
 function normalizeRole(role: unknown): number {
     return typeof role === "number" && Number.isFinite(role) ? role : NON_ADMIN_ROLE
 }
@@ -95,28 +118,51 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
     }, [navigate, setProfile])
 
+    // Logout contract aligned with backend POST /api/v2/logout middleware chain
+    // (sessionOnlyMiddleware -> csrfMiddleware -> logoutSession):
+    // - 2xx: server revoked JWTSession and cleared HttpOnly session cookie.
+    // - 401: session is already invalid/expired/revoked server-side. Keeping
+    //   local profile would leave the UI stuck "logged in" with every API call
+    //   failing, so clear local auth state and go to login just like 2xx.
+    // - 403: sessionOnlyMiddleware already PASSED (session still valid on the
+    //   server); only the double-submit CSRF pair failed (e.g. session-lifetime
+    //   nz-csrf lost while persistent nz-jwt remains, or secret rotated).
+    //   Clear nz-csrf (never auth), do a safe GET so csrfMiddleware re-mints a
+    //   signed nz-csrf, and retry logout once. Only surface LogoutFailed if
+    //   revocation still isn't confirmed — clearing profile while HttpOnly
+    //   nz-jwt stays valid would pretend a logout that a refresh undoes.
     const logout = useCallback(async () => {
         const controller = new AbortController()
         const timeout = window.setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS)
         try {
-            const response = await fetch("/api/v2/logout", {
-                method: "POST",
-                headers: csrfHeaders(FetcherMethod.POST, "/api/v2/logout"),
-                keepalive: true,
-                signal: controller.signal,
-            })
-            if (!response.ok) throw new Error(`Logout failed (${response.status})`)
-        } catch {
+            let result = await postLogout(controller.signal)
+            if (result === "csrf" && !controller.signal.aborted) {
+                clearCSRFCookie()
+                await fetch("/api/v1/profile", {
+                    method: "GET",
+                    cache: "no-store",
+                    signal: controller.signal,
+                }).then(
+                    () => undefined,
+                    () => undefined,
+                )
+                if (!controller.signal.aborted) {
+                    result = await postLogout(controller.signal)
+                }
+            }
+
+            if (result === "success" || result === "unauthorized") {
+                authEpoch.current++
+                clearCSRFCookie()
+                setProfile(undefined)
+                setLoading(false)
+                navigate("/dashboard/login", { replace: true })
+                return
+            }
             toast(t("LogoutFailed", { defaultValue: "注销失败，请稍后重试" }))
-            return
         } finally {
             window.clearTimeout(timeout)
         }
-        authEpoch.current++
-        document.cookie = "nz-csrf=; Max-Age=0; Path=/"
-        setProfile(undefined)
-        setLoading(false)
-        navigate("/dashboard/login", { replace: true })
     }, [navigate, setProfile, t])
 
     const value = useMemo(

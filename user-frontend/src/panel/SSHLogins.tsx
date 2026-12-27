@@ -46,6 +46,7 @@ export function SSHLogins({ id, close }: { id: number; close: () => void }) {
 	const [draft, setDraft] = useState<Settings>();
 	const [page, setPage] = useState(1);
 	const [away, setAway] = useState(false);
+	const [expandEmpty, setExpandEmpty] = useState(false);
 	const logins = useQuery({
 		queryKey: [base, page, away],
 		queryFn: () => request<Result>(`${base}?page=${page}&away=${away}`),
@@ -181,8 +182,8 @@ export function SSHLogins({ id, close }: { id: number; close: () => void }) {
 								只看异地
 							</label>
 						</div>
-						<div className="access-table">
-							{data.rows.length ? (
+						{data.rows.length ? (
+							<div className="access-table">
 								<table>
 									<thead>
 										<tr>
@@ -221,10 +222,34 @@ export function SSHLogins({ id, close }: { id: number; close: () => void }) {
 										))}
 									</tbody>
 								</table>
-							) : (
-								<p>{away ? "暂无异地登录记录" : "暂无登录记录"}</p>
-							)}
-						</div>
+							</div>
+						) : (
+							<div className="ssh-empty-compact">
+								<div className="empty-strip" role="status">
+									<i className="empty-dot" aria-hidden="true" />
+									<span className="empty-strip-msg">
+										{away
+											? "暂无异地登录记录"
+											: s.enabled
+												? "暂无登录记录 · 开启采集后在此显示"
+												: "暂无登录记录 · 采集未开启"}
+									</span>
+									<button
+										type="button"
+										className="link empty-strip-toggle"
+										aria-expanded={expandEmpty}
+										onClick={() => setExpandEmpty((v) => !v)}
+									>
+										{expandEmpty ? "收起" : "展开"}
+									</button>
+								</div>
+								{expandEmpty && (
+									<div className="access-table">
+										<p>{away ? "暂无异地登录记录" : "暂无登录记录"}</p>
+									</div>
+								)}
+							</div>
+						)}
 						{(page > 1 || data.more) && (
 							<div className="row">
 								<button disabled={page === 1} onClick={() => setPage(page - 1)}>

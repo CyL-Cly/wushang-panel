@@ -26,7 +26,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
-import { fetchLoginUser, fetchServerGroup } from "@/lib/nezha-api";
+import { fetchLoginUser, fetchServerGroup, fetchService } from "@/lib/nezha-api";
 import { checkMyWeb } from "../../../frontend-shared/myweb";
 import { request } from "./api";
 import { flip, Modal, Tabs, Toggle } from "./controls";
@@ -142,6 +142,17 @@ export default function Panel({
 		refetchInterval: 5000,
 		retry: false,
 	});
+	const { data: serviceData } = useQuery({
+		queryKey: ["service"],
+		queryFn: fetchService,
+		refetchInterval: 60000,
+		retry: false,
+	});
+	const hasServiceContent =
+		Object.keys(serviceData?.data?.services ?? {}).length > 0 ||
+		Object.values(serviceData?.data?.cycle_transfer_stats ?? {}).some(
+			(stat) => stat && Object.keys(stat.server_name ?? {}).length > 0,
+		);
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
 		const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -272,21 +283,29 @@ export default function Panel({
 		},
 		[image],
 	);
-	const nav = pages.slice(0, admin ? 5 : 2).map((label, i) => {
-		if (i === 3 && !privileged) return null;
-		const Icon = icons[i];
-		return (
-			<button
-				key={label}
-				aria-label={label}
-				className={`navbtn ${i === (page === 5 ? 0 : page) ? "current" : ""}`}
-				onClick={() => go(i)}
-			>
-				<Icon />
-				<span>{label}</span>
-			</button>
-		);
-	});
+	const nav = pages
+		.slice(0, admin ? 5 : 2)
+		.map((_, i) => i)
+		.filter((i) => {
+			if (i === 1) return hasServiceContent || page === 1;
+			if (i === 3 && !privileged) return false;
+			return true;
+		})
+		.map((i) => {
+			const label = pages[i];
+			const Icon = icons[i];
+			return (
+				<button
+					key={label}
+					aria-label={label}
+					className={`navbtn ${i === (page === 5 ? 0 : page) ? "current" : ""}`}
+					onClick={() => go(i)}
+				>
+					<Icon />
+					<span>{label}</span>
+				</button>
+			);
+		});
 	const appearance = () => show("外观设置");
 	return (
 		<div
@@ -423,9 +442,10 @@ export default function Panel({
 						)}
 
 						{page === 1 && (
-							<div className="panel item">
-								<ServiceTracker serverList={lastData?.servers || []} />
-							</div>
+							<ServiceTracker
+								serverList={lastData?.servers || []}
+								manageHref={privileged ? "/dashboard/service" : undefined}
+							/>
 						)}
 						{page === 2 && admin && (
 							<Alerts

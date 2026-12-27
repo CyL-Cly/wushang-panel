@@ -77,7 +77,14 @@ func TestAgentUpdateRequest(t *testing.T) {
 
 func TestCheckAllAgentUpdatesStreamsResults(t *testing.T) {
 	defer setupJWTSessionTest(t)()
-	require.NoError(t, singleton.DB.AutoMigrate(&model.Server{}))
+	// Plain sqlite ":memory:" databases are per-connection. This test queries the
+	// DB concurrently (WebSocket sessionStillValid vs runUpdateBatch goroutines),
+	// so pin the pool to one connection; otherwise new pool connections get empty
+	// databases and fail with "no such table: jwt_sessions" / "devices".
+	sqlDB, err := singleton.DB.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	require.NoError(t, singleton.DB.AutoMigrate(&model.Server{}, &model.Device{}))
 	singleton.Conf.JWTSecretKey = jwtSessionTestMasterKey
 	originalServers := singleton.ServerShared
 	servers := singleton.NewServerClass()

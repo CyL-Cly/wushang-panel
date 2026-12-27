@@ -16,10 +16,12 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/ory/graceful"
+	"gorm.io/gorm"
 
 	"github.com/CyL-Cly/wushang-panel/cmd/dashboard/controller"
 	"github.com/CyL-Cly/wushang-panel/model"
@@ -115,6 +117,57 @@ func initIDCodec() error {
 	return idcodec.Init([]byte(singleton.Conf.JWTSecretKey))
 }
 
+// checkpointSQLiteOnShutdown 在后台写者排空后执行 TRUNCATE checkpoint，将
+// sqlite.db-wal 内容回写并截断 WAL。放在独立 goroutine 并设硬超时，避免慢读者
+// 或残留后台写事务把进程退出卡死（busy_timeout 可达 10s，长于优雅停机预算）。
+func checkpointSQLiteOnShutdown(db *gorm.DB) error {
+	if db == nil {
+		return nil
+	}
+	const timeout = 3 * time.Second
+	done := make(chan error, 1)
+	go func() {
+		done <- singleton.CheckpointSQLite(db, "TRUNCATE")
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("WAL TRUNCATE checkpoint timed out after %s: %w", timeout, context.DeadlineExceeded)
+	}
+}
+
+// startPeriodicWALCheckpoint 按 interval 周期执行非阻塞 PASSIVE checkpoint。
+// ctx 取消后 goroutine 退出并关闭返回的 done channel；PASSIVE 不等待慢读者，
+// 不会在读写高峰期阻塞业务请求。interval <= 0 时回退到 5 分钟。
+func startPeriodicWALCheckpoint(ctx context.Context, db *gorm.DB, interval time.Duration) <-chan struct{} {
+	done := make(chan struct{})
+	if interval <= 0 {
+		interval = 5 * time.Minute
+	}
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if db == nil {
+					continue
+				}
+				if err := singleton.CheckpointSQLite(db, "PASSIVE"); err != nil {
+					log.Printf("NEZHA>> Periodic WAL PASSIVE checkpoint failed: %v", err)
+				}
+			}
+		}
+	}()
+	return done
+}
+
 func main() {
 	flag.BoolVar(&dashboardCliParam.Version, "v", false, "查看当前版本号")
 	flag.StringVar(&dashboardCliParam.ConfigFile, "c", "data-v2/config.yaml", "配置文件路径")
@@ -202,6 +255,21 @@ func main() {
 		}
 	})
 
+	walCheckpointCtx, cancelWALCheckpoint := context.WithCancel(context.Background())
+	walCheckpointDone := startPeriodicWALCheckpoint(walCheckpointCtx, singleton.DB, 5*time.Minute)
+	var stopWALCheckpointOnce sync.Once
+	stopPeriodicWALCheckpoint := func() {
+		stopWALCheckpointOnce.Do(func() {
+			cancelWALCheckpoint()
+			select {
+			case <-walCheckpointDone:
+			case <-time.After(3 * time.Second):
+				log.Printf("NEZHA>> Periodic WAL checkpoint stop timed out")
+			}
+		})
+	}
+	defer stopPeriodicWALCheckpoint()
+
 	muxHandler := controller.ServeWeb(frontendDist)
 	controller.InitUpgrader()
 	muxServerHTTP := newDashboardHTTPServer(muxHandler)
@@ -238,7 +306,24 @@ func main() {
 		return <-errChan
 	}, func(c context.Context) error {
 		log.Println("NEZHA>> Graceful::START")
+		// 先停止并等待周期 PASSIVE checkpoint 退出，确保不会在后台写者排空或
+		// 最终 TRUNCATE checkpoint 期间再发起新的 checkpoint。
+		stopPeriodicWALCheckpoint()
 		controller.CloseGateway()
+		if singleton.CronShared != nil {
+			// Stop cron DB writers (online sweep, prune, monitor cleanup) and wait for
+			// in-flight jobs to finish, bounded by the graceful shutdown context.
+			cronDone := make(chan struct{})
+			go func() {
+				singleton.CronShared.Close()
+				close(cronDone)
+			}()
+			select {
+			case <-cronDone:
+			case <-c.Done():
+				log.Printf("NEZHA>> Graceful cron drain interrupted: %v", c.Err())
+			}
+		}
 		singleton.RecordTransferHourlyUsage()
 		singleton.CloseTSDB()
 		log.Println("NEZHA>> Graceful::END")
@@ -246,7 +331,12 @@ func main() {
 		if muxServerHTTPS != nil {
 			err = muxServerHTTPS.Shutdown(c)
 		}
-		return errors.Join(muxServerHTTP.Shutdown(c), utils.IfOr(err != nil, utils.NewWrapError(errHTTPS, err), nil))
+		httpErr := muxServerHTTP.Shutdown(c)
+		// HTTP/WS 与 cron 写者已停止（或超时）后再 checkpoint；失败仅记录日志，不影响退出。
+		if ckErr := checkpointSQLiteOnShutdown(singleton.DB); ckErr != nil {
+			log.Printf("NEZHA>> Graceful WAL checkpoint failed: %v", ckErr)
+		}
+		return errors.Join(httpErr, utils.IfOr(err != nil, utils.NewWrapError(errHTTPS, err), nil))
 	}); err != nil {
 		log.Printf("NEZHA>> ERROR: %v", err)
 		var wrapError *utils.WrapError

@@ -62,7 +62,7 @@ func TestAccessControlAndReporting(t *testing.T) {
 	require.NoError(t, persistAccess(db, 1, report))
 	data := req("?region=美&ip=8.8", "", false)
 	require.Equal(t, 200, data.Code)
-	require.JSONEq(t, `{"data":{"unique":2,"visits":16,"total":1,"pending":1,"rows":[{"ip":"8.8.8.8","visits":11,"first_seen":1,"last_seen":2,"region":"美国"}]}}`, data.Body.String())
+	require.JSONEq(t, `{"data":{"unique":2,"visits":16,"total":1,"pending":1,"rows":[{"ip":"8.8.8.8","visits":11,"first_seen":1,"last_seen":2,"region":"美国","region_kind":"foreign"}]}}`, data.Body.String())
 	require.Equal(t, 200, req("/settings", `{"enabled":false,"offline":false}`, true).Code)
 	require.Error(t, persistAccess(db, 1, report))
 	require.Contains(t, req("", "", false).Body.String(), `"unique":2`)

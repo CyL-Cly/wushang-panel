@@ -21,16 +21,21 @@ export enum FetcherMethod {
     DELETE = "DELETE",
 }
 
+// lastestRefreshTokenAt is the timestamp of the last CONFIRMED server-side
+// refresh success. Failed attempts never advance it; they only bump the
+// failure counter and failure timestamp that drive exponential backoff.
 let lastestRefreshTokenAt = 0
+let lastRefreshFailedAt = 0
 let sessionExpiresAt = 0
 let refreshFailures = 0
 let refreshInFlight = false
 
 // Renew ahead of the server-side expiry instead of on a fixed hourly cadence,
 // and never let one failed attempt silence renewal for an hour.
-const REFRESH_LEAD_MS = 10 * 60 * 1000
-const REFRESH_MIN_RETRY_MS = 60 * 1000
-const REFRESH_MAX_RETRY_MS = 15 * 60 * 1000
+export const REFRESH_LEAD_MS = 10 * 60 * 1000
+export const REFRESH_MIN_RETRY_MS = 30 * 1000
+export const REFRESH_MAX_RETRY_MS = 5 * 60 * 1000
+export const REFRESH_TIMEOUT_MS = 15 * 1000
 const REFRESH_FALLBACK_INTERVAL_MS = 60 * 60 * 1000
 
 const csrfCookieName = "nz-csrf"
@@ -51,8 +56,19 @@ export function noteSessionExpiry(expire: unknown) {
 
 function shouldRefresh(now: number): boolean {
     if (refreshInFlight) return false
-    // A failed attempt only delays the next try by an exponential backoff.
-    if (now - lastestRefreshTokenAt < refreshRetryDelay()) return false
+    if (refreshFailures > 0) {
+        // Retry mode: retry once exponential backoff elapses, regardless of
+        // whether we are still outside the pre-expiry lead window (the failed
+        // attempt already brought us into renewal territory). Once the known
+        // session expiry has passed, jwtMiddleware rejects refresh anyway.
+        if (sessionExpiresAt > 0 && now >= sessionExpiresAt) return false
+        return now - lastRefreshFailedAt >= refreshRetryDelay()
+    }
+    // Minimum spacing after a confirmed success so a response without expire
+    // cannot cause back-to-back refresh requests on every API call.
+    if (lastestRefreshTokenAt > 0 && now - lastestRefreshTokenAt < REFRESH_MIN_RETRY_MS) {
+        return false
+    }
     if (sessionExpiresAt > 0) return now >= sessionExpiresAt - REFRESH_LEAD_MS
     return now - lastestRefreshTokenAt >= REFRESH_FALLBACK_INTERVAL_MS
 }
@@ -130,9 +146,11 @@ export async function fetcher<T>(method: FetcherMethod, path: string, data?: any
 }
 
 // Refresh route is POST behind the CSRF gate. Defer until an nz-csrf cookie is
-// available: firing without the header would only 403. The throttle timestamp is
-// recorded per attempt and a failure only schedules an exponential backoff, so a
-// transient error can no longer strand an active session until it expires.
+// available: firing without the header would only 403. Throttle timestamps only
+// advance on confirmed server success (response.ok AND success !== false, since
+// backend unauthorized() answers HTTP 200 with success:false). Failures schedule
+// a capped exponential backoff, and hung requests abort after REFRESH_TIMEOUT_MS
+// so refreshInFlight can never wedge auto-renewal for the page lifetime.
 function triggerAutoRefresh() {
     if (!document.cookie) return
     if (!readCookie(csrfCookieName)) return
@@ -140,26 +158,33 @@ function triggerAutoRefresh() {
     if (!shouldRefresh(now)) return
 
     refreshInFlight = true
-    lastestRefreshTokenAt = now
     ;(async () => {
+        const controller = new AbortController()
+        const timer = window.setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS)
         try {
             const response = await fetch("/api/v1/refresh-token", {
                 method: "POST",
+                cache: "no-store",
+                signal: controller.signal,
                 headers: csrfHeaders(FetcherMethod.POST, "/api/v1/refresh-token"),
             })
             if (!response.ok) throw new Error(`refresh failed (${response.status})`)
             const text = await response.text()
             if (text !== "") {
                 const parsed = JSON.parse(text) as CommonResponse<{ expire?: string }>
-                if (!parsed.success) throw new Error(parsed.error || "refresh failed")
+                if (!parsed || parsed.success !== true) {
+                    throw new Error(parsed?.error || "refresh failed")
+                }
                 noteSessionExpiry(parsed.data?.expire)
             }
+            lastestRefreshTokenAt = Date.now()
             refreshFailures = 0
         } catch {
             refreshFailures += 1
+            lastRefreshFailedAt = Date.now()
         } finally {
+            window.clearTimeout(timer)
             refreshInFlight = false
-            lastestRefreshTokenAt = Date.now()
         }
     })()
 }

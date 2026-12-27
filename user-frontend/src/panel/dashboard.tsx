@@ -2,6 +2,7 @@ import {
 	Activity,
 	ArrowDown,
 	ArrowUp,
+	ArrowUpDown,
 	BellRing,
 	CalendarDays,
 	ChartNoAxesCombined,
@@ -17,10 +18,35 @@ import {
 	Search,
 	SlidersHorizontal,
 	TriangleAlert,
+	X,
 } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useId, useState } from "react";
-import { displayFields, type Machine } from "./data";
-import { LoadingServers, ServerGrid } from "./ServerGrid";
+import {
+	lazy,
+	memo,
+	Suspense,
+	useContext,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
+import { WebSocketContext } from "@/context/websocket-context";
+import type { NezhaServer } from "@/types/nezha-api";
+import { displayFields, type Machine, stamp } from "./data";
+import {
+	detectPlatform,
+	formatOfflineDuration,
+	LoadingServers,
+	loadSortKey,
+	type PlatformKind,
+	parseLastActive,
+	platforms,
+	ServerGrid,
+	type SortKey,
+	saveSortKey,
+	sortMachines,
+	sortOptions,
+} from "./ServerGrid";
 
 const Wave = memo(function Wave({
 	sample,
@@ -264,11 +290,101 @@ export function Flag({ m }: { m: Machine }) {
 		<HardDrive size={18} className="blue" />
 	);
 }
-export function Status({ m }: { m: Machine }) {
+type MachineMeta = {
+	last_active?: unknown;
+	public_note?: string | null;
+	note?: string | null;
+	tags?: string[] | string | null;
+	tag?: string | string[] | null;
+	platform?: string | null;
+};
+
+function noteStrings(value: unknown, depth = 0): string[] {
+	if (depth > 4) return [];
+	if (typeof value === "string") {
+		const text = value.trim();
+		if (!text) return [];
+		if (text.startsWith("{") || text.startsWith("[")) {
+			try {
+				return noteStrings(JSON.parse(text), depth + 1);
+			} catch {
+				return [text];
+			}
+		}
+		return [text];
+	}
+	if (Array.isArray(value))
+		return value.flatMap((item) => noteStrings(item, depth + 1));
+	if (value && typeof value === "object")
+		return Object.values(value).flatMap((item) => noteStrings(item, depth + 1));
+	return [];
+}
+
+function machineHaystack(
+	m: Machine,
+	server: NezhaServer | undefined,
+	kind: PlatformKind | null,
+): string {
+	const meta = m as MachineMeta;
+	return [
+		m.name,
+		m.os,
+		m.chip,
+		kind ?? "",
+		(m.groups ?? []).join(" "),
+		meta.platform ?? "",
+		server?.host?.platform ?? "",
+		...noteStrings(meta.note),
+		...noteStrings(meta.tag),
+		...noteStrings(meta.tags),
+		...noteStrings(meta.public_note ?? server?.public_note),
+	]
+		.filter(Boolean)
+		.join(" ")
+		.toLowerCase();
+}
+
+export function Status({
+	m,
+	now,
+	lastActive,
+}: {
+	m: Machine;
+	now?: number;
+	lastActive?: unknown;
+}) {
+	const ws = useContext(WebSocketContext);
+	const meta = m as MachineMeta;
+	const rawLast =
+		lastActive ??
+		meta.last_active ??
+		ws?.lastData?.servers?.find((s) => s.id === m.id)?.last_active;
+	const ts = m.offline ? parseLastActive(rawLast) : null;
+	const label = m.offline
+		? formatOfflineDuration(rawLast, now) || "离线"
+		: "在线";
 	return (
-		<span className={`state ${m.offline ? "offline" : ""}`}>
+		<span
+			className={`state ${m.offline ? "offline" : ""}`}
+			title={ts ? `最后在线：${stamp(ts)}` : undefined}
+		>
 			<i />
-			{m.offline ? "离线" : "在线"}
+			{label}
+		</span>
+	);
+}
+export function PlatformBadge({ m }: { m: Machine }) {
+	const ws = useContext(WebSocketContext);
+	const meta = m as MachineMeta;
+	const server = ws?.lastData?.servers?.find((s) => s.id === m.id);
+	const kind = detectPlatform(
+		m.os,
+		meta.platform ?? server?.host?.platform ?? undefined,
+	);
+	if (!kind) return null;
+	return (
+		<span className={`platform-badge platform-${kind.toLowerCase()}`}>
+			{kind}
 		</span>
 	);
 }
@@ -278,12 +394,14 @@ export function Card({
 	alert,
 	open,
 	network,
+	now,
 }: {
 	m: Machine;
 	fields: string[];
 	alert: boolean;
 	open?: () => void;
 	network?: number[][];
+	now?: number;
 }) {
 	const show = (i: number) => fields.includes(displayFields[i]);
 	const display = (val: string) => (m.offline ? "—" : val);
@@ -293,8 +411,9 @@ export function Card({
 			<div className="row">
 				<Flag m={m} />
 				<strong title={m.name}>{m.name}</strong>
+				<PlatformBadge m={m} />
 				{alert && <TriangleAlert size={16} className="orange" />}
-				<Status m={m} />
+				<Status m={m} now={now} />
 				{open && <ChevronRight size={16} className="muted" />}
 			</div>
 			{(show(0) || show(1)) && (
@@ -429,9 +548,52 @@ export function Servers({
 	const [group, setGroup] = useState(initialView?.group ?? "全部");
 	const [query, setQuery] = useState(initialView?.query ?? "");
 	const [status, setStatus] = useState(initialView?.status ?? "");
+	const [platform, setPlatform] = useState<PlatformKind | "">("");
+	const [sort, setSort] = useState<SortKey>(loadSortKey);
+	const [now, setNow] = useState(() => Date.now());
+	const gridWrap = useRef<HTMLDivElement>(null);
+	const ws = useContext(WebSocketContext);
+	useEffect(() => {
+		saveSortKey(sort);
+	}, [sort]);
+	useEffect(() => {
+		const timer = setInterval(() => setNow(Date.now()), 30000);
+		return () => clearInterval(timer);
+	}, []);
+
+	const serverById = new Map(
+		(ws?.lastData?.servers ?? []).map((s) => [s.id, s] as const),
+	);
+	const metaByMachine = new Map<
+		Machine,
+		{ kind: PlatformKind | null; haystack: string }
+	>();
+	const platformCounts: Record<PlatformKind, number> = {
+		Linux: 0,
+		Windows: 0,
+		OpenWrt: 0,
+	};
+	let totalUp = 0,
+		totalDown = 0,
+		offlineTotal = 0;
 	const groupCounts = new Map<string, number>();
 	for (const m of list) {
-		for (const name of new Set(m.groups))
+		const server = serverById.get(m.id);
+		const kind = detectPlatform(
+			m.os,
+			(m as MachineMeta).platform ?? server?.host?.platform,
+		);
+		if (kind) platformCounts[kind]++;
+		metaByMachine.set(m, {
+			kind,
+			haystack: machineHaystack(m, server, kind),
+		});
+		if (m.offline) offlineTotal++;
+		else {
+			if (Number.isFinite(m.up)) totalUp += m.up;
+			if (Number.isFinite(m.down)) totalDown += m.down;
+		}
+		for (const name of new Set(m.groups ?? []))
 			groupCounts.set(name, (groupCounts.get(name) ?? 0) + 1);
 	}
 	groupCounts.set("全部", list.length);
@@ -439,21 +601,54 @@ export function Servers({
 		"全部",
 		...Array.from(groupCounts.keys()).filter((g) => g !== "全部"),
 	];
-	const keyword = query.trim().toLowerCase();
+	const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const matching = list.filter(
 		(m) =>
-			(group === "全部" || m.groups.includes(group)) &&
-			(!keyword || (m.name + m.os + m.chip).toLowerCase().includes(keyword)),
+			(group === "全部" || (m.groups ?? []).includes(group)) &&
+			(!tokens.length ||
+				tokens.every((t) => metaByMachine.get(m)?.haystack.includes(t))),
 	);
 	const offline = matching.filter((m) => m.offline).length;
-	const result = matching.filter(
-		(m) => !status || m.offline === (status === "离线"),
+	const filtered = matching.filter(
+		(m) =>
+			(!status || m.offline === (status === "离线")) &&
+			(!platform || metaByMachine.get(m)?.kind === platform),
 	);
+	const result = sortMachines(filtered, sort);
+	const visiblePlatforms = platforms.filter(
+		(p) => platformCounts[p] > 0 || platform === p,
+	);
+	const hasFilters = Boolean(query || status || platform || group !== "全部");
+	function resetFilters() {
+		setGroup("全部");
+		setQuery("");
+		setStatus("");
+		setPlatform("");
+	}
+	function jumpToOffline() {
+		setStatus("离线");
+		setPlatform("");
+		setGroup("全部");
+		setQuery("");
+		const root = gridWrap.current;
+		root?.scrollIntoView({ block: "start", behavior: "smooth" });
+		root
+			?.querySelector<HTMLElement>(".server-grid")
+			?.focus({ preventScroll: true });
+	}
 	return (
 		<>
 			<div className="servers-head row">
 				<h2>服务器</h2>
 				<div className="status-filters">
+					<button
+						className="all"
+						aria-pressed={status === ""}
+						onClick={() => setStatus("")}
+					>
+						<i />
+						全部 <b>{matching.length}</b>
+					</button>
 					{["在线", "离线"].map((label, i) => (
 						<button
 							key={label}
@@ -471,10 +666,33 @@ export function Servers({
 					<input
 						type="search"
 						aria-label="搜索服务器"
-						placeholder="搜索服务器"
+						placeholder="搜索名称 / 平台 / 备注"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 					/>
+					{query && (
+						<button
+							className="search-clear"
+							aria-label="清空搜索"
+							onClick={() => setQuery("")}
+						>
+							<X size={13} />
+						</button>
+					)}
+				</div>
+				<div className="sort-control">
+					<ArrowUpDown size={15} aria-hidden="true" />
+					<select
+						aria-label="排序方式"
+						value={sort}
+						onChange={(e) => setSort(e.target.value as SortKey)}
+					>
+						{sortOptions.map((o) => (
+							<option key={o.value} value={o.value}>
+								{o.label}
+							</option>
+						))}
+					</select>
 				</div>
 				<button className="icon" title="卡片显示设置" onClick={customize}>
 					<SlidersHorizontal size={17} />
@@ -507,39 +725,77 @@ export function Servers({
 					))}
 				</div>
 			)}
-			{loading ? (
-				<LoadingServers />
-			) : (
-				<ServerGrid
-					initialPage={initialView?.page}
-					filterKey={JSON.stringify([query, group, status])}
-					list={result}
-				>
-					{(m, page) => (
-						<Card
-							m={m}
-							key={m.id}
-							fields={fields}
-							alert={active.includes(m.id)}
-							open={() => open(m, { group, query, status, page })}
-						/>
+			{!loading && list.length > 0 && (
+				<div className="fleet-bar">
+					{visiblePlatforms.length > 0 && (
+						<div className="platform-filters">
+							{visiblePlatforms.map((p) => (
+								<button
+									key={p}
+									aria-pressed={platform === p}
+									onClick={() => setPlatform(platform === p ? "" : p)}
+								>
+									{p} <b>{platformCounts[p]}</b>
+								</button>
+							))}
+						</div>
 					)}
-				</ServerGrid>
+					<div className="fleet-meta">
+						<div className="fleet-rates" title="在线节点总下行 / 总上行速率">
+							<span>
+								<ArrowDown size={13} className="blue" aria-hidden="true" />
+								{speed(totalDown)}
+							</span>
+							<span>
+								<ArrowUp size={13} className="purple" aria-hidden="true" />
+								{speed(totalUp)}
+							</span>
+						</div>
+						{offlineTotal > 0 && (
+							<button
+								className="offline-jump"
+								aria-label={`快速定位 ${offlineTotal} 台离线服务器`}
+								title="筛选并定位离线节点"
+								onClick={jumpToOffline}
+							>
+								<TriangleAlert size={13} aria-hidden="true" />
+								离线 {offlineTotal} 台
+							</button>
+						)}
+					</div>
+				</div>
 			)}
+			<div ref={gridWrap} className="server-grid-wrap">
+				{loading ? (
+					<LoadingServers />
+				) : (
+					<ServerGrid
+						initialPage={initialView?.page}
+						filterKey={JSON.stringify([query, group, status, platform, sort])}
+						list={result}
+					>
+						{(m, page) => (
+							<Card
+								m={m}
+								key={m.id}
+								fields={fields}
+								alert={active.includes(m.id)}
+								now={now}
+								open={() => open(m, { group, query, status, page })}
+							/>
+						)}
+					</ServerGrid>
+				)}
+			</div>
 			{!loading && !result.length && (
 				<div className="panel empty">
 					{list.length ? "没有匹配的服务器" : "暂无服务器"}
-					{(query || status || group !== "全部") && (
-						<button
-							className="link"
-							onClick={() => {
-								setGroup("全部");
-								setQuery("");
-								setStatus("");
-							}}
-						>
-							清除筛选
-						</button>
+					{hasFilters && (
+						<div>
+							<button className="reset-filters" onClick={resetFilters}>
+								清除筛选
+							</button>
+						</div>
 					)}
 				</div>
 			)}

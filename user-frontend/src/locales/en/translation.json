@@ -48,6 +48,7 @@
 	},
 	"serviceTracker": {
 		"noService": "No service data",
+		"addService": "Add service monitor",
 		"uptime": "Uptime",
 		"delay": "Delay",
 		"daysAgo": "days ago",

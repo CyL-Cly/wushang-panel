@@ -76,15 +76,17 @@ export interface OpenWrtClient {
 	ssid: string;
 	port: string;
 	connection: string;
-	signal?: number;
-	noise?: number;
-	link_rate?: number;
-	rx_rate?: number;
-	tx_rate?: number;
-	rx_total?: number;
-	tx_total?: number;
-	retries?: number;
-	quality?: number;
+	signal?: number | null;
+	noise?: number | null;
+	link_rate?: number | null;
+	rx_rate?: number | null;
+	tx_rate?: number | null;
+	rx_total?: number | null;
+	tx_total?: number | null;
+	retries?: number | null;
+	quality?: number | null;
+	retry_ratio?: number | null;
+	retry_rate?: number | null;
 	online_since: number;
 	last_seen: number;
 	first_seen: number;
@@ -114,6 +116,16 @@ export interface OpenWrtAlert {
 	value?: number;
 }
 
+// 采集缺口：兼容后端 OpenWrtGap（started_at/ended_at）与简写 start/end 字段。
+export interface OpenWrtGap {
+	id?: number;
+	started_at?: number;
+	ended_at?: number;
+	start?: number;
+	end?: number;
+	duration?: number;
+}
+
 export interface OpenWrtDashboardData {
 	now?: number;
 	server_id: number;
@@ -137,6 +149,7 @@ export interface OpenWrtDashboardData {
 	clients: OpenWrtClient[];
 	samples: OpenWrtSample[];
 	alerts: OpenWrtAlert[];
+	gaps?: OpenWrtGap[];
 	timezone: string;
 	retention_days: number;
 }

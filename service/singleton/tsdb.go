@@ -13,6 +13,10 @@ var TSDBShared *tsdb.TSDB
 
 var openTSDB = tsdb.Open
 
+// tsdbWritesPaused mirrors openTSDB's indirection so tests can simulate a runtime
+// disk-full write pause on a live, still-queryable TSDB instance.
+var tsdbWritesPaused = func(db *tsdb.TSDB) bool { return db.WritesPaused() }
+
 func InitTSDB() error {
 	config := &tsdb.Config{
 		RetentionDays:      30,
@@ -112,7 +116,17 @@ func retainSQLiteServiceHistory() {
 }
 
 func TSDBEnabled() bool {
-	return TSDBShared != nil && !TSDBShared.IsClosed()
+	db := TSDBShared
+	return db != nil && !db.IsClosed()
+}
+
+// TSDBWritable reports whether newly written samples will actually be persisted
+// by TSDB. While VictoriaMetrics is read-only or paused after a disk-full write
+// error, queries keep working (TSDBEnabled stays true) but WriteServiceMetrics
+// discards new rows; service writers must use this check to fall back to SQLite.
+func TSDBWritable() bool {
+	db := TSDBShared
+	return db != nil && !db.IsClosed() && !tsdbWritesPaused(db)
 }
 
 func CloseTSDB() {

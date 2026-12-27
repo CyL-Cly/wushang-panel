@@ -309,7 +309,13 @@ export function OnlineClock({
 							<i className="owrt-dot offline" /> 离线{" "}
 							{formatDuration(day.summary.offline_seconds)}
 						</li>
-						<li>
+						<li
+							title={
+								day.summary.unknown_seconds > 0
+									? "未知时段包含采集缺口（路由器/agent 未上报），不代表设备离线"
+									: undefined
+							}
+						>
 							<i className="owrt-dot unknown" /> 未知{" "}
 							{formatDuration(day.summary.unknown_seconds)}
 						</li>

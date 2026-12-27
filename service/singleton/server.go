@@ -22,7 +22,21 @@ type ServerClass struct {
 
 	uuidToID map[string]uint64
 
+	// addressVersion increments on every GeoIP replacement so refresh CAS can
+	// distinguish two writes that happen to carry the same IP (e.g. reconnect).
+	// Guarded by listMu together with list.
+	addressVersion map[uint64]uint64
+
 	sortedListForGuest []*model.Server
+}
+
+// AddressSnapshot is an atomic read of a server's GeoIP plus its metadata
+// version, used as the expected value for location refresh CAS.
+type AddressSnapshot struct {
+	IP          model.IP
+	CountryCode string
+	Province    string
+	Version     uint64
 }
 
 func NewServerClass() *ServerClass {
@@ -30,7 +44,8 @@ func NewServerClass() *ServerClass {
 		class: class[uint64, *model.Server]{
 			list: make(map[uint64]*model.Server),
 		},
-		uuidToID: make(map[string]uint64),
+		uuidToID:       make(map[string]uint64),
+		addressVersion: make(map[uint64]uint64),
 	}
 
 	var servers []model.Server
@@ -98,6 +113,7 @@ func (c *ServerClass) Delete(idList []uint64) {
 		}
 		delete(c.uuidToID, s.UUID)
 		delete(c.list, id)
+		delete(c.addressVersion, id)
 	}
 
 	c.listMu.Unlock()
@@ -126,26 +142,47 @@ func (c *ServerClass) SetAddress(id uint64, addr model.GeoIP) {
 	next.CopyFromRunningServer(old)
 	next.GeoIP = &addr
 	c.list[id] = next
+	if c.addressVersion == nil {
+		c.addressVersion = make(map[uint64]uint64)
+	}
+	c.addressVersion[id]++
 	c.listMu.Unlock()
 	c.sortList()
 }
 
-// UpdateAddressLocation applies a location-only update when the recorded IP is
-// still the one the caller resolved.
+// SnapshotAddress returns the recorded GeoIP and its version as one consistent
+// snapshot under listMu.
+func (c *ServerClass) SnapshotAddress(id uint64) (AddressSnapshot, bool) {
+	c.listMu.RLock()
+	defer c.listMu.RUnlock()
+	s := c.list[id]
+	if s == nil || s.GeoIP == nil {
+		return AddressSnapshot{}, false
+	}
+	return AddressSnapshot{
+		IP:          s.GeoIP.IP,
+		CountryCode: s.GeoIP.CountryCode,
+		Province:    s.GeoIP.Province,
+		Version:     c.addressVersion[id],
+	}, true
+}
+
+// UpdateAddressLocation applies a location-only update when both the recorded IP
+// and the address version still match the caller's snapshot.
 //
 // A background refresh works from a snapshot: if the node reconnected meanwhile
-// and recorded a new IP, replacing the whole address structure would overwrite
-// that fresh metadata with a stale one. The compare-and-swap keeps the newest
-// IP and only rewrites the location fields of an unchanged entry. provinceKnown
-// distinguishes a resolved empty province (which must clear a stale value) from
-// an unresolved lookup (which must keep the previous value).
-func (c *ServerClass) UpdateAddressLocation(id uint64, ip model.IP, countryCode, province string, provinceKnown bool) bool {
+// and recorded a new IP (or re-recorded the same IP with fresh metadata),
+// replacing fields from the stale snapshot would overwrite that newer entry.
+// provinceKnown distinguishes a resolved empty province (which must clear a
+// stale value) from an unresolved lookup (which keeps the previous value only
+// when the country itself did not change).
+func (c *ServerClass) UpdateAddressLocation(id uint64, ip model.IP, version uint64, countryCode, province string, provinceKnown bool) bool {
 	c.lockLifecycleWrite()
 	defer c.unlockLifecycleWrite()
 
 	c.listMu.Lock()
 	old := c.list[id]
-	if old == nil || old.GeoIP == nil || old.GeoIP.IP != ip {
+	if old == nil || old.GeoIP == nil || old.GeoIP.IP != ip || c.addressVersion[id] != version {
 		c.listMu.Unlock()
 		return false
 	}
@@ -153,12 +190,19 @@ func (c *ServerClass) UpdateAddressLocation(id uint64, ip model.IP, countryCode,
 	next := old.RuntimeCopy(old.RuntimeSnapshot())
 	next.CopyFromRunningServer(old)
 	updated := *old.GeoIP
+	countryChanged := updated.CountryCode != countryCode
 	updated.CountryCode = countryCode
 	if provinceKnown {
 		updated.Province = province
+	} else if countryChanged {
+		updated.Province = ""
 	}
 	next.GeoIP = &updated
 	c.list[id] = next
+	if c.addressVersion == nil {
+		c.addressVersion = make(map[uint64]uint64)
+	}
+	c.addressVersion[id]++
 	c.listMu.Unlock()
 
 	c.sortList()

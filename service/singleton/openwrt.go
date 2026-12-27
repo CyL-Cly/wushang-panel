@@ -3,11 +3,14 @@ package singleton
 import (
 	"errors"
 	"log"
+	"math/rand/v2"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	sqlite3 "github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
 
 	"github.com/CyL-Cly/wushang-panel/model"
@@ -80,9 +83,18 @@ type OpenWrtClientView struct {
 	TxTotal     *uint64 `json:"tx_total,omitempty"`
 	Retries     *uint32 `json:"retries,omitempty"`
 	Quality     *uint32 `json:"quality,omitempty"`
+	// QualitySource 标识 quality 来源：reported（agent 上报）/ estimated（本地估算）/ none。
+	QualitySource string `json:"quality_source"`
+	// 以下均为增量展示字段，不改变原有字段语义。
+	Anomalies      []OpenWrtAnomaly `json:"anomalies"`
+	DeviceCategory string           `json:"device_category"`
+	Bridged        bool             `json:"bridged"`
 	// TodayOnlineSeconds 是面板时区当天的累计在线秒数。
 	TodayOnlineSeconds  uint64 `json:"today_online_seconds"`
 	TodayUnknownSeconds uint64 `json:"today_unknown_seconds"`
+	// Alias 与 Note 是管理员持久化设置的自定义标注，增量展示且不覆盖上报的 Name。
+	Alias string `json:"alias,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 // OpenWrtAlert 概览区的异常提醒，前端按 Key 渲染文案。
@@ -123,6 +135,7 @@ type OpenWrtDashboard struct {
 	Clients []OpenWrtClientView `json:"clients"`
 	Samples []OpenWrtSample     `json:"samples"`
 	Alerts  []OpenWrtAlert      `json:"alerts"`
+	Gaps    []OpenWrtGapView    `json:"gaps"`
 
 	Timezone      string `json:"timezone"`
 	RetentionDays int    `json:"retention_days"`
@@ -240,40 +253,81 @@ func normalizeOpenWrtMac(mac string) string { return strings.ToLower(strings.Tri
 
 func loadOpenWrtState(tx *gorm.DB, serverID uint64) (*model.OpenWrtState, error) {
 	var state model.OpenWrtState
-	err := tx.Where("server_id = ?", serverID).First(&state).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		state = model.OpenWrtState{ServerID: serverID}
-		return &state, nil
+	res := tx.Where("server_id = ?", serverID).Limit(1).Find(&state)
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if err != nil {
-		return nil, err
+	if res.RowsAffected == 0 {
+		return &model.OpenWrtState{ServerID: serverID}, nil
 	}
 	return &state, nil
 }
 
-func saveOpenWrtState(tx *gorm.DB, state *model.OpenWrtState) error {
+func saveOpenWrtState(tx *gorm.DB, state, orig *model.OpenWrtState) error {
 	if state.ID == 0 {
 		return tx.Create(state).Error
+	}
+	if orig != nil && orig.Boot == state.Boot && orig.Seq == state.Seq &&
+		orig.CoverageFrom == state.CoverageFrom && orig.CoveredUntil == state.CoveredUntil {
+		return nil
 	}
 	return tx.Save(state).Error
 }
 
 func loadOpenWrtProfile(tx *gorm.DB, serverID uint64, mac string, at int64) (*model.OpenWrtClientProfile, error) {
 	var profile model.OpenWrtClientProfile
-	err := tx.Where("server_id = ? AND mac = ?", serverID, mac).First(&profile).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		profile = model.OpenWrtClientProfile{ServerID: serverID, Mac: mac, FirstSeen: at}
-		return &profile, nil
+	res := tx.Where("server_id = ? AND mac = ?", serverID, mac).Limit(1).Find(&profile)
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if err != nil {
-		return nil, err
+	if res.RowsAffected == 0 {
+		return &model.OpenWrtClientProfile{ServerID: serverID, Mac: mac, FirstSeen: at}, nil
 	}
 	return &profile, nil
 }
 
-func saveOpenWrtProfile(tx *gorm.DB, profile *model.OpenWrtClientProfile) error {
+func openWrtPtrEqual[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func openWrtProfileChanged(orig, cur *model.OpenWrtClientProfile) bool {
+	return orig.ServerID != cur.ServerID ||
+		orig.Mac != cur.Mac ||
+		orig.Name != cur.Name ||
+		orig.IP != cur.IP ||
+		orig.IPv6 != cur.IPv6 ||
+		orig.Kind != cur.Kind ||
+		orig.Radio != cur.Radio ||
+		orig.Band != cur.Band ||
+		orig.SSID != cur.SSID ||
+		orig.Port != cur.Port ||
+		orig.Connection != cur.Connection ||
+		!openWrtPtrEqual(orig.Signal, cur.Signal) ||
+		!openWrtPtrEqual(orig.Noise, cur.Noise) ||
+		!openWrtPtrEqual(orig.LinkRate, cur.LinkRate) ||
+		!openWrtPtrEqual(orig.RxRate, cur.RxRate) ||
+		!openWrtPtrEqual(orig.TxRate, cur.TxRate) ||
+		!openWrtPtrEqual(orig.RxTotal, cur.RxTotal) ||
+		!openWrtPtrEqual(orig.TxTotal, cur.TxTotal) ||
+		!openWrtPtrEqual(orig.Retries, cur.Retries) ||
+		!openWrtPtrEqual(orig.Quality, cur.Quality) ||
+		orig.Online != cur.Online ||
+		orig.OnlineSince != cur.OnlineSince ||
+		orig.LastSeen != cur.LastSeen ||
+		orig.FirstSeen != cur.FirstSeen
+}
+
+// saveOpenWrtProfile 写入设备档案；orig 为修改前快照，字段未变化时跳过整行更新。
+func saveOpenWrtProfile(tx *gorm.DB, profile, orig *model.OpenWrtClientProfile) error {
 	if profile.ID == 0 {
 		return tx.Create(profile).Error
+	}
+	if orig != nil && !openWrtProfileChanged(orig, profile) {
+		openWrtNoOpProfileSkips.Add(1)
+		return nil
 	}
 	return tx.Save(profile).Error
 }
@@ -286,13 +340,13 @@ func closeOpenWrtSessions(tx *gorm.DB, serverID uint64, mac string, at int64) er
 
 func openOpenWrtSession(tx *gorm.DB, serverID uint64, mac, boot string, seq uint64, at int64) error {
 	var open model.OpenWrtSession
-	err := tx.Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
-		Order("started_at DESC").First(&open).Error
-	if err == nil {
-		return nil
+	res := tx.Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
+		Order("started_at DESC").Limit(1).Find(&open)
+	if res.Error != nil {
+		return res.Error
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+	if res.RowsAffected > 0 {
+		return nil
 	}
 	session := model.OpenWrtSession{ServerID: serverID, Mac: mac, StartedAt: at, Ongoing: true, Boot: boot, Seq: seq}
 	return tx.Create(&session).Error
@@ -308,6 +362,7 @@ func applyOpenWrtEvent(tx *gorm.DB, serverID uint64, boot string, event *pb.Open
 	if err != nil {
 		return err
 	}
+	orig := *profile
 	if value := event.GetName(); value != "" {
 		profile.Name = value
 	}
@@ -343,7 +398,7 @@ func applyOpenWrtEvent(tx *gorm.DB, serverID uint64, boot string, event *pb.Open
 			return err
 		}
 	}
-	return saveOpenWrtProfile(tx, profile)
+	return saveOpenWrtProfile(tx, profile, &orig)
 }
 
 func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwork, at int64) error {
@@ -358,6 +413,7 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 		if err != nil {
 			return err
 		}
+		orig := *profile
 		if !client.Online && profile.ID != 0 && !profile.Online && profile.LastSeen >= client.LastSeen && profile.Connection == client.Connection {
 			continue
 		}
@@ -385,6 +441,7 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 		profile.TxTotal = optionalUint64(client.TxTotal)
 		profile.Retries = optionalUint32(client.Retries)
 		profile.Quality = optionalUint32(client.Quality)
+		openWrtApplyComputedQuality(profile)
 		if client.GetFirstSeen() > 0 && (profile.FirstSeen == 0 || client.GetFirstSeen() < profile.FirstSeen) {
 			profile.FirstSeen = client.GetFirstSeen()
 		}
@@ -411,7 +468,7 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 				return err
 			}
 		}
-		if err := saveOpenWrtProfile(tx, profile); err != nil {
+		if err := saveOpenWrtProfile(tx, profile, &orig); err != nil {
 			return err
 		}
 	}
@@ -429,7 +486,7 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 		if err := closeOpenWrtSessions(tx, serverID, online[i].Mac, at); err != nil {
 			return err
 		}
-		if err := saveOpenWrtProfile(tx, &online[i]); err != nil {
+		if err := saveOpenWrtProfile(tx, &online[i], nil); err != nil {
 			return err
 		}
 	}
@@ -461,6 +518,71 @@ func optionalUint32(value *uint32) *uint32 {
 	return &out
 }
 
+// OpenWrtIngestStats 是 OpenWrt 上报接收与落库的累计运行指标。
+type OpenWrtIngestStats struct {
+	ReportsOK        uint64 `json:"reports_ok"`
+	ReportsFailed    uint64 `json:"reports_failed"`
+	BusyRetries      uint64 `json:"busy_retries"`
+	NoOpProfileSkips uint64 `json:"no_op_profile_skips"`
+}
+
+var (
+	openWrtReportsOK        atomic.Uint64
+	openWrtReportsFailed    atomic.Uint64
+	openWrtBusyRetries      atomic.Uint64
+	openWrtNoOpProfileSkips atomic.Uint64
+)
+
+// GetOpenWrtIngestStats 返回线程安全的指标快照，供健康检查接口读取。
+func GetOpenWrtIngestStats() OpenWrtIngestStats {
+	return OpenWrtIngestStats{
+		ReportsOK:        openWrtReportsOK.Load(),
+		ReportsFailed:    openWrtReportsFailed.Load(),
+		BusyRetries:      openWrtBusyRetries.Load(),
+		NoOpProfileSkips: openWrtNoOpProfileSkips.Load(),
+	}
+}
+
+const openWrtTxMaxAttempts = 4
+
+func isSQLiteBusyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqliteErr sqlite3.Error
+	if errors.As(err, &sqliteErr) && (sqliteErr.Code == sqlite3.ErrBusy || sqliteErr.Code == sqlite3.ErrLocked) {
+		return true
+	}
+	var sqliteErrPtr *sqlite3.Error
+	if errors.As(err, &sqliteErrPtr) && sqliteErrPtr != nil && (sqliteErrPtr.Code == sqlite3.ErrBusy || sqliteErrPtr.Code == sqlite3.ErrLocked) {
+		return true
+	}
+	var errNo sqlite3.ErrNo
+	if errors.As(err, &errNo) && (errNo == sqlite3.ErrBusy || errNo == sqlite3.ErrLocked) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"database is locked",
+		"database table is locked",
+		"database schema is locked",
+		"sqlite_busy",
+		"sqlite_locked",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func openWrtBusyBackoff(attempt int) time.Duration {
+	bases := [3]time.Duration{15 * time.Millisecond, 40 * time.Millisecond, 100 * time.Millisecond}
+	idx := min(max(attempt, 0), len(bases)-1)
+	base := bases[idx]
+	return base + time.Duration(rand.Int64N(int64(base/2)+1))
+}
+
 // ApplyReport 接收一次 agent 上报，返回需要回执的帧（无需回执时为 nil）。
 // 事件按 (boot, seq) 去重，重复补传不会产生重复会话。
 func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *pb.Frame {
@@ -478,77 +600,92 @@ func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *p
 	// the latest snapshot until all earlier transitions have been applied.
 	var ready bool
 	var ack uint64
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		state, err := loadOpenWrtState(tx, serverID)
-		if err != nil {
-			return err
-		}
-		if state.Boot != report.GetBoot() {
-			// 采集进程重启：序号重新计数，旧游标不再适用。
-			state.Boot = report.GetBoot()
-			state.Seq = 0
-		}
-		explicitGap := false
-		for _, event := range report.GetEvents() {
-			if event.GetSeq() <= state.Seq {
-				continue
-			}
-			if event.At > report.At || event.At <= 0 {
-				return errors.New("invalid OpenWrt event timestamp")
-			}
-			if event.GapFrom > 0 && event.GapFrom < event.At {
-				explicitGap = true
-				if err := tx.Create(&model.OpenWrtGap{ServerID: serverID, StartedAt: event.GapFrom, EndedAt: event.At}).Error; err != nil {
-					return err
-				}
-			} else if err := applyOpenWrtEvent(tx, serverID, state.Boot, event); err != nil {
+	var err error
+	for attempt := 0; attempt < openWrtTxMaxAttempts; attempt++ {
+		ready = false
+		err = DB.Transaction(func(tx *gorm.DB) error {
+			state, err := loadOpenWrtState(tx, serverID)
+			if err != nil {
 				return err
 			}
-			state.Seq = event.GetSeq()
-		}
-		// The collector has pruned every pending transition. A fresh
-		// snapshot is the new baseline even if no client changed this hour.
-		if len(report.Events) == 0 && state.Seq < report.Seq && report.QueueFrom == 0 {
-			state.Seq = report.Seq
-		}
-		ready = state.Seq >= report.Seq
-		if ready && report.GetComplete() && report.GetNetwork() != nil {
-			if err := reconcileOpenWrtSnapshot(tx, serverID, report.GetNetwork(), report.GetAt()); err != nil {
-				return err
+			stateOrig := *state
+			if state.Boot != report.GetBoot() {
+				// 采集进程重启：序号重新计数，旧游标不再适用。
+				state.Boot = report.GetBoot()
+				state.Seq = 0
 			}
-			// An empty queue (or a late first transition) is not a gap.
-			// The collector explicitly bounds coverage by retention and eviction.
-			earliest := report.GetCoverageFrom()
-			if earliest <= 0 || earliest > report.At {
-				earliest = report.At
-			}
-			gapEnd := earliest
-			if rt.failed && !explicitGap {
-				gapEnd = report.At
-			}
-			if state.CoveredUntil > 0 && gapEnd > state.CoveredUntil {
-				gap := model.OpenWrtGap{ServerID: serverID, StartedAt: state.CoveredUntil, EndedAt: gapEnd}
-				if err := tx.Create(&gap).Error; err != nil {
+			explicitGap := false
+			for _, event := range report.GetEvents() {
+				if event.GetSeq() <= state.Seq {
+					continue
+				}
+				if event.At > report.At || event.At <= 0 {
+					return errors.New("invalid OpenWrt event timestamp")
+				}
+				if event.GapFrom > 0 && event.GapFrom < event.At {
+					explicitGap = true
+					if err := tx.Create(&model.OpenWrtGap{ServerID: serverID, StartedAt: event.GapFrom, EndedAt: event.At}).Error; err != nil {
+						return err
+					}
+				} else if err := applyOpenWrtEvent(tx, serverID, state.Boot, event); err != nil {
 					return err
 				}
+				state.Seq = event.GetSeq()
 			}
-			if state.CoverageFrom == 0 || earliest < state.CoverageFrom {
-				state.CoverageFrom = earliest
+			// The collector has pruned every pending transition. A fresh
+			// snapshot is the new baseline even if no client changed this hour.
+			if len(report.Events) == 0 && state.Seq < report.Seq && report.QueueFrom == 0 {
+				state.Seq = report.Seq
 			}
-			if report.GetAt() > state.CoveredUntil {
-				state.CoveredUntil = report.GetAt()
+			ready = state.Seq >= report.Seq
+			if ready && report.GetComplete() && report.GetNetwork() != nil {
+				if err := reconcileOpenWrtSnapshot(tx, serverID, report.GetNetwork(), report.GetAt()); err != nil {
+					return err
+				}
+				// An empty queue (or a late first transition) is not a gap.
+				// The collector explicitly bounds coverage by retention and eviction.
+				earliest := report.GetCoverageFrom()
+				if earliest <= 0 || earliest > report.At {
+					earliest = report.At
+				}
+				gapEnd := earliest
+				if rt.failed && !explicitGap {
+					gapEnd = report.At
+				}
+				if state.CoveredUntil > 0 && gapEnd > state.CoveredUntil {
+					gap := model.OpenWrtGap{ServerID: serverID, StartedAt: state.CoveredUntil, EndedAt: gapEnd}
+					if err := tx.Create(&gap).Error; err != nil {
+						return err
+					}
+				}
+				if state.CoverageFrom == 0 || earliest < state.CoverageFrom {
+					state.CoverageFrom = earliest
+				}
+				if report.GetAt() > state.CoveredUntil {
+					state.CoveredUntil = report.GetAt()
+				}
 			}
+			if err := saveOpenWrtState(tx, state, &stateOrig); err != nil {
+				return err
+			}
+			ack = state.Seq
+			return nil
+		})
+		if err == nil {
+			break
 		}
-		if err := saveOpenWrtState(tx, state); err != nil {
-			return err
+		if !isSQLiteBusyError(err) || attempt == openWrtTxMaxAttempts-1 {
+			break
 		}
-		ack = state.Seq
-		return nil
-	})
+		openWrtBusyRetries.Add(1)
+		time.Sleep(openWrtBusyBackoff(attempt))
+	}
 	if err != nil {
+		openWrtReportsFailed.Add(1)
 		log.Printf("NEZHA>> OpenWrt 上报处理失败（服务器 %d）: %v", serverID, err)
 		return nil
 	}
+	openWrtReportsOK.Add(1)
 	if ready && report.At >= rt.at {
 		rt.seen = true
 		rt.complete = report.Complete && report.Network != nil
@@ -575,6 +712,11 @@ func (s *OpenWrtStore) DeleteServers(tx *gorm.DB, serverIDs []uint64) error {
 	s.mu.Unlock()
 	for _, table := range []any{&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{}, &model.OpenWrtState{}, &model.OpenWrtWakeTarget{}} {
 		if err := tx.Where("server_id IN ?", serverIDs).Delete(table).Error; err != nil {
+			return err
+		}
+	}
+	if tx.Migrator().HasTable(&model.OpenWrtClientAlias{}) {
+		if err := tx.Where("server_id IN ?", serverIDs).Delete(&model.OpenWrtClientAlias{}).Error; err != nil {
 			return err
 		}
 	}
@@ -611,6 +753,11 @@ func PruneOpenWrt() {
 			log.Printf("NEZHA>> 清理 OpenWrt 残留数据失败: %v", err)
 		}
 	}
+	if DB.Migrator().HasTable(&model.OpenWrtClientAlias{}) {
+		if err := DB.Where("server_id NOT IN (SELECT id FROM servers)").Delete(&model.OpenWrtClientAlias{}).Error; err != nil {
+			log.Printf("NEZHA>> 清理 OpenWrt 残留别名失败: %v", err)
+		}
+	}
 }
 
 func openWrtRetentionDays() int {
@@ -628,6 +775,12 @@ func openWrtTimezone() string {
 }
 
 func profileToView(profile model.OpenWrtClientProfile) OpenWrtClientView {
+	return profileToViewWithAliases(profile, openWrtAliasesForView(DB, profile.ServerID))
+}
+
+func profileToViewWithAliases(profile model.OpenWrtClientProfile, overrides map[string]model.OpenWrtClientAlias) OpenWrtClientView {
+	quality, qualitySource := openWrtPersistedOrEstimatedQuality(profile)
+	category, bridged := ClassifyOpenWrtDevice(profile.Name, profile.Kind, profile.Port, profile.Radio, profile.Band, profile.Signal)
 	view := OpenWrtClientView{
 		Mac: profile.Mac, Name: profile.Name, IP: profile.IP, Kind: profile.Kind,
 		Radio: profile.Radio, Band: profile.Band, SSID: profile.SSID, Port: profile.Port,
@@ -635,7 +788,11 @@ func profileToView(profile model.OpenWrtClientProfile) OpenWrtClientView {
 		OnlineSince: profile.OnlineSince, LastSeen: profile.LastSeen, FirstSeen: profile.FirstSeen,
 		Signal: profile.Signal, Noise: profile.Noise, LinkRate: profile.LinkRate,
 		RxRate: profile.RxRate, TxRate: profile.TxRate, RxTotal: profile.RxTotal, TxTotal: profile.TxTotal,
-		Retries: profile.Retries, Quality: profile.Quality,
+		Retries: profile.Retries, Quality: quality,
+		QualitySource:  qualitySource,
+		Anomalies:      DetectOpenWrtAnomalies(profile),
+		DeviceCategory: category,
+		Bridged:        bridged,
 	}
 	if !view.Online {
 		view.RxRate = nil
@@ -644,13 +801,17 @@ func profileToView(profile model.OpenWrtClientProfile) OpenWrtClientView {
 	if profile.IPv6 != "" {
 		view.IPv6 = strings.Split(profile.IPv6, ",")
 	}
+	applyOpenWrtClientAliasToView(&view, overrides)
 	return view
 }
 
 // openWrtKnownUntil 返回当前可信的覆盖末端：最近一次完整上报的时间。
 func openWrtKnownUntil(serverID uint64) (int64, int64) {
+	if DB == nil {
+		return 0, 0
+	}
 	var state model.OpenWrtState
-	if DB == nil || DB.Where("server_id = ?", serverID).First(&state).Error != nil {
+	if res := DB.Where("server_id = ?", serverID).Limit(1).Find(&state); res.Error != nil || res.RowsAffected == 0 {
 		return 0, 0
 	}
 	return state.CoverageFrom, state.CoveredUntil
@@ -809,16 +970,18 @@ func (s *OpenWrtStore) DashboardDay(serverID uint64, date time.Time) *OpenWrtDas
 		}
 	}
 
+	overrides := openWrtAliasesForView(DB, serverID)
 	for _, profile := range profiles {
 		if profile.Online {
 			dashboard.OnlineClients++
 		} else {
 			dashboard.OfflineClients++
 		}
-		dashboard.Clients = append(dashboard.Clients, profileToView(profile))
+		dashboard.Clients = append(dashboard.Clients, profileToViewWithAliases(profile, overrides))
 	}
 	dashboard.Available = dashboard.Available || len(profiles) > 0 || dashboard.CoveredUntil > 0
 	fillOpenWrtDay(serverID, date, dashboard.Clients)
+	dashboard.Gaps = loadOpenWrtDashboardGaps(serverID, date)
 	dashboard.Alerts = openWrtAlerts(dashboard)
 	return dashboard
 }
@@ -862,8 +1025,9 @@ func (s *OpenWrtStore) Clients(serverID uint64, query OpenWrtClientQuery) *OpenW
 		filtered = append(filtered, profile)
 	}
 	views := make([]OpenWrtClientView, 0, len(filtered))
+	overrides := openWrtAliasesForView(DB, serverID)
 	for _, profile := range filtered {
-		views = append(views, profileToView(profile))
+		views = append(views, profileToViewWithAliases(profile, overrides))
 	}
 	fillOpenWrtDay(serverID, query.Date, views)
 	sort.SliceStable(views, func(i, j int) bool {
@@ -933,7 +1097,7 @@ func (s *OpenWrtStore) ClientTimeline(serverID uint64, mac string, date time.Tim
 		days = timeline.RetentionDays
 	}
 	var profile model.OpenWrtClientProfile
-	if err := DB.Where("server_id = ? AND mac = ?", serverID, mac).First(&profile).Error; err == nil {
+	if res := DB.Where("server_id = ? AND mac = ?", serverID, mac).Limit(1).Find(&profile); res.Error == nil && res.RowsAffected > 0 {
 		view := profileToView(profile)
 		timeline.Client = &view
 	}

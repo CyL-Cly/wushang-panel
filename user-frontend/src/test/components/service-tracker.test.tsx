@@ -44,6 +44,30 @@ describe("ServiceTracker", () => {
 		).toBeInTheDocument();
 	});
 
+	it("treats empty service maps and empty cycle stats as a compact strip with a manage link", async () => {
+		apiMocks.fetchService.mockResolvedValue({
+			success: true,
+			data: { services: {}, cycle_transfer_stats: {} },
+		});
+
+		const { container } = renderWithQuery(
+			<ServiceTracker
+				serverList={[createServer()]}
+				manageHref="/dashboard/service"
+			/>,
+		);
+
+		expect(
+			await screen.findByText("serviceTracker.noService"),
+		).toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveClass("empty-strip");
+		expect(screen.getByRole("link", { name: "serviceTracker.addService" })).toHaveAttribute(
+			"href",
+			"/dashboard/service",
+		);
+		expect(container.querySelector("section")).toBeNull();
+	});
+
 	it("renders processed service uptime, delay, and matching cycle transfer stats", async () => {
 		apiMocks.fetchService.mockResolvedValue({
 			success: true,
@@ -185,6 +209,28 @@ describe("CycleTransferStatsCard", () => {
 		expect(screen.getByText("Mapped")).toBeInTheDocument();
 		expect(screen.queryByText("edge-8")).not.toBeInTheDocument();
 		expect(screen.queryByText("missing-fields")).not.toBeInTheDocument();
+	});
+
+	it("renders no section wrapper when every cycle entry is filtered out", () => {
+		const { container } = render(
+			<CycleTransferStatsCard
+				serverList={[createServer({ id: 7 })]}
+				cycleStats={{
+					incomplete: {
+						name: "Incomplete",
+						from: "",
+						to: "",
+						max: 0,
+						min: 0,
+						server_name: { "7": "missing-fields" },
+						transfer: { "7": 25 },
+						next_update: { "7": "2025-01-15T12:00:00.000Z" },
+					},
+				}}
+			/>,
+		);
+
+		expect(container).toBeEmptyDOMElement();
 	});
 });
 

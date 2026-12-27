@@ -25,6 +25,17 @@ export interface TrendChartProps {
 	scaleMode: ScaleMode;
 	total?: number;
 	empty: string;
+	/** 显示最低/最高/平均/最新摘要胶囊；多序列时默认开启。 */
+	showSummary?: boolean;
+}
+
+export interface TrendSummary {
+	min: number | null;
+	max: number | null;
+	avg: number | null;
+	latest: number | null;
+	latestTs: number | null;
+	count: number;
 }
 
 const SERIES_COLORS = [
@@ -154,6 +165,54 @@ export function estimateMinSpan(
 	return Math.min(fullSpan, Math.max(median * 4, MIN_SPAN_FLOOR_MS));
 }
 
+/** 汇总当前可见（启用）序列在指定时间窗内的极值、均值与最新值，忽略无效/稀疏点。 */
+export function computeTrendSummary(
+	seriesPoints: MetricDataPoint[][],
+	viewStart = Number.NEGATIVE_INFINITY,
+	viewEnd = Number.POSITIVE_INFINITY,
+): TrendSummary {
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	let sum = 0;
+	let count = 0;
+	let latest: number | null = null;
+	let latestTs: number | null = null;
+	for (const rows of seriesPoints) {
+		for (const p of rows) {
+			if (!p || !Number.isFinite(p.ts) || !Number.isFinite(p.value)) continue;
+			if (p.ts < viewStart || p.ts > viewEnd) continue;
+			if (p.value < min) min = p.value;
+			if (p.value > max) max = p.value;
+			sum += p.value;
+			count++;
+			if (latestTs === null || p.ts > latestTs) {
+				latestTs = p.ts;
+				latest = p.value;
+			} else if (p.ts === latestTs && latest !== null && p.value > latest) {
+				latest = p.value;
+			}
+		}
+	}
+	if (!count) {
+		return {
+			min: null,
+			max: null,
+			avg: null,
+			latest: null,
+			latestTs: null,
+			count: 0,
+		};
+	}
+	return {
+		min,
+		max,
+		avg: sum / count,
+		latest,
+		latestTs,
+		count,
+	};
+}
+
 export function clampWindow(
 	start: number,
 	end: number,
@@ -266,12 +325,14 @@ export function TrendChart({
 	scaleMode,
 	total,
 	empty,
+	showSummary,
 }: TrendChartProps) {
 	const tooltipFormat = formatTooltip ?? format;
 	const id = useId();
 	const gradId = `${id}-grad`;
 	const clipId = `${id}-clip`;
 	const boxRef = useRef<HTMLDivElement>(null);
+	const tipRef = useRef<HTMLOutputElement>(null);
 	const yMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const dragRef = useRef<DragState | null>(null);
 	const touchRef = useRef<TouchGesture | null>(null);
@@ -284,46 +345,66 @@ export function TrendChart({
 	const [committedYMax, setCommittedYMax] = useState<number | null>(null);
 	const [hoveredTs, setHoveredTs] = useState<number | null>(null);
 	const [dragging, setDragging] = useState(false);
+	const [hiddenNames, setHiddenNames] = useState<string[]>([]);
+	const [tipWidth, setTipWidth] = useState(0);
 
 	const fullStart = end - span;
 	const fullEnd = end;
 	const gapMs = Math.max(120_000, span / 50);
 
-	const { rows, tracks, segments, fullPeak, fullYMax, minSpan } =
-		useMemo(() => {
-			const inputs: TrendSeries[] = series?.length
-				? series
-				: [{ name: "", points }];
-			const built = inputs.map((input) => {
-				const filtered = input.points
-					.filter(
-						(p) =>
-							Number.isFinite(p.ts) &&
-							Number.isFinite(p.value) &&
-							p.ts >= fullStart &&
-							p.ts <= fullEnd,
-					)
-					.sort((a, b) => a.ts - b.ts);
-				const segs: MetricDataPoint[][] = [];
-				for (let i = 0; i < filtered.length; i++) {
-					if (!i || filtered[i].ts - filtered[i - 1].ts > gapMs) {
-						segs.push([]);
-					}
-					segs[segs.length - 1].push(filtered[i]);
+	const tracks = useMemo(() => {
+		const inputs: TrendSeries[] = series?.length
+			? series
+			: [{ name: "", points }];
+		return inputs.map((input, index) => {
+			const filtered = input.points
+				.filter(
+					(p) =>
+						Number.isFinite(p.ts) &&
+						Number.isFinite(p.value) &&
+						p.ts >= fullStart &&
+						p.ts <= fullEnd,
+				)
+				.sort((a, b) => a.ts - b.ts);
+			const segs: MetricDataPoint[][] = [];
+			for (let i = 0; i < filtered.length; i++) {
+				if (!i || filtered[i].ts - filtered[i - 1].ts > gapMs) {
+					segs.push([]);
 				}
-				return { name: input.name, rows: filtered, segments: segs };
-			});
-			const merged = built.flatMap((t) => t.rows).sort((a, b) => a.ts - b.ts);
-			const peak = merged.reduce((v, p) => Math.max(v, p.value), 0);
+				segs[segs.length - 1].push(filtered[i]);
+			}
 			return {
-				rows: merged,
-				tracks: built,
-				segments: built.flatMap((t) => t.segments),
-				fullPeak: peak,
-				fullYMax: computeYMax(peak, scaleMode, total),
-				minSpan: estimateMinSpan(merged, span, gapMs),
+				name: input.name,
+				color: SERIES_COLORS[index % SERIES_COLORS.length],
+				rows: filtered,
+				segments: segs,
 			};
-		}, [points, series, fullStart, fullEnd, gapMs, scaleMode, total, span]);
+		});
+	}, [points, series, fullStart, fullEnd, gapMs]);
+
+	const hiddenSet = useMemo(() => new Set(hiddenNames), [hiddenNames]);
+	const activeTracks = useMemo(() => {
+		const visible = tracks.filter((t) => !hiddenSet.has(t.name));
+		return visible.length ? visible : tracks;
+	}, [tracks, hiddenSet]);
+	const activeNameSet = useMemo(
+		() => new Set(activeTracks.map((t) => t.name)),
+		[activeTracks],
+	);
+
+	const { rows, segments, fullPeak, fullYMax, minSpan } = useMemo(() => {
+		const merged = activeTracks
+			.flatMap((t) => t.rows)
+			.sort((a, b) => a.ts - b.ts);
+		const peak = merged.reduce((v, p) => Math.max(v, p.value), 0);
+		return {
+			rows: merged,
+			segments: activeTracks.flatMap((t) => t.segments),
+			fullPeak: peak,
+			fullYMax: computeYMax(peak, scaleMode, total),
+			minSpan: estimateMinSpan(merged, span, gapMs),
+		};
+	}, [activeTracks, scaleMode, total, span, gapMs]);
 
 	const isMulti = tracks.length > 1;
 
@@ -421,6 +502,34 @@ export function TrendChart({
 		: fullEnd;
 	const viewSpan = Math.max(1, viewEnd - viewStart);
 	const isZoomed = zoom !== null;
+
+	const toggleSeries = (name: string) => {
+		setHiddenNames((prev) => {
+			if (prev.includes(name)) return prev.filter((n) => n !== name);
+			if (activeNameSet.size <= 1 && activeNameSet.has(name)) return prev;
+			return [...prev, name];
+		});
+	};
+	const isolateSeries = (name: string) => {
+		setHiddenNames((prev) => {
+			const others = tracks.map((t) => t.name).filter((n) => n !== name);
+			const alreadySolo =
+				others.length > 0 &&
+				!prev.includes(name) &&
+				others.every((n) => prev.includes(n));
+			return alreadySolo ? [] : others;
+		});
+	};
+
+	const summaryStats = useMemo(
+		() =>
+			computeTrendSummary(
+				activeTracks.map((t) => t.rows),
+				viewStart,
+				viewEnd,
+			),
+		[activeTracks, viewStart, viewEnd],
+	);
 
 	const yMax = Math.max(Number.EPSILON, committedYMax ?? fullYMax);
 	const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => ({
@@ -714,6 +823,15 @@ export function TrendChart({
 		};
 	}, [hasRows]);
 
+	useEffect(() => {
+		const el = tipRef.current;
+		if (!el) return;
+		const w = el.offsetWidth;
+		if (w > 0) {
+			setTipWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev));
+		}
+	});
+
 	if (!hasRows) {
 		return (
 			<div className="detail-trend">
@@ -742,7 +860,7 @@ export function TrendChart({
 		};
 	});
 
-	const visibleTracks = tracks.map((track) => {
+	const visibleTracks = activeTracks.map((track) => {
 		const trackSegments = track.segments.filter(
 			(seg) =>
 				seg.length > 0 &&
@@ -754,6 +872,7 @@ export function TrendChart({
 			: track.rows;
 		return {
 			name: track.name,
+			color: track.color,
 			rows: trackRows,
 			segments: trackSegments,
 			showAllDots:
@@ -772,15 +891,21 @@ export function TrendChart({
 	const hoveredY = hoveredPoint ? yOf(hoveredPoint.value) : 0;
 	const hoveredTracks = hoveredPoint
 		? visibleTracks
-				.map((track, i) => ({
-					name: track.name,
-					color: isMulti
-						? SERIES_COLORS[i % SERIES_COLORS.length]
-						: "currentColor",
-					point:
+				.map((track) => {
+					const candidate =
 						track.rows.find((p) => p.ts === hoveredPoint.ts) ??
-						findNearestByTs(track.rows, hoveredPoint.ts),
-				}))
+						findNearestByTs(track.rows, hoveredPoint.ts);
+					const tolerance = Math.max(60_000, gapMs);
+					return {
+						name: track.name,
+						color: isMulti ? track.color : "currentColor",
+						point:
+							candidate &&
+							Math.abs(candidate.ts - hoveredPoint.ts) <= tolerance
+								? candidate
+								: null,
+					};
+				})
 				.filter((entry) => entry.point !== null)
 		: [];
 	const tipLabel = hoveredPoint ? tooltipFormat(hoveredPoint.value) : "";
@@ -799,9 +924,49 @@ export function TrendChart({
 		boxSize.width / 2,
 		Math.max(86, Math.ceil(Math.max(19, tipWidthChars) * 3.8) + 18),
 	);
+	const effectiveHalf = tipWidth > 0 ? tipWidth / 2 : tipHalf;
+	const minTipX = Math.min(boxSize.width / 2, effectiveHalf + 6);
+	const maxTipX = Math.max(boxSize.width / 2, boxSize.width - effectiveHalf - 6);
+	const tipLeftPct =
+		(clamp(hoveredX, minTipX, maxTipX) / Math.max(1, boxSize.width)) * 100;
+
+	const legendTracks = tracks.map((track) => {
+		let latest: number | null = null;
+		for (let i = track.rows.length - 1; i >= 0; i--) {
+			const p = track.rows[i];
+			if (p.ts < viewStart) break;
+			if (p.ts <= viewEnd) {
+				latest = p.value;
+				break;
+			}
+		}
+		return {
+			name: track.name,
+			color: track.color,
+			active: activeNameSet.has(track.name),
+			latest,
+		};
+	});
 
 	return (
 		<div className="detail-trend">
+			{(showSummary ?? isMulti) && (
+				<section className="trend-summary" aria-label="曲线统计摘要">
+					{(
+						[
+							["最低", summaryStats.min],
+							["最高", summaryStats.max],
+							["平均", summaryStats.avg],
+							["最新", summaryStats.latest],
+						] as const
+					).map(([label, value]) => (
+						<div className="trend-summary-pill" key={label}>
+							<small className="pill-label">{label}</small>
+							<b className="pill-value">{value === null ? "—" : format(value)}</b>
+						</div>
+					))}
+				</section>
+			)}
 			<div
 				ref={boxRef}
 				className="detail-trend-canvas"
@@ -923,10 +1088,8 @@ export function TrendChart({
 					))}
 
 					<g clipPath={`url(#${clipId})`}>
-						{visibleTracks.map((track, trackIndex) => {
-							const color = isMulti
-								? SERIES_COLORS[trackIndex % SERIES_COLORS.length]
-								: "currentColor";
+						{visibleTracks.map((track) => {
+							const color = isMulti ? track.color : "currentColor";
 							return track.segments.map((seg) => {
 								const pts = seg.map((p) => [xOf(p.ts), yOf(p.value)] as const);
 								let line = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
@@ -1022,9 +1185,8 @@ export function TrendChart({
 				</svg>
 				{hoveredPoint && (
 					<output
-						style={{
-							left: `clamp(${tipHalf}px, ${hoveredX.toFixed(1)}px, ${Math.max(tipHalf, boxSize.width - tipHalf).toFixed(1)}px)`,
-						}}
+						ref={tipRef}
+						style={{ left: `${tipLeftPct.toFixed(2)}%` }}
 					>
 						{formatTime(hoveredPoint.ts)}
 						<br />
@@ -1032,7 +1194,7 @@ export function TrendChart({
 							hoveredTracks.map((entry) => (
 								<span className="trend-tip-row" key={entry.name}>
 									<i style={{ color: entry.color }} />
-									{entry.name}
+									<span className="trend-tip-name">{entry.name}</span>
 									<b>
 										{tooltipFormat(
 											entry.point ? entry.point.value : Number.NaN,
@@ -1048,12 +1210,37 @@ export function TrendChart({
 			</div>
 			{isMulti && (
 				<div className="detail-trend-legend">
-					{visibleTracks.map((track, i) => (
-						<span key={track.name || i}>
-							<i style={{ color: SERIES_COLORS[i % SERIES_COLORS.length] }} />
-							{track.name}
-						</span>
+					{legendTracks.map((track) => (
+						<button
+							key={track.name}
+							type="button"
+							className="legend-btn"
+							data-active={track.active ? "true" : "false"}
+							aria-pressed={track.active}
+							aria-label={track.name}
+							title={`${track.name}：点击显示/隐藏，双击单独查看`}
+							onClick={() => toggleSeries(track.name)}
+							onDoubleClick={() => isolateSeries(track.name)}
+						>
+							<i
+								className="legend-swatch"
+								style={{ color: track.color }}
+							/>
+							<span className="legend-text">{track.name}</span>
+							<b className="legend-latest">
+								{track.latest === null ? "—" : format(track.latest)}
+							</b>
+						</button>
 					))}
+					{hiddenNames.length > 0 && (
+						<button
+							type="button"
+							className="link legend-reset"
+							onClick={() => setHiddenNames([])}
+						>
+							显示全部
+						</button>
+					)}
 				</div>
 			)}
 			<div className="detail-trend-foot">

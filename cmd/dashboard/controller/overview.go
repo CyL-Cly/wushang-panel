@@ -46,14 +46,12 @@ func init() {
 	}
 }
 func getOverview(c *gin.Context) (map[uint64]singleton.Overview, error) {
-	c.Header("Cache-Control", "private, no-store")
-	var uid uint64
-	if u, ok := c.Get(model.CtxKeyAuthorizedUser); ok {
-		if user, _ := u.(*model.User); user != nil {
-			uid = user.ID
-		}
-	}
-	admin := callerIsAdmin(c)
+	// Writes the JSON/304 response itself and returns errNoop so controller.go's
+	// commonHandler stays unchanged while browsers revalidate via ETag.
+	return nil, serveOverviewCached(c)
+}
+
+func buildOverview(uid uint64, admin bool) (map[uint64]singleton.Overview, error) {
 	var counts []struct {
 		ServerID uint64
 		Total    int
@@ -63,6 +61,9 @@ func getOverview(c *gin.Context) (map[uint64]singleton.Overview, error) {
 	}
 	out := map[uint64]singleton.Overview{}
 	for _, s := range singleton.ServerShared.GetSortedList() {
+		if s == nil {
+			continue
+		}
 		if s.HideForGuest && !admin && (uid == 0 || uid != s.GetUserID()) {
 			continue
 		}

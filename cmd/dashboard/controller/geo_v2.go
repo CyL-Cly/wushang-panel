@@ -20,6 +20,13 @@ type geoIPRefreshResponse struct {
 	UpdatedServers int           `json:"updated_servers"`
 }
 
+// Indirection points keep RefreshServerGeoIP deterministic under tests without
+// mutating global GeoIP/region database state.
+var (
+	lookupCountryCode    = geoipx.Lookup
+	resolveProvinceForIP = resolveProvince
+)
+
 func lookupProvince(countryCode, ipStr string) string {
 	province, _ := resolveProvince(countryCode, ipStr)
 	return province
@@ -104,43 +111,52 @@ func recordAddress(clientID uint64, ipStr string) error {
 // RefreshServerGeoIP re-resolves CountryCode and Province for all servers that already have a recorded IP
 // and pushes updated accessChina flags to active agent sessions.
 //
-// The update is a compare-and-swap on the recorded IP: a server that reconnected
-// and recorded a new IP while the refresh was running keeps its fresh metadata,
-// and only the location fields of a still-matching entry are replaced.
+// The update is a compare-and-swap on the recorded IP and address version: a
+// server that reconnected (even with the same IP) or recorded a new IP while the
+// refresh was running keeps its fresh metadata, and only location fields of an
+// unchanged entry are replaced.
 func RefreshServerGeoIP() int {
 	if singleton.ServerShared == nil {
 		return 0
 	}
 	updated := 0
 	for _, server := range singleton.ServerShared.GetSortedList() {
-		if server == nil || server.GeoIP == nil {
+		if server == nil {
 			continue
 		}
-		ip := server.GeoIP.IP.IPv4Addr
+		snapshot, ok := singleton.ServerShared.SnapshotAddress(server.ID)
+		if !ok {
+			continue
+		}
+		ip := snapshot.IP.IPv4Addr
 		if ip == "" {
-			ip = server.GeoIP.IP.IPv6Addr
+			ip = snapshot.IP.IPv6Addr
 		}
 		if ip == "" {
 			continue
 		}
-		location, err := geoipx.Lookup(net.ParseIP(ip))
+		location, err := lookupCountryCode(net.ParseIP(ip))
 		if err != nil {
 			location = ""
 		}
 		cc := location
 		if cc == "" {
-			cc = server.GeoIP.CountryCode
+			cc = snapshot.CountryCode
 		}
-		province, provinceKnown := resolveProvince(cc, ip)
-		countryChanged := cc != server.GeoIP.CountryCode
+		province, provinceKnown := resolveProvinceForIP(cc, ip)
+		countryChanged := cc != snapshot.CountryCode
 		// A province that is no longer valid for the current country must be
-		// cleared, not kept: only an unresolved lookup (database not ready) keeps
-		// the previous value.
-		provinceChanged := provinceKnown && province != server.GeoIP.Province
+		// cleared, not kept: an unresolved lookup keeps the previous province
+		// only while the country itself stays the same.
+		if countryChanged && !provinceKnown {
+			province = ""
+			provinceKnown = true
+		}
+		provinceChanged := provinceKnown && province != snapshot.Province
 		if !countryChanged && !provinceChanged {
 			continue
 		}
-		if singleton.ServerShared.UpdateAddressLocation(server.ID, server.GeoIP.IP, cc, province, provinceKnown) {
+		if singleton.ServerShared.UpdateAddressLocation(server.ID, snapshot.IP, snapshot.Version, cc, province, provinceKnown) {
 			updated++
 		}
 	}

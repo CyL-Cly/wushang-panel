@@ -287,5 +287,21 @@
     "GeoIPSize": "File Size",
     "RefreshGeoIP": "Refresh",
     "GeoIPRefreshing": "Refreshing...",
-    "GeoIPRefreshSuccess": "Refreshed, updated {{count}} server(s)"
+    "GeoIPRefreshSuccess": "Refreshed, updated {{count}} server(s)",
+    "Online": "Online",
+    "All": "All",
+    "LastActive": "Last active",
+    "NavMain": "Main",
+    "NavExtensions": "Extensions",
+    "NavSystem": "System",
+    "More": "More",
+    "SearchServers": "Search name, IP, note, platform or version",
+    "ClearSearch": "Clear search",
+    "ServerFilterRegion": "Server status and search filters",
+    "NoMatchingServers": "No servers match the current filters",
+    "ClearFilters": "Clear filters",
+    "SelectAllServers": "Select all listed servers",
+    "SelectServer": "Select server",
+    "ClearSelection": "Clear selected servers",
+    "SelectedCount": "Selected"
 }

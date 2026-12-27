@@ -184,6 +184,45 @@ func accessSettings(c *gin.Context) {
 	c.JSON(200, gin.H{"data": gin.H{"setting": v, "online": s != nil, "supported": s.supportsAccess()}})
 }
 
+type accessIPRow struct {
+	IP         string `json:"ip"`
+	Visits     int64  `json:"visits"`
+	Region     string `json:"region"`
+	RegionKind string `json:"region_kind,omitempty"`
+	FirstSeen  int64  `json:"first_seen"`
+	LastSeen   int64  `json:"last_seen"`
+}
+
+func normalizeAccessIPRow(row model.AccessIP) accessIPRow {
+	out := accessIPRow{
+		IP: row.IP, Visits: row.Visits, Region: row.Region,
+		FirstSeen: row.FirstSeen, LastSeen: row.LastSeen,
+	}
+	// Empty region means lookup still pending; keep "" so clients render 待查询.
+	if row.Region != "" {
+		out.Region, out.RegionKind = geoip.NormalizeAccessRegionWithKind(row.Region)
+	}
+	return out
+}
+
+func compactAccessRegion(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\n', '\r', '　':
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func accessRegionMatches(rawRegion, normalizedRegion, query string) bool {
+	if strings.Contains(rawRegion, query) || strings.Contains(normalizedRegion, query) {
+		return true
+	}
+	compactQ := compactAccessRegion(query)
+	return compactQ != "" && strings.Contains(compactAccessRegion(normalizedRegion), compactQ)
+}
+
 func accessList(c *gin.Context) {
 	id := accessNode(c)
 	if id == 0 {
@@ -211,22 +250,50 @@ func accessList(c *gin.Context) {
 	if ip != "" {
 		root = root.Where("instr(ip,?)>0", strings.ToLower(ip))
 	}
-	if region != "" {
-		root = root.Where("instr(region,?)>0", region)
-	}
-	var total int64
-	if err := root.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-		c.Status(500)
-		return
-	}
 	order := "visits DESC, ip ASC"
 	if c.Query("order") == "asc" {
 		order = "visits ASC, ip ASC"
 	}
-	var rows []model.AccessIP
-	if err := root.Order(order).Offset((page - 1) * 50).Limit(50).Find(&rows).Error; err != nil {
-		c.Status(500)
-		return
+	outRows := make([]accessIPRow, 0, 50)
+	var total int64
+	if region == "" {
+		if err := root.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			c.Status(500)
+			return
+		}
+		var rows []model.AccessIP
+		if err := root.Order(order).Offset((page - 1) * 50).Limit(50).Find(&rows).Error; err != nil {
+			c.Status(500)
+			return
+		}
+		for _, row := range rows {
+			outRows = append(outRows, normalizeAccessIPRow(row))
+		}
+	} else {
+		// Match on the normalized label users actually see (plus raw text so legacy
+		// substrings like "失败" still work), then paginate in memory.
+		var allRows []model.AccessIP
+		if err := root.Order(order).Find(&allRows).Error; err != nil {
+			c.Status(500)
+			return
+		}
+		matched := make([]accessIPRow, 0, len(allRows))
+		for _, row := range allRows {
+			out := normalizeAccessIPRow(row)
+			if accessRegionMatches(row.Region, out.Region, region) {
+				matched = append(matched, out)
+			}
+		}
+		total = int64(len(matched))
+		start := (page - 1) * 50
+		if start > len(matched) {
+			start = len(matched)
+		}
+		end := start + 50
+		if end > len(matched) {
+			end = len(matched)
+		}
+		outRows = matched[start:end]
 	}
-	c.JSON(200, gin.H{"data": gin.H{"rows": rows, "total": total, "unique": summary.Unique, "visits": summary.Visits, "pending": summary.Pending}})
+	c.JSON(200, gin.H{"data": gin.H{"rows": outRows, "total": total, "unique": summary.Unique, "visits": summary.Visits, "pending": summary.Pending}})
 }

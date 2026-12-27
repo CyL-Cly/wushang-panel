@@ -1,6 +1,7 @@
 import { updateSettings } from "@/api/settings"
 import { GeoIPStatusCard } from "@/components/geoip-status"
 import { SettingsTab } from "@/components/settings-tab"
+import { SystemHealthCard } from "@/components/system-health-card"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -534,6 +535,7 @@ export default function SettingsPage() {
                 </Form>
             </div>
             <GeoIPStatusCard />
+            <SystemHealthCard />
         </div>
     )
 }

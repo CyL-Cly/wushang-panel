@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { BellPlus, MonitorCog } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, BellPlus, MonitorCog } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
 	fetchMonitor,
 	fetchServerMetrics,
@@ -12,6 +12,7 @@ import type {
 	MetricType,
 	NezhaServer,
 } from "@/types/nezha-api";
+import { request } from "./api";
 import { AccessIPs } from "./AccessIPs";
 import { Tabs } from "./controls";
 import { Card, Flag, Status, speed } from "./dashboard";
@@ -66,6 +67,297 @@ function formatBytes(bytes: number): string {
 	return `${+val.toFixed(digits)} ${units[idx]}`;
 }
 
+export interface OnlinePeriodItem {
+	start: string;
+	end: string;
+	ongoing?: boolean;
+}
+
+export interface OnlineHistoryPayload {
+	window_start?: string;
+	window_end?: string;
+	total_online_seconds?: number;
+	online_rate?: number;
+	currently_online?: boolean;
+	last_active?: string | null;
+	periods?: OnlinePeriodItem[];
+}
+
+export interface OfflineGap {
+	key: string;
+	start: number;
+	end: number;
+	durationMs: number;
+	ongoing: boolean;
+}
+
+export interface UptimeSummary {
+	windowMs: number;
+	onlineMs: number;
+	onlineRate: number | null;
+	sessionCount: number;
+	reconnectCount: number;
+	avgSessionMs: number | null;
+	reconnectsPerDay: number;
+	unstable: boolean;
+	currentlyOnline: boolean;
+	offlineEvents: OfflineGap[];
+}
+
+export function formatDurationMs(ms: number): string {
+	if (!Number.isFinite(ms) || ms < 0) return "—";
+	const sec = Math.floor(ms / 1000);
+	if (sec < 60) return `${Math.max(1, sec)} 秒`;
+	const min = Math.floor(sec / 60);
+	if (min < 60) {
+		const rest = sec % 60;
+		return min < 10 && rest > 0 ? `${min} 分 ${rest} 秒` : `${min} 分钟`;
+	}
+	const h = Math.floor(min / 60);
+	if (h < 24) {
+		const m = min % 60;
+		return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`;
+	}
+	const d = Math.floor(h / 24);
+	const rh = h % 24;
+	return rh > 0 ? `${d} 天 ${rh} 小时` : `${d} 天`;
+}
+
+const pad2 = (n: number) => (n < 10 ? `0${n}` : String(n));
+const clockHM = (ts: number) => {
+	const d = new Date(ts);
+	return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const dayHM = (ts: number) => {
+	const d = new Date(ts);
+	return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${clockHM(ts)}`;
+};
+const sameDay = (a: number, b: number) => {
+	const x = new Date(a);
+	const y = new Date(b);
+	return (
+		x.getFullYear() === y.getFullYear() &&
+		x.getMonth() === y.getMonth() &&
+		x.getDate() === y.getDate()
+	);
+};
+const formatGapRange = (start: number, end: number, ongoing: boolean) => {
+	const left = sameDay(start, end) ? clockHM(start) : dayHM(start);
+	const right = ongoing ? "至今" : sameDay(start, end) ? clockHM(end) : dayHM(end);
+	return `${left} ~ ${right}`;
+};
+
+/** 根据 online-history 返回的在线时段推导在线率、重连频次与离线间隔时间线。 */
+export function buildUptimeSummary(
+	payload: unknown,
+	now: number,
+	fallbackLastActive?: string,
+): UptimeSummary | null {
+	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+		return null;
+	}
+	const p = payload as OnlineHistoryPayload;
+	if (!Array.isArray(p.periods)) return null;
+	const parsedStart = Date.parse(p.window_start ?? "");
+	const windowStart = Number.isFinite(parsedStart)
+		? parsedStart
+		: now - 24 * hour;
+	const parsedEnd = Date.parse(p.window_end ?? "");
+	const windowEnd =
+		Number.isFinite(parsedEnd) && parsedEnd > windowStart
+			? parsedEnd
+			: now;
+	const windowMs = Math.max(1, windowEnd - windowStart);
+
+	const clipped: { start: number; end: number; ongoing: boolean }[] = [];
+	for (const item of p.periods) {
+		const s = Date.parse(item?.start ?? "");
+		const e = item?.ongoing ? windowEnd : Date.parse(item?.end ?? "");
+		if (!Number.isFinite(s) || !Number.isFinite(e)) continue;
+		const cs = Math.max(windowStart, Math.min(windowEnd, s));
+		const ce = Math.max(windowStart, Math.min(windowEnd, e));
+		if (ce > cs) {
+			clipped.push({ start: cs, end: ce, ongoing: Boolean(item?.ongoing) });
+		}
+	}
+	clipped.sort((a, b) => a.start - b.start);
+
+	const onlineMs = clipped.reduce((acc, it) => acc + (it.end - it.start), 0);
+	const sessionCount = clipped.length;
+	const gaps: OfflineGap[] = [];
+	let closedGaps = 0;
+	for (let i = 0; i < clipped.length - 1; i++) {
+		const gapStart = clipped[i].end;
+		const gapEnd = clipped[i + 1].start;
+		if (gapEnd - gapStart > 1000) {
+			closedGaps++;
+			gaps.push({
+				key: `${gapStart}-${gapEnd}`,
+				start: gapStart,
+				end: gapEnd,
+				durationMs: gapEnd - gapStart,
+				ongoing: false,
+			});
+		}
+	}
+	const currentlyOnline =
+		typeof p.currently_online === "boolean"
+			? p.currently_online
+			: Boolean(clipped[clipped.length - 1]?.ongoing);
+	if (!currentlyOnline) {
+		const lastEnd = clipped.length
+			? clipped[clipped.length - 1].end
+			: Date.parse(p.last_active ?? fallbackLastActive ?? "");
+		if (Number.isFinite(lastEnd) && now > lastEnd) {
+			gaps.push({
+				key: `ongoing-${lastEnd}`,
+				start: lastEnd,
+				end: now,
+				durationMs: now - lastEnd,
+				ongoing: true,
+			});
+		}
+	}
+
+	const rawRate =
+		typeof p.online_rate === "number" && Number.isFinite(p.online_rate)
+			? p.online_rate
+			: (onlineMs / windowMs) * 100;
+	const onlineRate = Math.max(0, Math.min(100, rawRate));
+	const avgSessionMs = sessionCount > 0 ? onlineMs / sessionCount : null;
+	const windowDays = Math.max(windowMs / (24 * hour), 1 / 24);
+	const reconnectsPerDay = closedGaps / windowDays;
+
+	return {
+		windowMs,
+		onlineMs,
+		onlineRate,
+		sessionCount,
+		reconnectCount: closedGaps,
+		avgSessionMs,
+		reconnectsPerDay,
+		unstable: reconnectsPerDay >= 5 || closedGaps >= 20,
+		currentlyOnline,
+		offlineEvents: gaps.sort((a, b) => b.start - a.start),
+	};
+}
+
+export interface TrafficSummary {
+	inBytes: number;
+	outBytes: number;
+	peakHourBytes: number;
+	peakHourIn: number;
+	peakHourOut: number;
+	peakHourStart: number | null;
+}
+
+function hourBucket(ts: number) {
+	const d = new Date(ts);
+	d.setMinutes(0, 0, 0);
+	return d.getTime();
+}
+
+function addCounterDeltas(
+	rows: MetricDataPoint[],
+	buckets: Map<number, { inB: number; outB: number }>,
+	field: "inB" | "outB",
+): boolean {
+	const pts = rows
+		.filter(
+			(p) =>
+				p && Number.isFinite(p.ts) && Number.isFinite(p.value) && p.value >= 0,
+		)
+		.sort((a, b) => a.ts - b.ts);
+	let counted = 0;
+	for (let i = 1; i < pts.length; i++) {
+		const dt = pts[i].ts - pts[i - 1].ts;
+		const delta = pts[i].value - pts[i - 1].value;
+		// 计数器回退视为重启清零，跳过该段避免伪造突发流量。
+		if (dt <= 0 || delta < 0) continue;
+		const key = hourBucket(pts[i - 1].ts + dt / 2);
+		const b = buckets.get(key) ?? { inB: 0, outB: 0 };
+		b[field] += delta;
+		buckets.set(key, b);
+		counted++;
+	}
+	return counted > 0;
+}
+
+function addSpeedIntegrals(
+	rows: MetricDataPoint[],
+	maxGapMs: number,
+	buckets: Map<number, { inB: number; outB: number }>,
+	field: "inB" | "outB",
+) {
+	const pts = rows
+		.filter(
+			(p) =>
+				p && Number.isFinite(p.ts) && Number.isFinite(p.value) && p.value >= 0,
+		)
+		.sort((a, b) => a.ts - b.ts);
+	for (let i = 1; i < pts.length; i++) {
+		const dt = pts[i].ts - pts[i - 1].ts;
+		if (dt <= 0 || dt > maxGapMs) continue;
+		const bytes = ((pts[i - 1].value + pts[i].value) / 2) * (dt / 1000);
+		if (!Number.isFinite(bytes) || bytes <= 0) continue;
+		const key = hourBucket(pts[i - 1].ts + dt / 2);
+		const b = buckets.get(key) ?? { inB: 0, outB: 0 };
+		b[field] += bytes;
+		buckets.set(key, b);
+	}
+}
+
+/** 从累计流量计数差值（或速率积分兜底）汇总时段入/出站总量与单小时峰值。 */
+export function summarizeTraffic(
+	inTransfer: MetricDataPoint[],
+	outTransfer: MetricDataPoint[],
+	inSpeed: MetricDataPoint[] = [],
+	outSpeed: MetricDataPoint[] = [],
+	span = 24 * hour,
+): TrafficSummary {
+	const buckets = new Map<number, { inB: number; outB: number }>();
+	if (!addCounterDeltas(inTransfer, buckets, "inB")) {
+		addSpeedIntegrals(
+			inSpeed,
+			Math.min(Math.max(15 * 60_000, span / 15), 6 * hour),
+			buckets,
+			"inB",
+		);
+	}
+	if (!addCounterDeltas(outTransfer, buckets, "outB")) {
+		addSpeedIntegrals(
+			outSpeed,
+			Math.min(Math.max(15 * 60_000, span / 15), 6 * hour),
+			buckets,
+			"outB",
+		);
+	}
+	let inBytes = 0;
+	let outBytes = 0;
+	let peakHourBytes = 0;
+	let peakHourIn = 0;
+	let peakHourOut = 0;
+	let peakHourStart: number | null = null;
+	for (const [start, b] of buckets) {
+		inBytes += b.inB;
+		outBytes += b.outB;
+		if (b.inB + b.outB > peakHourBytes) {
+			peakHourBytes = b.inB + b.outB;
+			peakHourIn = b.inB;
+			peakHourOut = b.outB;
+			peakHourStart = start;
+		}
+	}
+	return {
+		inBytes,
+		outBytes,
+		peakHourBytes,
+		peakHourIn,
+		peakHourOut,
+		peakHourStart,
+	};
+}
+
 export function Detail({
 	m,
 	server,
@@ -87,9 +379,12 @@ export function Detail({
 	const [showAccess, setAccess] = useState(false);
 	const canViewAccess = admin && tasks && !openwrt;
 	const [showSSH, setSSH] = useState(false);
+	const [showAllOffline, setShowAllOffline] = useState(false);
+	const [expandProbeEmpty, setExpandProbeEmpty] = useState(false);
 	const time = !admin && ranges[range][0] !== "1d" ? "1 小时" : range;
 	const [period, span] = ranges[time];
 	const key = metrics[metric] ?? more[metric];
+	const isTrafficMetric = key === "net_in_speed" || key === "net_out_speed";
 	const h = server.host,
 		s = server.state;
 	const { data: network } = useQuery({
@@ -133,6 +428,47 @@ export function Detail({
 					[]),
 		enabled: key !== "temperature" || temperaturesFallback,
 		refetchInterval: 30000,
+		retry: false,
+	});
+	const uptimeDays = admin && time === "7 天" ? 7 : 1;
+	const onlineHistory = useQuery({
+		queryKey: ["detail-online-history", m.id, uptimeDays],
+		queryFn: () =>
+			request<OnlineHistoryPayload>(
+				`v1/server/${m.id}/online-history?days=${uptimeDays}`,
+			),
+		staleTime: 30000,
+		refetchInterval: 60000,
+		retry: false,
+	});
+	const uptime = useMemo(
+		() =>
+			buildUptimeSummary(
+				onlineHistory.data,
+				onlineHistory.dataUpdatedAt || Date.now(),
+				server.last_active,
+			),
+		[
+			onlineHistory.data,
+			onlineHistory.dataUpdatedAt,
+			server.last_active,
+		],
+	);
+	const trafficTransfer = useQuery({
+		queryKey: ["detail-traffic-totals", m.id, period, admin],
+		queryFn: async () => {
+			const [inRes, outRes] = await Promise.all([
+				fetchServerMetrics(m.id, "net_in_transfer", period),
+				fetchServerMetrics(m.id, "net_out_transfer", period),
+			]);
+			return {
+				inTransfer: inRes.data?.data_points ?? [],
+				outTransfer: outRes.data?.data_points ?? [],
+			};
+		},
+		enabled: isTrafficMetric,
+		staleTime: 60000,
+		refetchInterval: 120000,
 		retry: false,
 	});
 	const probes =
@@ -209,6 +545,53 @@ export function Detail({
 		!m.offline && isCapacity && total > 0 && Number.isFinite(liveValue)
 			? `/ ${formatBytes(total)} · ${formatPercent(liveValue)}`
 			: "";
+	const trafficSummary = useMemo(() => {
+		if (!isTrafficMetric || !trafficTransfer.data) return null;
+		return summarizeTraffic(
+			trafficTransfer.data.inTransfer,
+			trafficTransfer.data.outTransfer,
+			key === "net_in_speed" ? points : [],
+			key === "net_out_speed" ? points : [],
+			span,
+		);
+	}, [isTrafficMetric, trafficTransfer.data, points, key, span]);
+	const compactProbeEmpty =
+		key === "latency" && history.isSuccess && points.length === 0;
+	const visibleOfflineEvents = uptime
+		? showAllOffline
+			? uptime.offlineEvents
+			: uptime.offlineEvents.slice(0, 3)
+		: [];
+	const trendChart = (
+		<TrendChart
+			key={`${m.id}:${key}:${time}:${selected?.monitor_id ?? ""}`}
+			points={points}
+			series={series}
+			end={m.sample}
+			span={span}
+			rangeLabel={time}
+			format={format}
+			formatTooltip={formatTooltip}
+			scaleMode={scaleMode}
+			total={total}
+			showSummary={key === "temperature"}
+			empty={
+				key === "temperature"
+					? temperatures.isPending
+						? "正在读取历史数据…"
+						: temperatures.isError
+							? "历史数据暂不可用"
+							: "该时段暂无采样"
+					: history.isPending
+						? "正在读取历史数据…"
+						: history.isError
+							? "历史数据暂不可用"
+							: key === "latency"
+								? "暂无延迟探测记录"
+								: "该时段暂无采样"
+			}
+		/>
+	);
 	const info = [
 		["操作系统", m.os],
 		["处理器", m.chip],
@@ -278,6 +661,135 @@ export function Detail({
 			{canViewAccess && showAccess && (
 				<AccessIPs id={m.id} close={() => setAccess(false)} />
 			)}
+			{uptime ? (
+				<section
+					className="panel uptime-panel"
+					aria-label="在线与重连稳定性"
+				>
+					<div className="uptime-head">
+						<h3>在线与稳定性</h3>
+						<div className="uptime-badges">
+							<span
+								className="stability-badge"
+								data-tone={
+									uptime.unstable
+										? "warn"
+										: uptime.currentlyOnline
+											? "ok"
+											: "off"
+								}
+							>
+								{uptime.unstable
+									? "重连频繁"
+									: uptime.currentlyOnline
+										? "当前在线"
+										: "当前离线"}
+							</span>
+							<small>
+								{uptimeDays === 1 ? "近 24 小时" : `近 ${uptimeDays} 天`}
+							</small>
+						</div>
+					</div>
+					<div className="uptime-body">
+						<div className="uptime-kpis">
+							<div className="uptime-chip">
+								<small className="chip-label">在线率</small>
+								<b
+									className="chip-value"
+									data-tone={
+										uptime.onlineRate === null || uptime.onlineRate >= 99
+											? "ok"
+											: uptime.onlineRate >= 90
+												? "mid"
+												: "warn"
+									}
+								>
+									{uptime.onlineRate === null
+										? "—"
+										: `${+uptime.onlineRate.toFixed(2)}%`}
+								</b>
+							</div>
+							<div
+								className="uptime-chip"
+								data-tone={uptime.unstable ? "warn" : undefined}
+							>
+								<small className="chip-label">会话/重连次数</small>
+								<b className="chip-value">
+									{uptime.sessionCount} / {uptime.reconnectCount}
+								</b>
+							</div>
+							<div className="uptime-chip">
+								<small className="chip-label">平均在线时长</small>
+								<b className="chip-value">
+									{uptime.avgSessionMs === null
+										? "—"
+										: formatDurationMs(uptime.avgSessionMs)}
+								</b>
+							</div>
+						</div>
+						<div className="offline-events">
+							<div className="offline-events-head">
+								<small className="offline-title">近期离线事件</small>
+								{uptime.offlineEvents.length > 3 && (
+									<button
+										type="button"
+										className="link offline-more"
+										aria-expanded={showAllOffline}
+										onClick={() => setShowAllOffline((v) => !v)}
+									>
+										{showAllOffline
+											? "收起"
+											: `全部 ${uptime.offlineEvents.length} 次`}
+									</button>
+								)}
+							</div>
+							{uptime.offlineEvents.length ? (
+								<ul
+									className={`offline-list${showAllOffline ? " expanded" : ""}`}
+								>
+									{visibleOfflineEvents.map((ev) => (
+										<li
+											key={ev.key}
+											className="offline-row"
+											data-ongoing={ev.ongoing ? "true" : "false"}
+										>
+											<i className="offline-dot" aria-hidden="true" />
+											<span
+												className="event-time"
+												title={formatTime(ev.start)}
+											>
+												{formatGapRange(ev.start, ev.end, ev.ongoing)}
+											</span>
+											<b className="event-gap">
+												{ev.ongoing ? "已离线 " : "中断 "}
+												{formatDurationMs(ev.durationMs)}
+											</b>
+										</li>
+									))}
+								</ul>
+							) : (
+								<div className="offline-none">
+									窗口内无断线记录
+									{uptime.currentlyOnline && uptime.sessionCount > 0
+										? "，连接保持稳定"
+										: ""}
+								</div>
+							)}
+						</div>
+					</div>
+				</section>
+			) : (
+				<div className="empty-strip uptime-status-strip" role="status">
+					<i className="empty-dot" aria-hidden="true" />
+					<span className="empty-strip-msg">
+						{onlineHistory.isPending
+							? "正在读取在线统计…"
+							: onlineHistory.isError
+								? "在线历史暂不可用"
+								: "在线历史数据待生成"}
+					</span>
+				</div>
+			)}
 			<div className="details">
 				<article className="panel graph">
 					<div className="row wrap">
@@ -322,33 +834,69 @@ export function Detail({
 							<span className="detail-value-sub">{headlineSub}</span>
 						)}
 					</div>
-					<TrendChart
-						key={`${m.id}:${key}:${time}:${selected?.monitor_id ?? ""}`}
-						points={points}
-						series={series}
-						end={m.sample}
-						span={span}
-						rangeLabel={time}
-						format={format}
-						formatTooltip={formatTooltip}
-						scaleMode={scaleMode}
-						total={total}
-						empty={
-							key === "temperature"
-								? temperatures.isPending
-									? "正在读取历史数据…"
-									: temperatures.isError
-										? "历史数据暂不可用"
-										: "该时段暂无采样"
-								: history.isPending
-									? "正在读取历史数据…"
-									: history.isError
-										? "历史数据暂不可用"
-										: key === "latency"
-											? "暂无延迟探测记录"
-											: "该时段暂无采样"
-						}
-					/>
+					{isTrafficMetric && !trafficTransfer.isError && (
+						<section className="traffic-stats" aria-label="时段流量统计">
+							<div className="traffic-stat">
+								<small className="traffic-label">
+									<ArrowDown size={13} className="blue" aria-hidden="true" />
+									总入站
+								</small>
+								<b className="traffic-value">
+									{trafficSummary ? formatBytes(trafficSummary.inBytes) : "—"}
+								</b>
+							</div>
+							<div className="traffic-stat">
+								<small className="traffic-label">
+									<ArrowUp size={13} className="purple" aria-hidden="true" />
+									总出站
+								</small>
+								<b className="traffic-value">
+									{trafficSummary ? formatBytes(trafficSummary.outBytes) : "—"}
+								</b>
+							</div>
+							<div className="traffic-stat traffic-peak">
+								<small className="traffic-label">每小时峰值流量</small>
+								<b className="traffic-value">
+									{trafficSummary ? formatBytes(trafficSummary.peakHourBytes) : "—"}
+								</b>
+								<em
+									className="traffic-sub"
+									title={
+										trafficSummary?.peakHourStart != null
+											? `峰值时段 ${dayHM(trafficSummary.peakHourStart)} 起一小时：入站 ${formatBytes(trafficSummary.peakHourIn)} / 出站 ${formatBytes(trafficSummary.peakHourOut)}`
+											: undefined
+									}
+								>
+									{trafficSummary?.peakHourStart != null
+										? `${dayHM(trafficSummary.peakHourStart)} · 入 ${formatBytes(trafficSummary.peakHourIn)} / 出 ${formatBytes(trafficSummary.peakHourOut)}`
+										: "时段内暂无流量"}
+								</em>
+							</div>
+						</section>
+					)}
+					{compactProbeEmpty ? (
+						<div className="probe-empty-compact">
+							<div className="empty-strip" role="status">
+								<i className="empty-dot" aria-hidden="true" />
+								<span className="empty-strip-msg">
+									{!probes?.length
+										? "暂无延迟探测记录 · 可在服务监控添加"
+										: `${selected?.monitor_name ?? "当前服务"} 在所选时段暂无延迟采样`}
+								</span>
+								<button
+									type="button"
+									className="link empty-strip-toggle"
+									aria-expanded={expandProbeEmpty}
+									onClick={() => setExpandProbeEmpty((v) => !v)}
+								>
+									{expandProbeEmpty ? "收起" : "展开"}
+								</button>
+							</div>
+							{expandProbeEmpty && trendChart}
+						</div>
+					) : (
+						trendChart
+					)}
 				</article>
 				<div className="snapshot">
 					<Card

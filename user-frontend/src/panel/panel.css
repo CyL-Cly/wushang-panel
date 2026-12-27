@@ -163,6 +163,9 @@
 	border: 1px solid var(--line);
 	pointer-events: none;
 	white-space: nowrap;
+	max-width: calc(100% - 12px);
+	box-sizing: border-box;
+	z-index: 3;
 }
 .app .detail-trend-foot {
 	display: flex;
@@ -181,19 +184,116 @@
 	margin-left: auto;
 	padding-left: 10px;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.app .detail-trend output .trend-tip-row i {
+	display: block;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentColor;
+	flex-shrink: 0;
+}
+.app .detail-trend output .trend-tip-name {
+	min-width: 0;
+	max-width: 200px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .app .detail-trend-legend {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px 14px;
-	margin: 2px 0 6px;
+	align-items: center;
+	gap: 6px 8px;
+	margin: 4px 0 8px;
 	font-size: 12px;
 	color: var(--sub);
+	min-width: 0;
 }
-.app .detail-trend-legend span {
+.app .detail-trend-legend .legend-btn {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	max-width: 100%;
+	min-height: 28px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+	font-size: 12px;
+	font-weight: 500;
+	box-shadow: none;
+}
+.app .detail-trend-legend .legend-btn[data-active="false"] {
+	background: var(--track);
+	color: var(--sub);
+	border-style: dashed;
+	opacity: 0.62;
+}
+.app .detail-trend-legend .legend-btn:focus-visible {
+	outline: 2px solid var(--blue);
+	outline-offset: 2px;
+}
+.app .detail-trend-legend .legend-swatch {
+	display: block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+	flex-shrink: 0;
+}
+.app .detail-trend-legend .legend-text {
+	min-width: 0;
+	max-width: 180px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.app .detail-trend-legend .legend-latest {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--sub);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.app .detail-trend-legend .legend-reset {
+	min-height: 28px;
+	font-size: 12px;
+	padding: 0 6px;
+}
+.app .trend-summary {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+	margin: 14px 0 4px;
+	min-width: 0;
+}
+.app .trend-summary-pill {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	padding: 7px 10px;
+	border-radius: 10px;
+	background: var(--dim);
+	border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.app .trend-summary-pill .pill-label {
+	font-size: 11px;
+	color: var(--mute);
+	line-height: 1.3;
+}
+.app .trend-summary-pill .pill-value {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.35;
 }
 .app .detail-trend-foot .trend-hint {
 	opacity: 0.78;
@@ -252,5 +352,333 @@
 	}
 	.app .detail-trend-foot .trend-hint {
 		display: none;
+	}
+	.app .detail-trend output {
+		padding: 6px 9px;
+		font-size: 11px;
+		border-radius: 10px;
+	}
+	.app .detail-trend output .trend-tip-name {
+		max-width: 118px;
+	}
+	.app .detail-trend-legend .legend-btn {
+		padding: 3px 8px;
+	}
+	.app .detail-trend-legend .legend-text {
+		max-width: 116px;
+	}
+	.app .trend-summary {
+		gap: 6px;
+	}
+	.app .trend-summary-pill {
+		padding: 6px;
+	}
+	.app .trend-summary-pill .pill-value {
+		font-size: 12px;
+	}
+}
+
+.app .uptime-panel {
+	padding: 16px 20px;
+	margin-bottom: 16px;
+	min-width: 0;
+}
+.app .uptime-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.app .uptime-head h3 {
+	margin: 0;
+}
+.app .uptime-badges {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.app .stability-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.6;
+}
+.app .stability-badge[data-tone="ok"] {
+	color: var(--green);
+	background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+.app .stability-badge[data-tone="warn"],
+.app .stability-badge[data-tone="off"] {
+	color: var(--orange);
+	background: color-mix(in srgb, var(--orange) 13%, transparent);
+}
+.app .uptime-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+.app .uptime-kpis {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+	min-width: 0;
+}
+.app .uptime-chip {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 10px 12px;
+	border-radius: 12px;
+	background: var(--dim);
+	border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.app .uptime-chip[data-tone="warn"] {
+	background: color-mix(in srgb, var(--orange) 9%, var(--surface));
+	border-color: color-mix(in srgb, var(--orange) 35%, var(--line));
+}
+.app .uptime-chip .chip-label {
+	font-size: 11px;
+	color: var(--sub);
+	line-height: 1.3;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.app .uptime-chip .chip-value {
+	font-size: 16px;
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
+	color: var(--ink);
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+.app .uptime-chip .chip-value[data-tone="ok"] {
+	color: var(--green);
+}
+.app .uptime-chip .chip-value[data-tone="mid"] {
+	color: var(--teal);
+}
+.app .uptime-chip .chip-value[data-tone="warn"] {
+	color: var(--orange);
+}
+.app .offline-events {
+	min-width: 0;
+}
+.app .offline-events-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 24px;
+	margin-bottom: 6px;
+}
+.app .offline-events-head .offline-title {
+	font-size: 12px;
+	color: var(--sub);
+}
+.app .offline-more {
+	min-height: 24px;
+	padding: 0 4px;
+	font-size: 12px;
+}
+.app .offline-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 5px;
+}
+.app .offline-list.expanded {
+	max-height: 220px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	padding-right: 4px;
+}
+.app .offline-list .offline-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	min-width: 0;
+	padding: 6px 9px;
+	border-radius: 9px;
+	background: var(--dim);
+	font-size: 12px;
+}
+.app .offline-list .offline-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--orange);
+	flex-shrink: 0;
+}
+.app .offline-list .offline-row[data-ongoing="true"] .offline-dot {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--orange) 22%, transparent);
+}
+.app .offline-list .event-time {
+	color: var(--sub);
+	font-variant-numeric: tabular-nums;
+	font-size: 12px;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.app .offline-list .event-gap {
+	margin-left: auto;
+	color: var(--orange);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	font-size: 12px;
+	white-space: nowrap;
+}
+.app .offline-none {
+	padding: 8px 10px;
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--green) 8%, transparent);
+	color: var(--sub);
+	font-size: 12px;
+}
+.app .traffic-stats {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
+	gap: 8px;
+	margin: 0 0 10px;
+	min-width: 0;
+}
+.app .traffic-stat {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+	padding: 8px 10px;
+	border-radius: 11px;
+	background: var(--dim);
+	border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.app .traffic-stat .traffic-label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+	color: var(--sub);
+	line-height: 1.3;
+	white-space: nowrap;
+}
+.app .traffic-stat .traffic-value {
+	font-size: 15px;
+	font-weight: 650;
+	font-variant-numeric: tabular-nums;
+	color: var(--ink);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.app .traffic-stat .traffic-sub {
+	font-style: normal;
+	font-size: 11px;
+	color: var(--mute);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.app .empty-strip {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+	min-height: 40px;
+	padding: 7px 12px;
+	border-radius: 11px;
+	border: 1px dashed var(--line);
+	background: var(--dim);
+	color: var(--sub);
+	font-size: 12px;
+	line-height: 1.4;
+	text-align: left;
+}
+.app .empty-strip .empty-dot {
+	display: block;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--mute);
+	flex-shrink: 0;
+}
+.app .empty-strip .empty-strip-msg {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--sub);
+}
+.app .empty-strip .empty-strip-toggle {
+	flex-shrink: 0;
+	min-height: 26px;
+	padding: 0 4px;
+	font-size: 12px;
+	white-space: nowrap;
+}
+.app .empty-strip a.empty-strip-toggle {
+	display: inline-flex;
+	align-items: center;
+	color: var(--blue);
+	text-decoration: none;
+}
+.app .service-empty-strip {
+	margin-top: 4px;
+}
+.app .uptime-status-strip {
+	margin-bottom: 14px;
+}
+.app .alerts-empty-expanded {
+	margin-top: 8px;
+	padding: 8px 16px;
+}
+.app .probe-empty-compact {
+	margin-top: 6px;
+}
+@media (max-width: 760px) {
+	.app .uptime-panel {
+		padding: 14px;
+	}
+	.app .uptime-body {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+	.app .uptime-kpis {
+		gap: 8px;
+	}
+	.app .uptime-chip {
+		padding: 8px;
+	}
+	.app .uptime-chip .chip-value {
+		font-size: 14px;
+	}
+	.app .traffic-stats {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 6px;
+	}
+	.app .traffic-stat {
+		padding: 7px 8px;
+	}
+	.app .traffic-stat .traffic-value {
+		font-size: 13px;
+	}
+	.app .empty-strip {
+		padding: 6px 10px;
+		gap: 6px;
 	}
 }

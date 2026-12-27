@@ -61,6 +61,7 @@ async function renderCapturedAuth() {
 }
 
 beforeEach(() => {
+    document.cookie = "nz-csrf=; Max-Age=0; Path=/"
     profileStore = undefined
     getProfileCall = 0
     initialProfilePromise = new Promise<any>(() => {})
@@ -73,6 +74,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    document.cookie = "nz-csrf=; Max-Age=0; Path=/"
     document.body.innerHTML = ""
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -164,7 +166,129 @@ test("logout() clears loading even while the initial profile probe is still pend
     expect(toastMock).not.toHaveBeenCalled()
 })
 
-test.each([403, 500])("logout() preserves authentication on HTTP %i", async (status) => {
+// P2-05: backend logoutSession returns 401 when sessionOnlyMiddleware finds the
+// session already invalid/revoked. Leaving profile in store would keep the user
+// stuck "logged in" locally while every API call fails.
+test("logout() treats HTTP 401 (session already invalid) as logged out and redirects", async () => {
+    profileStore = { id: 42, role: 0 }
+    document.cookie = "nz-csrf=stale-token; Path=/"
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401 } as Response)
+    const captured = await renderCapturedAuth()
+    expect(profileStore).toEqual({ id: 42, role: 0 })
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(profileStore).toBeUndefined()
+    expect(captured.auth!.loading).toBe(false)
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+    expect(toastMock).not.toHaveBeenCalled()
+    expect(document.cookie).not.toContain("nz-csrf=stale-token")
+})
+
+test("logout() on 401 invalidates an in-flight initial profile probe so it cannot resurrect profile", async () => {
+    profileStore = { id: 42, role: 0 }
+    let resolveInitial!: (u: any) => void
+    initialProfilePromise = new Promise<any>((resolve) => {
+        resolveInitial = resolve
+    })
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401 } as Response)
+    const captured = await renderCapturedAuth()
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+    expect(profileStore).toBeUndefined()
+
+    await act(async () => {
+        resolveInitial({ id: 42, role: 0 })
+        await initialProfilePromise
+    })
+    expect(profileStore).toBeUndefined()
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+})
+
+// P2-05: backend middleware order is sessionOnlyMiddleware -> csrfMiddleware.
+// A 403 therefore proves the session cookie is still valid on the server and
+// only CSRF failed (e.g. session-lifetime nz-csrf dropped while persistent
+// nz-jwt remains). Backend csrfMiddleware re-seeds nz-csrf on a safe GET, so
+// logout self-heals and retries once before reporting failure.
+test("logout() self-heals CSRF on HTTP 403 via safe GET and retries with the fresh token", async () => {
+    profileStore = { id: 42, role: 0 }
+    document.cookie = "nz-csrf=expired-or-missing; Path=/"
+    const calls: { url: string; method?: string; csrf?: string }[] = []
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>
+        calls.push({ url: String(url), method: init?.method, csrf: headers["X-CSRF-Token"] })
+        if (url === "/api/v1/profile" && (init?.method ?? "GET") === "GET") {
+            // Simulate backend Set-Cookie: nz-csrf=<fresh signed token>
+            document.cookie = "nz-csrf=fresh-signed; Path=/"
+            return { ok: true, status: 200 } as Response
+        }
+        // POST logout: first attempt 403, retry succeeds once cookie re-seeded.
+        if (calls.filter((c) => c.method === "POST").length === 1) {
+            return { ok: false, status: 403 } as Response
+        }
+        return { ok: true, status: 204 } as Response
+    })
+    const captured = await renderCapturedAuth()
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+        "POST /api/v2/logout",
+        "GET /api/v1/profile",
+        "POST /api/v2/logout",
+    ])
+    expect(calls[2].csrf).toBe("fresh-signed")
+    expect(profileStore).toBeUndefined()
+    expect(captured.auth!.loading).toBe(false)
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+    expect(toastMock).not.toHaveBeenCalled()
+})
+
+test("logout() keeps still-valid session when HTTP 403 persists after self-heal retry", async () => {
+    profileStore = { id: 42, role: 0 }
+    fetchMock.mockImplementation(async (url: string) => {
+        if (String(url) === "/api/v2/logout") return { ok: false, status: 403 } as Response
+        return { ok: true, status: 200 } as Response
+    })
+    const captured = await renderCapturedAuth()
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+
+    const logoutPosts = fetchMock.mock.calls.filter((c) => c[0] === "/api/v2/logout")
+    expect(logoutPosts).toHaveLength(2) // initial + exactly one self-heal retry
+    expect(profileStore).toEqual({ id: 42, role: 0 })
+    expect(navigate).not.toHaveBeenCalled()
+    expect(toastMock).toHaveBeenCalledWith("LogoutFailed")
+})
+
+test("logout() treats a 401 on the post-403 retry as session now invalid and logs out", async () => {
+    profileStore = { id: 42, role: 0 }
+    fetchMock
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response) // initial POST
+        .mockResolvedValueOnce({ ok: true, status: 200 } as Response) // GET /profile seed
+        .mockResolvedValueOnce({ ok: false, status: 401 } as Response) // retry POST -> 401
+    const captured = await renderCapturedAuth()
+
+    await act(async () => {
+        await captured.auth!.logout()
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(profileStore).toBeUndefined()
+    expect(navigate).toHaveBeenCalledWith("/dashboard/login", { replace: true })
+    expect(toastMock).not.toHaveBeenCalled()
+})
+
+test.each([500, 502, 503])("logout() preserves authentication on HTTP %i", async (status) => {
     profileStore = { id: 42, role: 0 }
     fetchMock.mockResolvedValueOnce({ ok: false, status } as Response)
     const captured = await renderCapturedAuth()

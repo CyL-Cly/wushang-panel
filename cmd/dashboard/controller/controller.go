@@ -8,10 +8,12 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/goccy/go-json"
 
@@ -30,16 +32,14 @@ func ServeWeb(frontendDist fs.FS) http.Handler {
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil) // Only waf.RealIp may resolve forwarded addresses.
 	r.Use(gin.Recovery())
-	// Hashed assets are requested on every cold navigation and say nothing
-	// useful in the log; keep Logger for pages and API calls.
-	requestLogger := gin.LoggerWithConfig(gin.LoggerConfig{Formatter: accessLogFormatter})
-	r.Use(func(c *gin.Context) {
-		if isStaticAssetPath(c.Request.URL.Path) || c.Request.URL.Path == "/api/sso/callback" {
-			c.Next()
-			return
-		}
-		requestLogger(c)
-	})
+	// Hashed assets and static icon/manifest 200s are fetched on cold navigations
+	// and say nothing useful in the log; keep Logger for pages and API calls.
+	// Auth callbacks are always logged with sensitive query values redacted so
+	// failed OAuth2/SSO attempts stay visible without leaking credentials.
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+		Formatter: dashboardAccessLogFormatter,
+		Skip:      shouldSkipAccessLog,
+	}))
 
 	if singleton.Conf.Debug {
 		gin.SetMode(gin.DebugMode)
@@ -170,6 +170,20 @@ func routers(r *gin.Engine, frontendDist fs.FS) {
 	auth.POST("/batch-delete/app-store", adminHandler(batchDeleteAppStoreApps))
 
 	registerV2(r, jwtMw)
+	// Admin-only v2 routes using session-only JWT validation so unauthenticated
+	// callers get 401 while authenticated non-admin members get 403 (not 401 from
+	// initParams' admin Authorizator). CSRF + admin checks match /api/v2 semantics.
+	v2SessionAuth := byTransport(sessionOnlyMiddleware(authMiddleware), sessionOnlyMiddleware(secureAuth))
+	v2Admin := r.Group("/api/v2", v2SessionAuth, csrfMiddleware(), func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if !callerIsAdmin(c) {
+			c.AbortWithStatus(http.StatusForbidden)
+			return
+		}
+		c.Next()
+	})
+	RegisterOpenWrtAliasRoutes(v2Admin)
+	v2Admin.GET("/system/health", getSystemHealth)
 	// Logout only revokes the caller's own session, so it must work for any
 	// authenticated user — including members the admin authorizator rejects.
 	r.POST("/api/v2/logout",
@@ -195,15 +209,157 @@ func isStaticAssetPath(p string) bool {
 	return strings.HasPrefix(p, "/assets/") || strings.HasPrefix(p, "/dashboard/assets/")
 }
 
+// staticNoisePaths are public root assets fetched on ordinary page loads
+// (favicon, logo, manifest). Their 2xx/3xx responses carry no diagnostic value,
+// whereas 4xx/5xx responses are still logged.
+var staticNoisePaths = map[string]struct{}{
+	"/logo.svg":                   {},
+	"/favicon.ico":                {},
+	"/manifest.json":              {},
+	"/apple-touch-icon.png":       {},
+	"/android-chrome-192x192.png": {},
+}
+
+// shouldSkipAccessLog decides whether a completed request is omitted from the
+// access log. Mutating methods, non-2xx/3xx statuses, and non-static endpoints
+// stay visible; only GET/HEAD static asset successes and silent-SSO polling
+// 2xx/3xx responses are skipped.
+func shouldSkipAccessLog(c *gin.Context) bool {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		return false
+	}
+	if status := c.Writer.Status(); status < http.StatusOK || status >= http.StatusBadRequest {
+		return false
+	}
+	p := c.Request.URL.Path
+	if isStaticAssetPath(p) || p == "/api/sso/silent" {
+		return true
+	}
+	_, staticNoise := staticNoisePaths[p]
+	return staticNoise
+}
+
+const redactedQueryPlaceholder = "[REDACTED]"
+
+// sensitiveLogQueryKeys are exact (case-insensitive) query parameter names
+// whose values carry credentials and must never be written to logs on any route.
+var sensitiveLogQueryKeys = map[string]struct{}{
+	"code":          {},
+	"state":         {},
+	"token":         {},
+	"access_token":  {},
+	"id_token":      {},
+	"refresh_token": {},
+	"secret":        {},
+	"password":      {},
+	"key":           {},
+	"signature":     {},
+	"sig":           {},
+	"client_secret": {},
+	"code_verifier": {},
+	"ticket":        {},
+	"api_key":       {},
+	"private_key":   {},
+}
+
+func isSensitiveLogQueryKey(key string) bool {
+	lower := strings.ToLower(key)
+	if _, ok := sensitiveLogQueryKeys[lower]; ok {
+		return true
+	}
+	return strings.HasSuffix(lower, "_token") || strings.HasSuffix(lower, "_secret")
+}
+
+// isAuthLogPath reports SSO/OAuth2 callback endpoints whose entire query comes
+// from an authorization redirect (codes, state, provider-specific assertions),
+// so raw values for any parameter on them must stay out of logs.
+func isAuthLogPath(p string) bool {
+	p = strings.TrimSuffix(p, "/")
+	if p == "/api/v1/oauth2/callback" {
+		return true
+	}
+	return p == "/api/sso" || strings.HasPrefix(p, "/api/sso/")
+}
+
+// redactLogQuery returns a log-safe query string. When redactAll is true (auth
+// callbacks / SSO endpoints) every value becomes [REDACTED]; otherwise only
+// credential-bearing values are replaced, keeping diagnostics like
+// ?metric=cpu&period=1d readable. Queries with bad percent escapes or semicolon
+// separators are replaced wholesale because parameter boundaries are ambiguous.
+func redactLogQuery(rawQuery string, redactAll bool) string {
+	if rawQuery == "" {
+		return ""
+	}
+	// ParseQuery validates percent escapes in both keys and values and rejects
+	// semicolon separators; either ambiguity fails closed to a full redaction.
+	if _, err := url.ParseQuery(rawQuery); err != nil {
+		return redactedQueryPlaceholder
+	}
+	parts := strings.Split(rawQuery, "&")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		rawKey, _, _ := strings.Cut(part, "=")
+		key, err := url.QueryUnescape(rawKey)
+		if err != nil {
+			return redactedQueryPlaceholder
+		}
+		if redactAll || isSensitiveLogQueryKey(key) {
+			out = append(out, rawKey+"="+redactedQueryPlaceholder)
+		} else {
+			out = append(out, part)
+		}
+	}
+	return strings.Join(out, "&")
+}
+
+// dashboardAccessLogFormatter mirrors accessLogFormatter's layout while
+// redacting credential query parameters on every route and all query values on
+// SSO/OAuth2 callback routes.
+func dashboardAccessLogFormatter(param gin.LogFormatterParams) string {
+	path := param.Path
+	if idx := strings.IndexByte(path, '?'); idx >= 0 {
+		pathOnly, rawQuery := path[:idx], path[idx+1:]
+		if q := redactLogQuery(rawQuery, isAuthLogPath(pathOnly)); q != "" {
+			path = pathOnly + "?" + q
+		} else {
+			path = pathOnly
+		}
+	}
+
+	latency := param.Latency
+	switch {
+	case latency > time.Minute:
+		latency = latency.Truncate(time.Second * 10)
+	case latency > time.Second:
+		latency = latency.Truncate(time.Millisecond * 10)
+	case latency > time.Millisecond:
+		latency = latency.Truncate(time.Microsecond * 10)
+	}
+
+	return fmt.Sprintf("[GIN] %v | %3d | %13v | %15s | %-7s %s\n%s",
+		param.TimeStamp.Format("2006/01/02 - 15:04:05"),
+		param.StatusCode,
+		latency,
+		param.ClientIP,
+		param.Method,
+		path,
+		param.ErrorMessage,
+	)
+}
+
 func recordPath(c *gin.Context) {
-	url := c.Request.URL.String()
-	if c.Request.URL.Path == "/api/sso/callback" {
-		url = c.Request.URL.Path
-	}
+	u := *c.Request.URL
+	u.RawQuery = redactLogQuery(u.RawQuery, isAuthLogPath(u.Path))
+	raw := u.String()
 	for _, p := range c.Params {
-		url = strings.Replace(url, p.Value, ":"+p.Key, 1)
+		if p.Value != "" {
+			raw = strings.Replace(raw, p.Value, ":"+p.Key, 1)
+		}
 	}
-	c.Set("MatchedPath", url)
+	c.Set("MatchedPath", raw)
 }
 
 func newErrorResponse(err error) model.CommonResponse[any] {
@@ -569,6 +725,12 @@ func fallbackToFrontend(frontendDist fs.FS) func(*gin.Context) {
 		}
 		stripPath := strings.TrimPrefix(c.Request.URL.Path, "/")
 		if checkLocalFileOrFs(c, frontendDist, singleton.Conf.UserTemplate, stripPath, http.StatusOK) {
+			return
+		}
+		// Both frontends reference /logo.svg; if a user template omits it, serve
+		// the admin bundle's icon instead of index.html with a 404 status.
+		if stripPath == "logo.svg" && singleton.Conf.AdminTemplate != singleton.Conf.UserTemplate &&
+			checkLocalFileOrFs(c, frontendDist, singleton.Conf.AdminTemplate, stripPath, http.StatusOK) {
 			return
 		}
 		if !checkLocalFileOrFs(c, frontendDist, singleton.Conf.UserTemplate, "index.html", fallbackStatusCode) {

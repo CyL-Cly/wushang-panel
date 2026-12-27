@@ -86,3 +86,515 @@ dialog.wide:has(.access-ips) {
 		flex-wrap: wrap;
 	}
 }
+
+/* AccessIPs analytics workspace — scoped so SSHLogins (shared base classes) is unaffected. */
+dialog.wide:has(.access-ips-panel) {
+	max-width: min(980px, 96vw);
+}
+.access-ips-panel {
+	min-width: 0;
+}
+.access-settings-fold {
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--dim);
+	padding: 0 12px;
+	min-width: 0;
+}
+.access-settings-fold summary {
+	cursor: pointer;
+	padding: 9px 0;
+	font-size: 12px;
+	color: var(--sub);
+	list-style: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.access-settings-fold summary::-webkit-details-marker {
+	display: none;
+}
+.access-settings-fold summary::after {
+	content: "+";
+	font-size: 14px;
+	color: var(--blue);
+}
+.access-settings-fold[open] summary::after {
+	content: "−";
+}
+.access-settings-body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 4px 0 12px;
+	min-width: 0;
+}
+.access-ips-panel button {
+	cursor: pointer;
+}
+.access-ips-panel button:disabled {
+	cursor: default;
+}
+.access-ips-panel button:focus-visible,
+.access-ips-panel input:focus-visible,
+.access-ips-panel select:focus-visible {
+	outline: 2px solid var(--blue);
+	outline-offset: 2px;
+}
+.access-ips-panel .access-counts div {
+	background: var(--dim);
+	border: 1px solid var(--line);
+}
+.access-summary-panel {
+	padding: 10px;
+	border-radius: 14px;
+	background: var(--dim);
+	border: 1px solid var(--line);
+	min-width: 0;
+}
+.access-analytics {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 12px;
+	border-radius: 16px;
+	background: var(--dim);
+	border: 1px solid var(--line);
+	min-width: 0;
+}
+.access-kind-chips {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+	gap: 6px;
+	min-width: 0;
+}
+.access-kind-chip {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	padding: 7px 10px;
+	border-radius: 11px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	color: var(--ink);
+	text-align: left;
+	min-width: 0;
+}
+.access-kind-chip span {
+	font-size: 11.5px;
+	color: var(--sub);
+	white-space: nowrap;
+}
+.access-kind-chip b {
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	line-height: 1.3;
+}
+.access-kind-chip small {
+	font-size: 11px;
+	color: var(--sub);
+}
+.access-kind-chip.kind-private span {
+	color: var(--teal);
+}
+.access-kind-chip.kind-failed span {
+	color: var(--orange);
+}
+.access-kind-chip.kind-private[aria-pressed="true"],
+.access-kind-chip.kind-failed[aria-pressed="true"],
+.access-kind-chip.kind-pending[aria-pressed="true"],
+.access-kind-chip.kind-cn[aria-pressed="true"],
+.access-kind-chip.kind-foreign[aria-pressed="true"] {
+	border-color: var(--blue);
+	background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+	box-shadow: inset 0 0 0 1px var(--blue);
+}
+.access-subhead {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+.access-subhead strong {
+	font-size: 13px;
+	color: var(--ink);
+}
+.access-subhead small {
+	font-size: 11px;
+	color: var(--sub);
+	overflow-wrap: anywhere;
+}
+.access-isp-block,
+.access-bucket-block {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	min-width: 0;
+}
+.access-isp-pills {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+	gap: 6px;
+	min-width: 0;
+}
+.access-isp-pill {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px 9px;
+	border-radius: 10px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	color: var(--ink);
+	text-align: left;
+	min-width: 0;
+}
+.access-isp-pill[aria-pressed="true"] {
+	border-color: var(--blue);
+	background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+}
+.access-isp-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	min-width: 0;
+}
+.access-isp-top b {
+	font-size: 12px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.access-isp-top small {
+	font-size: 11px;
+	color: var(--teal);
+	flex-shrink: 0;
+}
+.access-isp-track {
+	display: block;
+	height: 4px;
+	border-radius: 4px;
+	background: var(--track);
+	overflow: hidden;
+}
+.access-isp-track i {
+	display: block;
+	height: 100%;
+	background: linear-gradient(90deg, var(--blue), var(--teal));
+	border-radius: inherit;
+}
+.access-isp-visits {
+	font-size: 10.5px;
+	color: var(--sub);
+}
+.access-bucket-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 258px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	padding-right: 2px;
+	min-width: 0;
+}
+.access-bucket-row {
+	width: 100%;
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 9px;
+	border-radius: 10px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	color: var(--ink);
+	text-align: left;
+	min-width: 0;
+}
+.access-bucket-row:hover {
+	border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+}
+.access-bucket-row[aria-pressed="true"] {
+	border-color: var(--blue);
+	background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+}
+.access-bucket-rank {
+	font-size: 11px;
+	color: var(--sub);
+	text-align: center;
+}
+.access-bucket-main {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.access-bucket-label {
+	display: block;
+	font-size: 12.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.access-bucket-bar {
+	display: block;
+	height: 4px;
+	border-radius: 4px;
+	background: var(--track);
+	overflow: hidden;
+}
+.access-bucket-bar i {
+	display: block;
+	height: 100%;
+	background: linear-gradient(90deg, var(--teal), var(--blue));
+	border-radius: inherit;
+}
+.access-bucket-meta {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	text-align: right;
+	flex-shrink: 0;
+}
+.access-bucket-meta b {
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+.access-bucket-meta small {
+	font-size: 10.5px;
+	color: var(--sub);
+	white-space: nowrap;
+}
+.access-more-btn {
+	align-self: flex-start;
+	border: 0;
+	background: transparent;
+	color: var(--blue);
+	font-size: 12px;
+	padding: 2px 0;
+	min-height: 24px;
+}
+.access-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-width: 0;
+}
+.access-ips-panel .access-toolbar input {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+.access-ips-panel .access-toolbar select {
+	flex: 0 1 200px;
+	min-width: 0;
+	padding: 7px 10px;
+	border-radius: 10px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+}
+.access-sortbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+}
+.access-sort-group {
+	display: inline-flex;
+	gap: 3px;
+	padding: 2px;
+	background: var(--track);
+	border-radius: 10px;
+	max-width: 100%;
+	flex-wrap: wrap;
+}
+.access-sort-group button {
+	border: 0;
+	background: transparent;
+	color: var(--sub);
+	padding: 4px 10px;
+	border-radius: 8px;
+	font-size: 12px;
+	min-height: 28px;
+}
+.access-sort-group button[aria-pressed="true"] {
+	background: var(--surface);
+	color: var(--ink);
+	box-shadow: var(--shadow);
+}
+.access-pool-state small,
+.access-load-all {
+	font-size: 11.5px;
+	color: var(--sub);
+}
+.access-load-all {
+	border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line));
+	background: color-mix(in srgb, var(--blue) 8%, var(--surface));
+	color: var(--blue);
+	border-radius: 999px;
+	padding: 3px 10px;
+}
+.access-active-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 12px;
+	background: var(--track);
+	min-width: 0;
+}
+.access-active-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	padding: 3px 9px;
+	border-radius: 999px;
+	border: 1px solid color-mix(in srgb, var(--blue) 35%, var(--line));
+	background: color-mix(in srgb, var(--blue) 11%, var(--surface));
+	color: var(--ink);
+	font-size: 11.5px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	min-height: 25px;
+}
+.access-active-chip svg {
+	flex-shrink: 0;
+}
+.access-reset-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	padding: 3px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--ink);
+	font-size: 11.5px;
+	min-height: 25px;
+}
+.access-reset-btn:hover {
+	border-color: var(--blue);
+	color: var(--blue);
+}
+.access-ips-panel .access-table {
+	max-width: 100%;
+	max-height: min(32vh, 280px);
+	min-height: 150px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+}
+.access-ips-panel .access-table th button {
+	border: 0;
+	background: transparent;
+	padding: 0;
+	font-weight: 600;
+	color: var(--ink);
+	white-space: nowrap;
+}
+.access-region-cell {
+	display: block;
+	overflow-wrap: anywhere;
+}
+.access-isp-tag {
+	display: inline-block;
+	margin-top: 3px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	background: var(--track);
+	color: var(--sub);
+	font-size: 10.5px;
+	line-height: 1.4;
+}
+dialog.wide:has(> .sheet > .access-ips-panel) footer {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+dialog.wide:has(> .sheet > .access-ips-panel) footer small {
+	margin-right: auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+	.access-ips-panel.formbody {
+		padding: 13px;
+		gap: 12px;
+	}
+	.access-analytics {
+		padding: 10px;
+		gap: 10px;
+	}
+	.access-kind-chips {
+		grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+	}
+	.access-kind-chip {
+		padding: 6px 8px;
+	}
+	.access-kind-chip b {
+		font-size: 13px;
+	}
+	.access-isp-pills {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.access-isp-pill {
+		padding: 6px 7px;
+	}
+	.access-bucket-row {
+		grid-template-columns: 16px minmax(0, 1fr) auto;
+		gap: 6px;
+		padding: 6px 8px;
+	}
+	.access-bucket-meta small {
+		max-width: 104px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.access-ips-panel .access-counts div {
+		padding: 9px 8px;
+	}
+	.access-ips-panel .access-counts b {
+		font-size: 16px;
+	}
+	.access-reset-btn {
+		margin-left: 0;
+	}
+	.access-summary-panel {
+		padding: 8px;
+	}
+	.access-ips-panel .access-toolbar input {
+		flex: 1 1 120px;
+	}
+	.access-ips-panel .access-toolbar select {
+		flex: 1 1 120px;
+		width: 100%;
+	}
+	.access-ips-panel .access-table {
+		max-height: 36vh;
+	}
+}
+@media (max-width: 540px) {
+	.access-ips-panel .access-ips-time {
+		display: none;
+	}
+	.access-ips-panel .access-table td,
+	.access-ips-panel .access-table th {
+		padding: 8px 6px;
+	}
+	.access-ips-panel .access-table td:first-child {
+		min-width: 96px;
+	}
+	.access-ips-panel .access-table td:nth-child(3) {
+		min-width: 0;
+	}
+}

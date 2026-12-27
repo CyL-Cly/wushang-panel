@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/CyL-Cly/wushang-panel/model"
+	"github.com/CyL-Cly/wushang-panel/pkg/geoip"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/text/language"
@@ -21,7 +22,8 @@ type accessOrigin struct {
 }
 type accessFlow struct {
 	accessOrigin
-	Visits int64 `json:"visits"`
+	Visits    int64 `json:"visits"`
+	UniqueIPs int64 `json:"unique_ips"`
 }
 
 var provinces = strings.Fields("北京 天津 河北 山西 内蒙古 辽宁 吉林 黑龙江 上海 江苏 浙江 安徽 福建 江西 山东 河南 湖北 湖南 广东 广西 海南 重庆 四川 贵州 云南 西藏 陕西 甘肃 青海 宁夏 新疆 台湾 香港 澳门")
@@ -44,7 +46,7 @@ var countries = func() map[string]string {
 }()
 
 func accessLocation(region string) (string, string) {
-	text := strings.ToLower(strings.TrimSpace(region))
+	text := strings.ToLower(geoip.NormalizeAccessRegion(region))
 	// Longest prefix first (e.g. 尼日尔 and 尼日利亚). AA1 sometimes joins
 	// country and province, whereas offline records use spaces.
 	var name, code string
@@ -73,25 +75,33 @@ func accessLocation(region string) (string, string) {
 
 func accessMap(c *gin.Context) {
 	rows, err := singleton.DB.WithContext(c.Request.Context()).Model(&model.AccessIP{}).
-		Select("server_id, region, sum(visits)").Where("region <> '' AND region <> ?", "内网 / 本机").
+		Select("server_id, region, sum(visits), count(distinct ip)").Where("region <> ''").
 		Group("server_id, region").Rows()
 	if err != nil {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 	defer rows.Close()
-	totals := map[accessOrigin]int64{}
+	totals := map[accessOrigin]accessFlow{}
 	for rows.Next() {
 		var origin accessOrigin
 		var region string
-		var visits int64
-		if err = rows.Scan(&origin.ServerID, &region, &visits); err != nil {
+		var visits, uniqueIPs int64
+		if err = rows.Scan(&origin.ServerID, &region, &visits, &uniqueIPs); err != nil {
 			c.Status(http.StatusInternalServerError)
 			return
 		}
-		origin.Country, origin.Province = accessLocation(region)
+		normalized, kind := geoip.NormalizeAccessRegionWithKind(region)
+		if kind == geoip.RegionKindPrivate || kind == geoip.RegionKindFailed {
+			continue
+		}
+		origin.Country, origin.Province = accessLocation(normalized)
 		if origin.Country != "" {
-			totals[origin] += visits
+			flow := totals[origin]
+			flow.accessOrigin = origin
+			flow.Visits += visits
+			flow.UniqueIPs += uniqueIPs
+			totals[origin] = flow
 		}
 	}
 	if rows.Err() != nil {
@@ -99,8 +109,8 @@ func accessMap(c *gin.Context) {
 		return
 	}
 	data := make([]accessFlow, 0, len(totals))
-	for key, n := range totals {
-		data = append(data, accessFlow{key, n})
+	for _, flow := range totals {
+		data = append(data, flow)
 	}
 	slices.SortFunc(data, func(a, b accessFlow) int {
 		if order := cmp.Compare(a.ServerID, b.ServerID); order != 0 {

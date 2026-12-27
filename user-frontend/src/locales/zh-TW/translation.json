@@ -48,6 +48,7 @@
   },
   "serviceTracker": {
     "noService": "無服務資料",
+    "addService": "新增服務監控",
     "uptime": "上線率",
     "delay": "延遲",
     "daysAgo": "天前",

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 	"unicode/utf8"
 
@@ -110,15 +111,20 @@ const (
 // privileges it had when it was opened.
 func sessionStillValid(keyID string, userID uint64, isAdmin bool) bool {
 	if keyID == "" {
-		// Guest stream: there is no session to revoke.
-		return true
+		// Only a true guest stream (no user identity, not admin) has no session
+		// to revoke. An authenticated stream without a session key must fail.
+		return userID == 0 && !isAdmin
+	}
+	if singleton.DB == nil {
+		return false
 	}
 
 	var sess model.JWTSession
 	if err := singleton.DB.First(&sess, "key_id = ?", keyID).Error; err != nil {
 		return false
 	}
-	if sess.RevokedAt != nil || !time.Now().Before(sess.ExpiresAt) || sess.UserID != userID {
+	if sess.RevokedAt != nil || !time.Now().Before(sess.ExpiresAt) || sess.UserID != userID ||
+		(sess.MyWebSubject != "" && sess.MyWebSubject != os.Getenv("WUSHANG_MYWEB_SUBJECT")) {
 		return false
 	}
 
@@ -145,6 +151,44 @@ func adminSession(c *gin.Context) (uint64, string, bool) {
 	return user.ID, key, sessionStillValid(key, user.ID, true)
 }
 
+type wsStreamTimings struct {
+	writeTimeout    time.Duration
+	readTimeout     time.Duration
+	revalidateEvery time.Duration
+	snapshotEvery   time.Duration
+	pingEvery       int
+}
+
+func defaultWSServerStreamTimings() wsStreamTimings {
+	return wsStreamTimings{
+		writeTimeout:    wsWriteTimeout,
+		readTimeout:     wsReadTimeout,
+		revalidateEvery: wsRevalidateEvery,
+		snapshotEvery:   2 * time.Second,
+		pingEvery:       4,
+	}
+}
+
+func (t wsStreamTimings) withDefaults() wsStreamTimings {
+	d := defaultWSServerStreamTimings()
+	if t.writeTimeout <= 0 {
+		t.writeTimeout = d.writeTimeout
+	}
+	if t.readTimeout <= 0 {
+		t.readTimeout = d.readTimeout
+	}
+	if t.revalidateEvery <= 0 {
+		t.revalidateEvery = d.revalidateEvery
+	}
+	if t.snapshotEvery <= 0 {
+		t.snapshotEvery = d.snapshotEvery
+	}
+	if t.pingEvery <= 0 {
+		t.pingEvery = d.pingEvery
+	}
+	return t
+}
+
 // Websocket server stream
 // @Summary Websocket server stream
 // @tags common
@@ -155,6 +199,11 @@ func adminSession(c *gin.Context) (uint64, string, bool) {
 // @Success 200 {object} model.StreamServerData
 // @Router /ws/server [get]
 func serverStream(c *gin.Context) (any, error) {
+	return serverStreamWithTimings(c, defaultWSServerStreamTimings())
+}
+
+func serverStreamWithTimings(c *gin.Context, timings wsStreamTimings) (any, error) {
+	timings = timings.withDefaults()
 	connId, err := uuid.GenerateUUID()
 	if err != nil {
 		return nil, newWsError("%v", err)
@@ -177,9 +226,10 @@ func serverStream(c *gin.Context) (any, error) {
 		isAdmin bool
 	)
 	if isMember {
-		user := u.(*model.User)
-		userId = user.ID
-		isAdmin = user.Role.IsAdmin()
+		if user, ok := u.(*model.User); ok && user != nil {
+			userId = user.ID
+			isAdmin = user.Role.IsAdmin()
+		}
 	}
 	keyID := c.GetString(jwtClaimKeyID)
 
@@ -198,9 +248,9 @@ func serverStream(c *gin.Context) (any, error) {
 	go func() {
 		defer close(peerGone)
 		conn.SetReadLimit(wsReadLimit)
-		_ = conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
+		_ = conn.SetReadDeadline(time.Now().Add(timings.readTimeout))
 		conn.SetPongHandler(func(string) error {
-			return conn.SetReadDeadline(time.Now().Add(wsReadTimeout))
+			return conn.SetReadDeadline(time.Now().Add(timings.readTimeout))
 		})
 		for {
 			if _, _, err := conn.ReadMessage(); err != nil {
@@ -214,7 +264,7 @@ func serverStream(c *gin.Context) (any, error) {
 	defer serverStatus.unsubscribe(subID)
 
 	write := func(messageType int, data []byte) error {
-		if err := conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout)); err != nil {
+		if err := conn.SetWriteDeadline(time.Now().Add(timings.writeTimeout)); err != nil {
 			return err
 		}
 		return conn.WriteMessage(messageType, data)
@@ -231,7 +281,7 @@ func serverStream(c *gin.Context) (any, error) {
 			return err
 		}
 		count += 1
-		if count%4 == 0 {
+		if count%timings.pingEvery == 0 {
 			if err := write(websocket.PingMessage, []byte{}); err != nil {
 				return err
 			}
@@ -244,10 +294,10 @@ func serverStream(c *gin.Context) (any, error) {
 		return nil, newWsError("")
 	}
 
-	ticker := time.NewTicker(time.Second * 2)
+	ticker := time.NewTicker(timings.snapshotEvery)
 	defer ticker.Stop()
 
-	revalidate := time.NewTicker(wsRevalidateEvery)
+	revalidate := time.NewTicker(timings.revalidateEvery)
 	defer revalidate.Stop()
 
 	for {

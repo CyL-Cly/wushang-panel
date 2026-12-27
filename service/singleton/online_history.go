@@ -1,11 +1,15 @@
 package singleton
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	sqlite3 "github.com/mattn/go-sqlite3"
 
 	"github.com/CyL-Cly/wushang-panel/model"
 )
@@ -29,8 +33,11 @@ type onlineSessionRuntime struct {
 	id           uint64
 	lastObserved time.Time
 	revision     uint64
-	// lastPersist 是 LastActiveAt 最近一次落库时间，用于节流写库。
+	// lastPersist 是 LastActiveAt 最近一次成功落库时间，用于节流写库。
 	lastPersist time.Time
+	// persisting 表示该会话已有一笔 last_active_at 写库正在 r.mu 之外执行，
+	// 用于合并并发上报产生的重叠写库，保证同一行心跳写不并发、不乱序。
+	persisting bool
 }
 
 type onlineSessionClosing struct {
@@ -124,14 +131,17 @@ func (r *OnlineHistoryRecorder) flushClosing(serverID uint64) {
 
 // RecordOnline 记录一次状态上报：无进行中会话时开启新会话（重启遗留且仍在
 // 窗口内的 Ongoing 会话直接续接）；已有会话时节流落库 LastActiveAt。
+// LastActiveAt 节流写放在 r.mu 之外执行，慢写不再阻塞其他服务器的上报与关库；
+// 会话打开/关闭与恢复仍全部在 r.mu 内串行完成，保证关库边界与重连语义不变。
 func (r *OnlineHistoryRecorder) RecordOnline(serverID uint64, at time.Time) {
+	at = at.UTC()
+
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	// A failed startup read is not an empty history: retry before accepting reports.
 	if !r.restored && !r.restoreOngoingSessions() {
+		r.mu.Unlock()
 		return
 	}
-	at = at.UTC()
 	r.flushClosing(serverID)
 
 	// A report can arrive after expiry but before the next sweep. Close at the
@@ -142,25 +152,45 @@ func (r *OnlineHistoryRecorder) RecordOnline(serverID uint64, at time.Time) {
 	if rt, ok := r.open[serverID]; ok {
 		rt.lastObserved = at
 		rt.revision++
-		if at.Sub(rt.lastPersist) >= model.OnlineActiveWindow {
-			if err := DB.Model(&model.OnlineSession{}).Where("id = ?", rt.id).Update("last_active_at", at).Error; err != nil {
-				log.Printf("NEZHA>> Failed to persist online session last_active_at: %v", err)
-			} else {
-				// Only committed writes advance the throttle; failures retry on the next report.
-				rt.lastPersist = at
+		if rt.persisting || at.Sub(rt.lastPersist) < model.OnlineActiveWindow {
+			r.mu.Unlock()
+			return
+		}
+		rt.persisting = true
+		sessionID := rt.id
+		r.mu.Unlock()
+
+		err := persistOnlineSessionLastActive(sessionID, at)
+
+		r.mu.Lock()
+		rt.persisting = false
+		if err == nil {
+			// Only committed writes advance the throttle. Skip if the session closed
+			// or was replaced by a new row while the write was in flight.
+			if cur := r.open[serverID]; cur != nil && cur.id == sessionID && at.After(cur.lastPersist) {
+				cur.lastPersist = at
 			}
+		}
+		r.mu.Unlock()
+		if err != nil {
+			log.Printf("NEZHA>> Failed to persist online session last_active_at: %v", err)
 		}
 		return
 	}
 
 	// All ongoing rows are owned by open or closing after successful recovery.
-
+	if DB == nil {
+		r.mu.Unlock()
+		return
+	}
 	s := model.OnlineSession{ServerID: serverID, StartedAt: at, LastActiveAt: at, Ongoing: true}
 	if err := DB.Create(&s).Error; err != nil {
+		r.mu.Unlock()
 		log.Printf("NEZHA>> Failed to create online session: %v", err)
 		return
 	}
 	r.open[serverID] = &onlineSessionRuntime{id: s.ID, lastPersist: at, lastObserved: at}
+	r.mu.Unlock()
 }
 
 // RecordOffline 关闭该服务器当前进行中的会话。at 是会话结束时刻：正常断流
@@ -298,10 +328,77 @@ func pruneOnlineSessionsBatch(where string, args ...any) {
 }
 
 func closeOnlineSessionRow(id uint64, end time.Time) error {
-	return DB.Model(&model.OnlineSession{}).Where("id = ?", id).Updates(map[string]any{
-		"ended_at": end.UTC(),
-		"ongoing":  false,
-	}).Error
+	return withSQLiteWriteBusyRetry(func() error {
+		return DB.Model(&model.OnlineSession{}).Where("id = ?", id).Updates(map[string]any{
+			"ended_at": end.UTC(),
+			"ongoing":  false,
+		}).Error
+	})
+}
+
+// persistOnlineSessionLastActive 只写 last_active_at：UpdateColumn 跳过
+// updated_at 自动维护（online_sessions.updated_at 无任何读取方）与 BeforeSave
+// 钩子（这里显式转 UTC 保证 SQLite 字符串时间比较一致）。ongoing = 1 条件防止
+// 并发关库先提交时把已关闭会话的 last_active_at 改写到 ended_at 之后。
+func persistOnlineSessionLastActive(id uint64, at time.Time) error {
+	if DB == nil {
+		return errors.New("online session database is nil")
+	}
+	at = at.UTC()
+	return withSQLiteWriteBusyRetry(func() error {
+		return DB.Model(&model.OnlineSession{}).
+			Where("id = ? AND ongoing = ?", id, true).
+			UpdateColumn("last_active_at", at).Error
+	})
+}
+
+const sqliteWriteBusyMaxAttempts = 4
+
+// withSQLiteWriteBusyRetry 只对瞬时 SQLite BUSY/LOCKED 错误做有限退避重试；
+// 触发器 ABORT、约束冲突等确定性错误立即返回，交由调用方原有重试队列处理。
+func withSQLiteWriteBusyRetry(fn func() error) error {
+	var err error
+	for attempt := 0; attempt < sqliteWriteBusyMaxAttempts; attempt++ {
+		err = fn()
+		if err == nil || !isSQLiteWriteBusy(err) {
+			return err
+		}
+		if attempt < sqliteWriteBusyMaxAttempts-1 {
+			time.Sleep(time.Duration(15*(1<<attempt)) * time.Millisecond)
+		}
+	}
+	return err
+}
+
+func isSQLiteWriteBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqliteErr sqlite3.Error
+	if errors.As(err, &sqliteErr) && (sqliteErr.Code == sqlite3.ErrBusy || sqliteErr.Code == sqlite3.ErrLocked) {
+		return true
+	}
+	var sqliteErrPtr *sqlite3.Error
+	if errors.As(err, &sqliteErrPtr) && sqliteErrPtr != nil && (sqliteErrPtr.Code == sqlite3.ErrBusy || sqliteErrPtr.Code == sqlite3.ErrLocked) {
+		return true
+	}
+	var errNo sqlite3.ErrNo
+	if errors.As(err, &errNo) && (errNo == sqlite3.ErrBusy || errNo == sqlite3.ErrLocked) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"database is locked",
+		"database table is locked",
+		"database schema is locked",
+		"sqlite_busy",
+		"sqlite_locked",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // Sessions snapshots rows and volatile close boundaries under the same lock.

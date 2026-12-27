@@ -6,11 +6,17 @@
 
     body.app {
         --danger: #ed534e;
+        --badge-green-ink: #0a7a57;
+        --badge-orange-ink: #a8510a;
+        --badge-danger-ink: #d93f3a;
         scrollbar-width: thin;
         scrollbar-color: color-mix(in srgb, var(--mute) 40%, transparent) transparent;
     }
     body.app[data-dark="true"] {
         --danger: #ff6a5c;
+        --badge-green-ink: #2cd897;
+        --badge-orange-ink: #ffab5e;
+        --badge-danger-ink: #ff6a5c;
     }
 
     /* 状态圆点（panel 原文用裸 i 元素，这里收窄到具体位置） */
@@ -355,16 +361,16 @@
         background: color-mix(in srgb, var(--sub) 11%, transparent);
     }
     body.app .badge.destructive {
-        color: var(--danger);
-        background: color-mix(in srgb, var(--danger) 12%, transparent);
+        color: var(--badge-danger-ink);
+        background: color-mix(in srgb, var(--badge-danger-ink) 12%, transparent);
     }
     body.app .badge.green {
-        color: var(--green);
-        background: color-mix(in srgb, var(--green) 11%, transparent);
+        color: var(--badge-green-ink);
+        background: color-mix(in srgb, var(--badge-green-ink) 11%, transparent);
     }
     body.app .badge.orange {
-        color: var(--orange);
-        background: color-mix(in srgb, var(--orange) 12%, transparent);
+        color: var(--badge-orange-ink);
+        background: color-mix(in srgb, var(--badge-orange-ink) 12%, transparent);
     }
     body.app .badge.outline {
         color: var(--sub);
@@ -706,6 +712,215 @@
             top: 0;
             border-radius: 0;
             max-width: 100vw;
+        }
+    }
+
+    /* ── 侧边栏分组、计数与状态提示（折叠态仅图标+离线点，展开态显示标签与计数） ── */
+    body.app aside nav {
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        gap: 6px;
+    }
+    body.app aside nav::-webkit-scrollbar {
+        display: none;
+    }
+    body.app aside .nav-group {
+        display: grid;
+        gap: 6px;
+    }
+    body.app aside .nav-subgroup {
+        margin-top: 6px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+        gap: 4px;
+    }
+    body.app aside .nav-group-label {
+        font-size: 11px;
+        line-height: 1.2;
+        color: var(--mute);
+        padding: 0 13px 4px;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 0.14s 0.04s;
+        pointer-events: none;
+    }
+    body.app aside:is(:hover, :has(:focus-visible), .expanded) .nav-group-label {
+        opacity: 1;
+    }
+    body.app aside .navbtn {
+        gap: 14px;
+        height: 44px;
+        min-height: 44px;
+    }
+    body.app aside .navbtn .nav-icon {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 20px;
+        height: 20px;
+        opacity: 1;
+        transition: none;
+    }
+    body.app aside .navbtn .nav-icon > .lucide {
+        width: 20px;
+        height: 20px;
+    }
+    body.app aside .nav-alert-dot {
+        position: absolute;
+        top: -3px;
+        right: -4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--orange);
+        box-shadow: 0 0 0 2px var(--surface);
+    }
+    body.app aside .navbtn .nav-count {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 550;
+        line-height: 1;
+        padding: 4px 7px;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--blue) 11%, transparent);
+        color: var(--blue);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    body.app aside .navbtn .nav-count.muted {
+        background: var(--track);
+        color: var(--mute);
+        font-weight: 500;
+    }
+    body.app aside .navbtn .nav-count.warn {
+        background: color-mix(in srgb, var(--badge-orange-ink) 14%, transparent);
+        color: var(--badge-orange-ink);
+        font-weight: 650;
+    }
+    body.app aside .navbtn[data-unconfigured="true"]:not(.current) .nav-label {
+        color: var(--mute);
+    }
+
+    /* ── 服务器列表：状态/搜索筛选与窄屏可读性 ── */
+    body.app .server-filter-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px 14px;
+        margin-top: -4px;
+        margin-bottom: 2px;
+    }
+    body.app .server-filter-bar .groups {
+        margin-bottom: 0;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    body.app .server-filter-bar .groups button {
+        min-height: 36px;
+        gap: 6px;
+        padding: 6px 13px;
+        border: 1px solid transparent;
+    }
+    body.app .server-filter-bar .groups button:hover {
+        background: var(--dim);
+        color: var(--blue);
+    }
+    body.app .server-filter-bar .groups .selected,
+    body.app .server-filter-bar .groups .selected:hover {
+        background: #207bfa;
+        color: #fff;
+        border-color: transparent;
+    }
+    body.app .server-filter-bar .filter-count {
+        font-size: 11px;
+        opacity: 0.85;
+        font-variant-numeric: tabular-nums;
+    }
+    body.app .server-filter-bar .search.server-search {
+        width: 280px;
+        max-width: 100%;
+    }
+    body.app .server-search input {
+        min-width: 0;
+        width: 100%;
+        appearance: none;
+    }
+    body.app .server-search input[type="search"]::-webkit-search-cancel-button {
+        display: none;
+    }
+    body.app .server-search-clear {
+        flex-shrink: 0;
+        min-height: 26px;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border-radius: 8px;
+        color: var(--mute);
+    }
+    body.app .server-filter-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    body.app .table-wrap {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    @media (max-width: 960px) {
+        body.app .server-table .server-name-col {
+            position: sticky;
+            left: 0;
+            z-index: 2;
+            background: var(--surface);
+            box-shadow: 1px 0 0 var(--line);
+        }
+        body.app .server-table th.server-name-col {
+            z-index: 20;
+            background: var(--dim);
+        }
+        body.app .server-table tbody tr:hover .server-name-col {
+            background: var(--dim);
+        }
+        body.app .server-table tbody tr[data-state="selected"] .server-name-col {
+            background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+        }
+    }
+
+    @media (max-width: 760px) {
+        body.app .server-filter-bar .groups {
+            width: 100%;
+        }
+        body.app .server-filter-bar .search.server-search {
+            flex: 1 1 100%;
+            width: 100%;
+        }
+        body.app .server-filter-meta {
+            width: 100%;
+            justify-content: space-between;
+            margin-left: 0;
+        }
+        body.app .server-table th,
+        body.app .server-table td {
+            padding-left: 10px;
+            padding-right: 10px;
+        }
+        body.app .mobilebar .navbtn .nav-label {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        body.app main {
+            padding-left: 12px;
+            padding-right: 12px;
         }
     }
 }

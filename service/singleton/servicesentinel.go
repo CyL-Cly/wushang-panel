@@ -3,6 +3,7 @@ package singleton
 import (
 	"cmp"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"iter"
 	"log"
@@ -50,13 +51,22 @@ type _TodayStatsOfService struct {
 type serviceResponseData = _TodayStatsOfService
 
 type serviceTaskStatus struct {
-	lastStatus    uint8
-	stateEpoch    uint64
-	lastHistoryAt time.Time
-	history       serviceResponseData
-	lastData      string
-	result        []serviceWindowBucket
+	lastStatus     uint8
+	stateEpoch     uint64
+	lastHistoryAt  time.Time
+	history        serviceResponseData
+	historyBackend serviceHistoryBackend
+	lastData       string
+	result         []serviceWindowBucket
 }
+
+type serviceHistoryBackend uint8
+
+const (
+	serviceHistoryBackendAuto serviceHistoryBackend = iota
+	serviceHistoryBackendTSDB
+	serviceHistoryBackendSQLite
+)
 
 type serviceProbeSample struct {
 	successful bool
@@ -103,19 +113,31 @@ func (status *serviceTaskStatus) appendResult(now time.Time, reporter uint64, re
 	status.lastData = result.Data
 }
 
-// flushServiceHistory persists the previous non-overlapping reporting period
-// before the next observation is added, so long probe gaps cannot lose or
-// double-count samples in the 15-minute availability history.
+// flushServiceHistory persists a due 15-minute aggregate window on the backend
+// where its samples were recorded. Windows that wrote their raw samples to TSDB
+// must not also write SQLite aggregates (dual-read would count them twice).
 func (ss *ServiceSentinel) flushServiceHistory(serviceID uint64, status *serviceTaskStatus, now time.Time) {
-	if status.lastHistoryAt.IsZero() || now.Before(status.lastHistoryAt.Add(15*time.Minute)) {
-		return
+	ss.flushServiceHistoryWindow(serviceID, status, now, false)
+}
+
+// flushServiceHistoryWindow also supports forced flushes when TSDB writability
+// changes mid-window (disk-full pause or recovery), cutting non-overlapping
+// windows per backend. Returns false when a SQLite write failed and must be
+// retried without dropping the in-memory aggregate.
+func (ss *ServiceSentinel) flushServiceHistoryWindow(serviceID uint64, status *serviceTaskStatus, now time.Time, force bool) bool {
+	if !force && (status.lastHistoryAt.IsZero() || now.Before(status.lastHistoryAt.Add(15*time.Minute))) {
+		return true
 	}
 	if status.history.Up+status.history.Down == 0 {
 		status.lastHistoryAt = now
-		return
+		status.historyBackend = serviceHistoryBackendAuto
+		return true
 	}
-	if !TSDBEnabled() {
-		if err := DB.Create(&model.ServiceHistory{
+
+	fallback := status.historyBackend == serviceHistoryBackendSQLite ||
+		(status.historyBackend == serviceHistoryBackendAuto && !TSDBWritable())
+	if fallback {
+		if err := createSQLiteServiceHistory(&model.ServiceHistory{
 			CreatedAt: status.lastHistoryAt,
 			ServiceID: serviceID,
 			AvgDelay:  status.history.Delay,
@@ -123,13 +145,37 @@ func (ss *ServiceSentinel) flushServiceHistory(serviceID uint64, status *service
 			Up:        status.history.Up,
 			Down:      status.history.Down,
 			Fallback:  true,
-		}).Error; err != nil {
+		}); err != nil {
 			log.Printf("NEZHA>> Failed to save service monitor metrics: %v", err)
-			return
+			return false
 		}
 	}
 	status.history = serviceResponseData{}
 	status.lastHistoryAt = now
+	status.historyBackend = serviceHistoryBackendAuto
+	return true
+}
+
+func createSQLiteServiceHistory(row *model.ServiceHistory) error {
+	if DB == nil {
+		return errors.New("database is not initialized")
+	}
+	err := DB.Create(row).Error
+	if err == nil {
+		return nil
+	}
+	// Only retry schema errors (e.g. missing fallback column after a transient
+	// AutoMigrate failure). Other errors such as SQLite lock contention are not
+	// retried blindly after an INSERT so a committed write can never duplicate.
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "no such table") && !strings.Contains(msg, "no such column") &&
+		!strings.Contains(msg, "has no column") {
+		return err
+	}
+	if migrateErr := DB.AutoMigrate(model.ServiceHistory{}); migrateErr != nil {
+		return fmt.Errorf("%w (service_histories migration failed: %v)", err, migrateErr)
+	}
+	return DB.Create(row).Error
 }
 
 func (status *serviceTaskStatus) responseData() serviceResponseData {
@@ -747,6 +793,23 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 	if mh.Type == model.TaskTypeICMPPing || mh.Type == model.TaskTypeTCPPing {
 		recordProbe(r.Reporter, float64(mh.Delay), mh.Successful)
 	}
+	writeTSDBSample := func(delay float64, successful bool) bool {
+		if !TSDBWritable() {
+			return false
+		}
+		if err := TSDBShared.WriteServiceMetrics(&tsdb.ServiceMetrics{
+			ServiceID:  mh.GetId(),
+			ServerID:   r.Reporter,
+			Timestamp:  time.Now(),
+			Delay:      delay,
+			Successful: successful,
+		}); err != nil {
+			log.Printf("NEZHA>> Failed to save service monitor metrics to TSDB: %v", err)
+			return false
+		}
+		return true
+	}
+
 	if mh.Type == model.TaskTypeTCPPing || mh.Type == model.TaskTypeICMPPing {
 		// TCP/ICMP Ping 使用平均值计算后再写入
 		serviceTcpMap, ok := ss.serviceResponsePing[mh.GetId()]
@@ -764,24 +827,24 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 			ts.successCount++
 		}
 		if ts.count == Conf.AvgPingCount {
-			if TSDBEnabled() {
-				if err := TSDBShared.WriteServiceMetrics(&tsdb.ServiceMetrics{
-					ServiceID:  mh.GetId(),
-					ServerID:   r.Reporter,
-					Timestamp:  time.Now(),
-					Delay:      ts.ping,
-					Successful: ts.successCount*2 >= ts.count,
-				}); err != nil {
-					log.Printf("NEZHA>> Failed to save service monitor metrics to TSDB: %v", err)
+			successful := ts.successCount*2 >= ts.count
+			if !writeTSDBSample(ts.ping, successful) {
+				// Match TSDB MetricServiceStatus semantics: each aggregated ping
+				// window is one status sample, so failed windows carry Down=1.
+				up, down := uint64(0), uint64(1)
+				if successful {
+					up, down = 1, 0
 				}
-			} else {
-				if err := DB.Create(&model.ServiceHistory{
+				if err := createSQLiteServiceHistory(&model.ServiceHistory{
+					CreatedAt: time.Now(),
 					ServiceID: mh.GetId(),
 					AvgDelay:  ts.ping,
 					Data:      mh.Data,
 					ServerID:  r.Reporter,
+					Up:        up,
+					Down:      down,
 					Fallback:  true,
-				}).Error; err != nil {
+				}); err != nil {
 					log.Printf("NEZHA>> Failed to save service monitor metrics: %v", err)
 				}
 			}
@@ -791,17 +854,7 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 		}
 		serviceTcpMap[r.Reporter] = ts
 	} else {
-		if TSDBEnabled() {
-			if err := TSDBShared.WriteServiceMetrics(&tsdb.ServiceMetrics{
-				ServiceID:  mh.GetId(),
-				ServerID:   r.Reporter,
-				Timestamp:  time.Now(),
-				Delay:      float64(mh.Delay),
-				Successful: mh.Successful,
-			}); err != nil {
-				log.Printf("NEZHA>> Failed to save service monitor metrics to TSDB: %v", err)
-			}
-		}
+		writeTSDBSample(float64(mh.Delay), mh.Successful)
 	}
 
 	// 写入当天状态
@@ -814,7 +867,25 @@ func (ss *ServiceSentinel) processReport(r ReportData, serverShared *ServerClass
 	}
 
 	currentTime := time.Now()
+	wantBackend := serviceHistoryBackendSQLite
+	if TSDBWritable() {
+		wantBackend = serviceHistoryBackendTSDB
+	}
+	if serviceCurrentStatusData.historyBackend == serviceHistoryBackendAuto {
+		serviceCurrentStatusData.historyBackend = wantBackend
+	} else if serviceCurrentStatusData.historyBackend != wantBackend {
+		// Cut the window at the writability boundary so fallback samples are
+		// flushed to SQLite even after TSDB recovers, and samples already sent
+		// to TSDB are never re-emitted as SQLite aggregates.
+		ss.flushServiceHistoryWindow(mh.GetId(), serviceCurrentStatusData, currentTime, true)
+		if serviceCurrentStatusData.historyBackend == serviceHistoryBackendAuto {
+			serviceCurrentStatusData.historyBackend = wantBackend
+		}
+	}
 	ss.flushServiceHistory(mh.GetId(), serviceCurrentStatusData, currentTime)
+	if serviceCurrentStatusData.historyBackend == serviceHistoryBackendAuto {
+		serviceCurrentStatusData.historyBackend = wantBackend
+	}
 	// Include every accepted reporter's result. A fixed count of samples is
 	// not a 15-minute window when probes have different intervals or reporters.
 	serviceCurrentStatusData.appendResult(currentTime, r.Reporter, mh)

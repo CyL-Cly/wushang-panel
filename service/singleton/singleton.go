@@ -19,7 +19,7 @@ import (
 	"github.com/CyL-Cly/wushang-panel/pkg/utils"
 )
 
-var Version = "2.0.8"
+var Version = "2.0.9"
 
 // BuildFlavor identifies this as the wushang second-party build. It is
 // surfaced through the settings API so the admin UI can label itself honestly
@@ -92,6 +92,9 @@ func InitDBFromPath(path string) error {
 	if DB.Migrator().HasTable("servers") && !DB.Migrator().HasTable(&model.Device{}) {
 		return fmt.Errorf("legacy database: migrate to a separate v2 directory first")
 	}
+	if err := applySQLitePostOpenPragmas(DB, path); err != nil {
+		return err
+	}
 	err = DB.AutoMigrate(model.Device{}, model.Pairing{}, model.Operation{}, model.Server{}, model.User{}, model.ServerGroup{}, model.NotificationGroup{},
 		model.Notification{}, model.AlertRule{}, model.AlertEvent{}, model.Service{}, model.NotificationGroupNotification{},
 		model.Transfer{}, model.ServerGroupServer{},
@@ -99,7 +102,7 @@ func InitDBFromPath(path string) error {
 		model.WAF{}, model.Oauth2Bind{}, model.JWTSession{},
 		model.OnlineSession{}, model.AccessIP{}, model.AccessSetting{}, model.SSHSetting{}, model.SSHLogin{},
 		model.OpenWrtClientProfile{}, model.OpenWrtSession{}, model.OpenWrtGap{}, model.OpenWrtState{}, model.OpenWrtWakeTarget{},
-		model.AppStoreApp{})
+		model.AppStoreApp{}, model.OpenWrtClientAlias{})
 	if err != nil {
 		return err
 	}

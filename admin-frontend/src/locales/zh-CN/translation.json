@@ -287,5 +287,21 @@
     "GeoIPSize": "文件大小",
     "RefreshGeoIP": "手动刷新",
     "GeoIPRefreshing": "刷新中…",
-    "GeoIPRefreshSuccess": "已刷新，更新 {{count}} 台服务器位置"
+    "GeoIPRefreshSuccess": "已刷新，更新 {{count}} 台服务器位置",
+    "Online": "在线",
+    "All": "全部",
+    "LastActive": "最后在线",
+    "NavMain": "主导航",
+    "NavExtensions": "扩展功能",
+    "NavSystem": "系统",
+    "More": "更多",
+    "SearchServers": "搜索名称、IP、备注、平台或版本",
+    "ClearSearch": "清除搜索",
+    "ServerFilterRegion": "服务器状态与搜索筛选",
+    "NoMatchingServers": "没有符合筛选条件的服务器",
+    "ClearFilters": "清除筛选",
+    "SelectAllServers": "全选当前列表服务器",
+    "SelectServer": "选择服务器",
+    "ClearSelection": "清除已选服务器",
+    "SelectedCount": "已选"
 }
