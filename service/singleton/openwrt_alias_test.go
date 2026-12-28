@@ -398,6 +398,46 @@ func TestOpenWrtAliasDirectDBWriteAndCategoryClear(t *testing.T) {
 	require.Empty(t, orphans)
 }
 
+func TestOpenWrtAliasUpsertReturnsOwnWrite(t *testing.T) {
+	const mac = "6e:5a:d4:33:00:01"
+	for _, action := range []string{"delete", "overwrite"} {
+		t.Run(action, func(t *testing.T) {
+			setupOpenWrtTest(t)
+			original, err := UpsertOpenWrtClientAlias(DB, 1, mac, "初始名称", "", "")
+			require.NoError(t, err)
+
+			// 固定并发操作的顺序：本次写入刚提交，另一请求就在函数返回前删除或改名。
+			require.NoError(t, DB.Callback().Create().After("gorm:commit_or_rollback_transaction").
+				Register("test:change_alias_after_commit", func(tx *gorm.DB) {
+					if tx.Error != nil || tx.Statement.Table != original.TableName() {
+						return
+					}
+					if action == "delete" {
+						tx.AddError(DeleteOpenWrtClientAlias(DB, 1, mac))
+					} else {
+						tx.AddError(DB.Model(&model.OpenWrtClientAlias{}).Where("id = ?", original.ID).Update("alias", "后续改名").Error)
+					}
+				}))
+
+			saved, err := UpsertOpenWrtClientAlias(DB, 1, mac, "本次改名", "phone", "备注")
+			require.NoError(t, err)
+			require.Equal(t, original.ID, saved.ID)
+			require.True(t, original.CreatedAt.Equal(saved.CreatedAt))
+			require.Equal(t, "本次改名", saved.Alias)
+			require.Equal(t, "phone", saved.Category)
+			require.Equal(t, "备注", saved.Note)
+
+			current, err := GetOpenWrtClientAliasesMap(DB, 1)
+			require.NoError(t, err)
+			if action == "delete" {
+				require.NotContains(t, current, mac)
+			} else {
+				require.Equal(t, "后续改名", current[mac].Alias)
+			}
+		})
+	}
+}
+
 func TestOpenWrtAliasConcurrentReadWrite(t *testing.T) {
 	setupOpenWrtTest(t)
 	require.NoError(t, EnsureOpenWrtAliasTable(DB))

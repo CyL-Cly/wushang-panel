@@ -315,9 +315,11 @@ func UpsertOpenWrtClientAlias(db *gorm.DB, serverID uint64, mac, alias, category
 		return nil, err
 	}
 	sqlDB, _ := db.DB()
+	// 由同一条写入语句返回本次保存的行，避免提交后再查时读到并发改名或删除。
+	var saved model.OpenWrtClientAlias
 	err = openWrtAliasWriteWithRetry(func() error {
 		now := time.Now()
-		item := model.OpenWrtClientAlias{
+		saved = model.OpenWrtClientAlias{
 			ServerID: serverID, Mac: normMAC,
 			Alias: cleanAlias, Category: cleanCategory, Note: cleanNote,
 			CreatedAt: now, UpdatedAt: now,
@@ -327,16 +329,12 @@ func UpsertOpenWrtClientAlias(db *gorm.DB, serverID uint64, mac, alias, category
 			DoUpdates: clause.Assignments(map[string]any{
 				"alias": cleanAlias, "category": cleanCategory, "note": cleanNote, "updated_at": now,
 			}),
-		}).Create(&item).Error
+		}, clause.Returning{}).Create(&saved).Error
 	})
 	if err != nil {
 		return nil, err
 	}
 	openWrtAliasCacheInvalidateServer(sqlDB, serverID)
-	var saved model.OpenWrtClientAlias
-	if err := db.Where("server_id = ? AND mac = ?", serverID, normMAC).Limit(1).First(&saved).Error; err != nil {
-		return nil, err
-	}
 	return &saved, nil
 }
 
