@@ -99,7 +99,8 @@ export function Chart({
                             gap = lines[i].gap ?? 16000
                         return segments(s.points, gap).map((seg, n) => {
                             const coords = seg.map(
-                                (p) => `${px(p.ts).toFixed(2)},${chartY(p.value, scale).toFixed(2)}`,
+                                (p) =>
+                                    `${px(p.ts).toFixed(2)},${chartY(p.value, scale).toFixed(2)}`,
                             )
                             const first = px(seg[0].ts).toFixed(2),
                                 last = px(seg[seg.length - 1].ts).toFixed(2)
@@ -115,7 +116,10 @@ export function Chart({
                                     )}
                                     <path
                                         className="tm-line"
-                                        d={coords.map((c, j) => `${j ? "L" : "M"}${c}`).join(" ") + "h0.5"}
+                                        d={
+                                            coords.map((c, j) => `${j ? "L" : "M"}${c}`).join(" ") +
+                                            "h0.5"
+                                        }
                                         stroke={color}
                                         vectorEffect="non-scaling-stroke"
                                         strokeWidth={small ? 1.4 : 1.7}
@@ -162,8 +166,7 @@ export function Chart({
                         {new Date(at).toLocaleString()}
                         {series.map(({ k, points, name, color }, i) => {
                             const point = points.reduce<Point | undefined>(
-                                (p, v) =>
-                                    !p || Math.abs(p.ts - at) > Math.abs(v.ts - at) ? v : p,
+                                (p, v) => (!p || Math.abs(p.ts - at) > Math.abs(v.ts - at) ? v : p),
                                 undefined,
                             )
                             return (
@@ -359,7 +362,7 @@ export function Devices({
         if (!device || duration <= 60 || (device !== "cpu" && device !== "memory")) return
         const k = device
         v2<{ success: boolean; data: { data_points: Point[] } }>(
-            `${base}history?metric=${k}&period=1d`,
+            `${base}history?metric=${k}&period=1h`,
         )
             .then((res) => {
                 if (active && res.success) fill({ [k]: res.data.data_points ?? [] })
@@ -563,17 +566,15 @@ export function SystemChart({
         rightTime > leftTime &&
         rightTime <= Date.now() &&
         leftTime >= Date.now() - 2592000000
-    const period = custom
-        ? !valid || Date.now() - leftTime > 604800000
-            ? "30d"
-            : Date.now() - leftTime > 86400000
-              ? "7d"
-              : "1d"
-        : range > 604800
-          ? "30d"
-          : range > 86400
-            ? "7d"
-            : "1d"
+    // Keep the full day scrollable even when the initial query only needs an hour.
+    const scrollWindow = range <= 86400 ? 86400 : range
+    const lookback = custom ? (valid ? (Date.now() - leftTime) / 1000 : Infinity) : range - right
+    const period =
+        lookback <= 3600 ? "1h" : lookback <= 86400 ? "1d" : lookback <= 604800 ? "7d" : "30d"
+    // A full day has up to 2881 half-minute samples. With 599 min/max buckets
+    // the extremes of adjacent buckets can be up to 9 samples apart.
+    const density = period === "1d" ? "&max_points=1200" : ""
+    const gap = { "1h": 45_000, "1d": 300_000, "7d": 2_700_000, "30d": 10_800_000 }[period]
     useEffect(() => {
         let dead = false
         const fetchData = async () => {
@@ -581,14 +582,14 @@ export function SystemChart({
                 const lines = await Promise.all(
                     [metric, compare].filter(Boolean).map(async (k, i) => {
                         const res = await v2<{ success: boolean; data: { data_points: Point[] } }>(
-                            `${base}history?metric=${k}&period=${period}`,
+                            `${base}history?metric=${k}&period=${period}${density}`,
                         )
                         if (!res.success) throw Error("历史查询失败")
                         const secondary = i > 0
                         return {
                             k,
                             points: res.data.data_points ?? [],
-                            gap: period === "1d" ? 45000 : period === "7d" ? 2700000 : 10800000,
+                            gap,
                             color: secondary ? palette[2] : metricColor(k),
                             dashed: secondary,
                             axis:
@@ -613,7 +614,7 @@ export function SystemChart({
             dead = true
             clearInterval(timer)
         }
-    }, [metric, compare, base, period, paused, hidden])
+    }, [metric, compare, base, period, density, gap, paused, hidden])
     const choices = [
         "cpu",
         "memory",
@@ -729,7 +730,7 @@ export function SystemChart({
                         type="range"
                         aria-label="时间偏移"
                         max={0}
-                        min={range - parseInt(period) * 86400}
+                        min={range - scrollWindow}
                         value={right}
                         onChange={(e) => slide(+e.target.value)}
                     />

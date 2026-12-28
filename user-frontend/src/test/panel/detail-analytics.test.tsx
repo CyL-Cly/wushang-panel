@@ -516,6 +516,28 @@ describe("Detail real-data driven sections", () => {
 		return { fn, calls };
 	}
 
+	it("renders a full hour as one line and breaks only at a real gap", async () => {
+		const cpu = Array.from({ length: 120 }, (_, i) => ({
+			ts: NOW - HOUR + i * 30_000,
+			value: i % 9,
+		}));
+		const { calls } = stubDetailFetch({
+			metricsByName: { cpu, memory: [...cpu.slice(0, 50), ...cpu.slice(60)] },
+		});
+		const { m, server } = makeMachine();
+		const user = userEvent.setup();
+		renderWithQuery(
+			<Detail m={m} server={server} admin={true} openwrt={false} />,
+		);
+		const chart = await screen.findByRole("img", { name: /共 120 个样本/ });
+		expect(chart.querySelectorAll('path[fill="none"]')).toHaveLength(1);
+		expect(calls).toContain("/api/v1/server/7/metrics?metric=cpu&period=1h");
+		await user.click(screen.getByRole("button", { name: "内存" }));
+		const memory = await screen.findByRole("img", { name: /共 110 个样本/ });
+		expect(memory.querySelectorAll('path[fill="none"]')).toHaveLength(2);
+		expect(calls).toContain("/api/v1/server/7/metrics?metric=memory&period=1h");
+	});
+
 	it("highlights unstable reconnect KPIs and expands recent offline timeline", async () => {
 		const sessions: Array<[number, number]> = [];
 		let cursor = NOW - 22 * HOUR;
@@ -618,7 +640,7 @@ describe("Detail real-data driven sections", () => {
 	});
 
 	it("wires multi-sensor temperature series with summary and legend toggles", async () => {
-		stubDetailFetch({
+		const { calls } = stubDetailFetch({
 			temperatureSeries: [
 				{
 					name: "cpu_thermal",
@@ -645,6 +667,7 @@ describe("Detail real-data driven sections", () => {
 		await user.selectOptions(screen.getByLabelText("更多指标"), "温度");
 
 		const cpuBtn = await screen.findByRole("button", { name: "cpu_thermal" });
+		expect(calls).toContain("/api/v1/server/7/temperatures?period=1h");
 		const wifiBtn = screen.getByRole("button", { name: "wifi_phy" });
 		expect(cpuBtn).toHaveAttribute("aria-pressed", "true");
 		await user.click(cpuBtn);
@@ -656,7 +679,7 @@ describe("Detail real-data driven sections", () => {
 	});
 
 	it("collapses zero-record latency probes into an expandable one-line strip", async () => {
-		stubDetailFetch({ probes: [] });
+		const { calls } = stubDetailFetch({ probes: [] });
 		const { m, server } = makeMachine();
 		const user = userEvent.setup();
 		const { container } = renderWithQuery(
@@ -666,6 +689,7 @@ describe("Detail real-data driven sections", () => {
 		await user.click(screen.getByRole("button", { name: "延迟" }));
 
 		const msg = await screen.findByText(/暂无延迟探测记录 ·/);
+		expect(calls).toContain("/api/v1/server/7/service?period=1h");
 		const strip = msg.closest(".empty-strip") as HTMLElement;
 		expect(strip).not.toBeNull();
 		expect(container.querySelector(".graph .trend-empty")).toBeNull();

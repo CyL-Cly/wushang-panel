@@ -136,7 +136,7 @@ func listService(c *gin.Context) ([]*model.Service, error) {
 // @Description Get service monitoring history for a specific service
 // @Tags common
 // @param id path uint true "Service ID"
-// @param period query string false "Time period: 1d, 7d, 30d (default: 1d)"
+// @param period query string false "Time period: 1h, 1d, 7d, 30d (default: 1d)"
 // @Produce json
 // @Success 200 {object} model.CommonResponse[model.ServiceHistoryResponse]
 // @Router /service/{id}/history [get]
@@ -152,17 +152,9 @@ func getServiceHistory(c *gin.Context) (*model.ServiceHistoryResponse, error) {
 		return nil, singleton.Localizer.ErrorT("service not found")
 	}
 
-	// 解析时间范围
-	periodStr := c.DefaultQuery("period", "1d")
-	period, err := tsdb.ParseQueryPeriod(periodStr)
+	period, err := historyQueryPeriod(c)
 	if err != nil {
 		return nil, err
-	}
-
-	// 权限检查：未登录用户只能查看 1d 数据
-	_, isMember := c.Get(model.CtxKeyAuthorizedUser)
-	if !isMember && period != tsdb.Period1Day {
-		return nil, singleton.Localizer.ErrorT("unauthorized: only 1d data available for guests")
 	}
 
 	response := &model.ServiceHistoryResponse{
@@ -345,7 +337,7 @@ func queryServiceHistoryFromDB(c *gin.Context, serviceID uint64, period tsdb.Que
 // @Description List service histories for a specific server
 // @Tags common
 // @param id path uint true "Server ID"
-// @param period query string false "Time period: 1d, 7d, 30d (default: 1d)"
+// @param period query string false "Time period: 1h, 1d, 7d, 30d (default: 1d)"
 // @Produce json
 // @Success 200 {object} model.CommonResponse[[]model.ServiceInfos]
 // @Router /server/{id}/service [get]
@@ -365,18 +357,10 @@ func listServerServices(c *gin.Context) ([]*model.ServiceInfos, error) {
 	if !userCanViewServer(c, server) {
 		return nil, singleton.Localizer.ErrorT("unauthorized")
 	}
-	_, isMember := c.Get(model.CtxKeyAuthorizedUser)
 
-	// 解析时间范围
-	periodStr := c.DefaultQuery("period", "1d")
-	period, err := tsdb.ParseQueryPeriod(periodStr)
+	period, err := historyQueryPeriod(c)
 	if err != nil {
 		return nil, err
-	}
-
-	// 权限检查：未登录用户只能查看 1d 数据
-	if !isMember && period != tsdb.Period1Day {
-		return nil, singleton.Localizer.ErrorT("unauthorized: only 1d data available for guests")
 	}
 
 	allServices := singleton.ServiceSentinelShared.GetSortedList()

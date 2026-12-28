@@ -86,7 +86,7 @@ function openDetail(admin: boolean) {
 }
 it("opens /server/2 in the shared panel and limits guest history", async () => {
 	const user = userEvent.setup();
-	openDetail(false);
+	const fetch = openDetail(false);
 	expect(
 		await screen.findByText("历史趋势", {}, { timeout: 5000 }),
 	).toBeVisible();
@@ -96,8 +96,14 @@ it("opens /server/2 in the shared panel and limits guest history", async () => {
 	expect(screen.queryByText("仪表盘")).toBeNull();
 	expect(screen.queryByText("新建告警")).toBeNull();
 	expect(await screen.findByRole("img", { name: /共 1 个样本/ })).toBeVisible();
+	expect(fetch).toHaveBeenCalledWith(
+		"/api/v1/server/2/metrics?metric=cpu&period=1h",
+	);
 	await user.click(screen.getByRole("button", { name: "24 小时" }));
 	expect(await screen.findByRole("img", { name: /共 2 个样本/ })).toBeVisible();
+	expect(fetch).toHaveBeenCalledWith(
+		"/api/v1/server/2/metrics?metric=cpu&period=1d",
+	);
 	await user.click(screen.getByRole("button", { name: "返回首页" }));
 	expect(window.location.pathname).toBe("/");
 });

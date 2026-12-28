@@ -22,7 +22,7 @@ import { type ScaleMode, TrendChart } from "./TrendChart";
 
 const hour = 3600000;
 const ranges: Record<string, [MetricPeriod, number]> = {
-	"1 小时": ["1d", hour],
+	"1 小时": ["1h", hour],
 	"24 小时": ["1d", 24 * hour],
 	"7 天": ["7d", 168 * hour],
 	"30 天": ["30d", 720 * hour],
@@ -381,7 +381,7 @@ export function Detail({
 	const [showSSH, setSSH] = useState(false);
 	const [showAllOffline, setShowAllOffline] = useState(false);
 	const [expandProbeEmpty, setExpandProbeEmpty] = useState(false);
-	const time = !admin && ranges[range][0] !== "1d" ? "1 小时" : range;
+	const time = !admin && ranges[range][1] > 24 * hour ? "1 小时" : range;
 	const [period, span] = ranges[time];
 	const key = metrics[metric] ?? more[metric];
 	const isTrafficMetric = key === "net_in_speed" || key === "net_out_speed";
@@ -391,8 +391,8 @@ export function Detail({
 		queryKey: ["detail-network", m.id, admin],
 		queryFn: async () => {
 			const [down, up] = await Promise.all([
-				fetchServerMetrics(m.id, "net_in_speed", "1d"),
-				fetchServerMetrics(m.id, "net_out_speed", "1d"),
+				fetchServerMetrics(m.id, "net_in_speed", "1h"),
+				fetchServerMetrics(m.id, "net_out_speed", "1h"),
 			]);
 			const uploads = new Map(up.data.data_points.map((p) => [p.ts, p.value]));
 			return down.data.data_points

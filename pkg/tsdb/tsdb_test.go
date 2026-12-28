@@ -223,6 +223,7 @@ func TestQueryPeriod_Parse(t *testing.T) {
 		expected QueryPeriod
 		hasError bool
 	}{
+		{"1h", Period1Hour, false},
 		{"1d", Period1Day, false},
 		{"7d", Period7Days, false},
 		{"30d", Period30Days, false},
@@ -245,12 +246,14 @@ func TestQueryPeriod_Parse(t *testing.T) {
 }
 
 func TestQueryPeriod_Duration(t *testing.T) {
+	assert.Equal(t, time.Hour, Period1Hour.Duration())
 	assert.Equal(t, 24*time.Hour, Period1Day.Duration())
 	assert.Equal(t, 7*24*time.Hour, Period7Days.Duration())
 	assert.Equal(t, 30*24*time.Hour, Period30Days.Duration())
 }
 
 func TestQueryPeriod_DownsampleInterval(t *testing.T) {
+	assert.Equal(t, 30*time.Second, Period1Hour.DownsampleInterval())
 	assert.Equal(t, 30*time.Second, Period1Day.DownsampleInterval())
 	assert.Equal(t, 30*time.Minute, Period7Days.DownsampleInterval())
 	assert.Equal(t, 2*time.Hour, Period30Days.DownsampleInterval())

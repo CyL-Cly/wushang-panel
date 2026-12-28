@@ -704,6 +704,33 @@ func TestServerMetricsAndTemperaturesRealTSDBDownsampleETag(t *testing.T) {
 	require.Equal(t, http.StatusNotModified, wt304.Code)
 	require.Zero(t, wt304.Body.Len())
 
+	// An hour sliced out of the 360-point day would only have ~15 samples.
+	// Query the hour first so even a guest gets every available 30s bucket.
+	checkHour := func(points []model.ServerMetricsDataPoint) {
+		t.Helper()
+		require.InDelta(t, 120, len(points), 1)
+		require.Equal(t, end.UnixMilli(), points[len(points)-1].Timestamp)
+		for i := 1; i < len(points); i++ {
+			require.Equal(t, int64(30_000), points[i].Timestamp-points[i-1].Timestamp)
+		}
+	}
+	hour := httptest.NewRecorder()
+	r.ServeHTTP(hour, httptest.NewRequest(http.MethodGet, "/api/v1/server/7/metrics?metric=cpu&period=1h", nil))
+	var cpuHour model.CommonResponse[model.ServerMetricsResponse]
+	require.NoError(t, json.Unmarshal(hour.Body.Bytes(), &cpuHour))
+	require.True(t, cpuHour.Success, cpuHour.Error)
+	checkHour(cpuHour.Data.DataPoints)
+
+	hourTemps := httptest.NewRecorder()
+	r.ServeHTTP(hourTemps, httptest.NewRequest(http.MethodGet, "/api/v1/server/7/temperatures?period=1h", nil))
+	var tempsHour model.CommonResponse[model.ServerMetricSeriesResponse]
+	require.NoError(t, json.Unmarshal(hourTemps.Body.Bytes(), &tempsHour))
+	require.True(t, tempsHour.Success, tempsHour.Error)
+	require.Len(t, tempsHour.Data.Series, len(sensors))
+	for _, series := range tempsHour.Data.Series {
+		checkHour(series.DataPoints)
+	}
+
 	// Guest period restriction is unchanged (7d rejected for guests).
 	wg7 := httptest.NewRecorder()
 	r.ServeHTTP(wg7, httptest.NewRequest(http.MethodGet, "/api/v1/server/7/metrics?metric=cpu&period=7d", nil))

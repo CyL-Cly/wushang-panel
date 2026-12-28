@@ -129,7 +129,7 @@ export const fetchLoginUser = async (): Promise<LoginUserResponse> => {
 	return data;
 };
 
-export type MonitorPeriod = "1d" | "7d" | "30d";
+export type MonitorPeriod = MetricPeriod;
 
 export const fetchMonitor = async (
 	server_id: number,

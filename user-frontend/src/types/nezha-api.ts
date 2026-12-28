@@ -198,7 +198,7 @@ export type MetricType =
 	| "uptime"
 	| "gpu";
 
-export type MetricPeriod = "1d" | "7d" | "30d";
+export type MetricPeriod = "1h" | "1d" | "7d" | "30d";
 
 export interface MetricDataPoint {
 	ts: number;

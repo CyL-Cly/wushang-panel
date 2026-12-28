@@ -16,6 +16,7 @@ import (
 type QueryPeriod string
 
 const (
+	Period1Hour  QueryPeriod = "1h"
 	Period1Day   QueryPeriod = "1d"
 	Period7Days  QueryPeriod = "7d"
 	Period30Days QueryPeriod = "30d"
@@ -24,6 +25,8 @@ const (
 // ParseQueryPeriod 解析查询时间段
 func ParseQueryPeriod(s string) (QueryPeriod, error) {
 	switch s {
+	case "1h":
+		return Period1Hour, nil
 	case "1d", "":
 		return Period1Day, nil
 	case "7d":
@@ -31,13 +34,15 @@ func ParseQueryPeriod(s string) (QueryPeriod, error) {
 	case "30d":
 		return Period30Days, nil
 	default:
-		return "", fmt.Errorf("invalid period: %s, expected 1d, 7d, or 30d", s)
+		return "", fmt.Errorf("invalid period: %s, expected 1h, 1d, 7d, or 30d", s)
 	}
 }
 
 // Duration 返回时间段的时长
 func (p QueryPeriod) Duration() time.Duration {
 	switch p {
+	case Period1Hour:
+		return time.Hour
 	case Period7Days:
 		return 7 * 24 * time.Hour
 	case Period30Days:
@@ -48,6 +53,7 @@ func (p QueryPeriod) Duration() time.Duration {
 }
 
 // DownsampleInterval 返回降采样间隔
+// 1h: 30秒一个点 (120个点)
 // 1d: 30秒一个点 (2880个点)
 // 7d: 30分钟一个点 (336个点)
 // 30d: 2小时一个点 (360个点)
