@@ -187,7 +187,21 @@ $releasePublicKeyPem = @'
 MCowBQYDK2VwAyEAq5BQEbUjGyZ+h2XFjAE969nTQhdW7aWZ/HoE9CnTZJg=
 -----END PUBLIC KEY-----
 '@
-$releaseBase = 'https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download'
+$github = "https://github.com/CyL-Cly/wushang-agent/releases"
+$defaultRegion='auto'
+$region = if ($env:WUSHANG_UPDATE_REGION) { $env:WUSHANG_UPDATE_REGION } else { $defaultRegion }
+$primary = $github
+$fallback = "https://gh-proxy.com/$github"
+if ($region -eq 'cn' -or ($region -eq 'auto' -and [TimeZoneInfo]::Local.Id -eq 'China Standard Time')) {
+    $primary, $fallback = $fallback, $primary
+}
+function Get-ReleaseFile([string]$Path, [string]$Destination) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$primary/$Path" -OutFile $Destination
+    } catch {
+        Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$fallback/$Path" -OutFile $Destination
+    }
+}
 $releasePlatform = 'windows-amd64'
 $minimumAgentVersion = '2.2.12'
 $assetName = 'wushang-agent-windows-amd64.zip'
@@ -198,8 +212,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $archive = Join-Path $work $assetName
     $manifestPath = Join-Path $work $manifestName
-    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$releaseBase/$manifestName" -OutFile $manifestPath
-    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri "$releaseBase/$assetName" -OutFile $archive
+    Get-ReleaseFile "latest/download/$manifestName" $manifestPath
 
     # Authenticate the archive with the pinned release key *before* anything is
     # unpacked or executed. The manifest is 64 raw signature bytes followed by
@@ -225,6 +238,7 @@ try {
     }
     if ($fields[3] -notmatch '^\d+$') { throw '安装包大小格式错误' }
     if ($fields[4] -notmatch '^[0-9a-f]{64}$') { throw '安装包校验值格式错误' }
+    Get-ReleaseFile "download/windows-v$($fields[2])/$assetName" $archive
     if ((Get-Item -LiteralPath $archive).Length -ne [int64]$fields[3]) {
         throw '安装包大小与签名清单不一致'
     }

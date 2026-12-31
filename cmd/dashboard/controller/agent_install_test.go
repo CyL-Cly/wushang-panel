@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAgentInstallScriptsArePublicStaticResources(t *testing.T) {
+func TestAgentInstallScriptsArePublic(t *testing.T) {
 	defer setupJWTSessionTest(t)()
 	singleton.Conf.JWTSecretKey = jwtSessionTestMasterKey
 	gin.SetMode(gin.TestMode)
@@ -34,14 +34,26 @@ func TestAgentInstallScriptsArePublicStaticResources(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 			require.Equal(t, tc.contentType, w.Header().Get("Content-Type"))
 			require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
-			require.Equal(t, "public, max-age=60", w.Header().Get("Cache-Control"))
+			require.Equal(t, "private, max-age=60", w.Header().Get("Cache-Control"))
 			body := w.Body.String()
-			require.Contains(t, body, "https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download")
+			require.Contains(t, body, "https://github.com/CyL-Cly/wushang-agent/releases")
+			require.Contains(t, body, "https://gh-proxy.com/")
+			require.Contains(t, body, "latest/download")
+			require.NotContains(t, body, "cnb.cool")
 			require.Contains(t, body, tc.asset)
 			require.NotContains(t, body, "0123456789abcdef0123456789abcdef")
 			require.True(t, strings.HasPrefix(body, "#!") || strings.HasPrefix(body, "param("))
 		})
 	}
+}
+
+func TestInstallerRegionAndVersionedArchive(t *testing.T) {
+	for country, region := range map[string]string{"cn": "cn", "us": "direct", "": "auto"} {
+		require.Contains(t, installerForCountry(posixAgentInstall, country), "defaultRegion='"+region+"'")
+		require.Contains(t, installerForCountry(windowsAgentInstall, country), "defaultRegion='"+region+"'")
+	}
+	require.Contains(t, posixAgentInstall, "download/$platform-v$3")
+	require.Contains(t, windowsAgentInstall, "download/windows-v$($fields[2])")
 }
 
 func TestInstallerSecurityFloorMatchesGateway(t *testing.T) {

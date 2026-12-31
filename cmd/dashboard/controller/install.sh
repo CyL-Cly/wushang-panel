@@ -71,18 +71,36 @@ esac
 release_pubkey='-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAq5BQEbUjGyZ+h2XFjAE969nTQhdW7aWZ/HoE9CnTZJg=
 -----END PUBLIC KEY-----'
-release_base=https://cnb.cool/runner_action/wushang-agent/-/releases/latest/download
+github=https://github.com/CyL-Cly/wushang-agent/releases
+defaultRegion='auto'
+region=${WUSHANG_UPDATE_REGION:-$defaultRegion}
+if [ "$region" = auto ]; then
+  zone=${TZ:-$(cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null || true)}
+  case "$zone" in
+    *Asia/Shanghai|*Asia/Chongqing|*Asia/Harbin|*Asia/Urumqi|*PRC|CST-8) region=cn ;;
+  esac
+fi
+primary=$github
+fallback=https://gh-proxy.com/$github
+if [ "$region" = cn ]; then
+  primary=$fallback
+  fallback=$github
+fi
 manifest=wushang-agent-$release_platform.archive.manifest
 
-fetch() {
+fetch_url() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 5 --retry 2 \
-      --connect-timeout 15 --max-time 600 "$release_base/$1" -o "$1"
+      --connect-timeout 15 --max-time 600 "$1" -o "$2"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q --max-redirect=5 --tries=2 --timeout=15 "$release_base/$1" -O "$1"
+    wget -q --max-redirect=5 --tries=2 --timeout=15 "$1" -O "$2"
   else
     fail "curl or wget is required"
   fi
+}
+
+fetch_release() {
+  fetch_url "$primary/$1/$2" "$2" || fetch_url "$fallback/$1/$2" "$2"
 }
 
 # Numeric stable release comparison; never execute a previously signed but
@@ -122,6 +140,7 @@ verify_release() {
   case "$4" in ''|*[!0-9]*) fail "Invalid release size" ;; esac
   case "$5" in ''|*[!0-9a-f]*) fail "Invalid release checksum" ;; esac
   [ "${#5}" -eq 64 ] || fail "Invalid release checksum"
+  fetch_release "download/$platform-v$3" "$asset"
   [ "$4" = "$(wc -c < "$asset" | tr -d ' ')" ] || fail "Archive size does not match the signed manifest"
   [ "$5" = "$(sha256sum "$asset" | cut -d' ' -f1)" ] || fail "Archive checksum does not match the signed manifest"
 }
@@ -158,8 +177,7 @@ umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-fetch "$manifest"
-fetch "$asset"
+fetch_release latest/download "$manifest"
 verify_release
 inspect_archive
 mkdir package

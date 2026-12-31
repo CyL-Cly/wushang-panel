@@ -225,12 +225,12 @@
 
 ## 从源码构建
 
-为缩短编译时间，按下表选择编译环境。下方命令适用于 Go Dashboard，Agent 请看[发布指南](https://github.com/CyL-Cly/wushang-agent/blob/main/docs/release.md)。
+Agent 只从 GitHub Releases 更新，国内优先使用 https://gh-proxy.com/ 前缀。下方命令适用于 Go Dashboard，Agent 请看[发布指南](https://github.com/CyL-Cly/wushang-agent/blob/main/docs/release.md)。
 
 | 编译目标 | 编译环境 |
 | --- | --- |
 | Go Dashboard（Windows 和 Linux） | **本机** |
-| Linux Agent（含服务器管理面板）、OpenWrt Agent | **CNB** |
+| Linux Agent（含服务器管理面板）、OpenWrt Agent | **GitHub Actions** |
 | Windows Agent | **本机 Windows** |
 
 ### 环境要求

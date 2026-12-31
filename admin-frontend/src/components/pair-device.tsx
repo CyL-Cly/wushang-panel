@@ -39,7 +39,7 @@ export default function PairDevice() {
                     <DialogTitle>安装并配对 Agent</DialogTitle>
                     <DialogDescription>
                         生成包含当前面板地址和一次性配对码的一键安装命令。面板托管的脚本会从
-                        CNB 下载最新版 Agent、完成配对并启动服务。
+                        GitHub Releases 下载最新版 Agent（国内优先使用 gh-proxy.com）、完成配对并启动服务。
                     </DialogDescription>
                 </DialogHeader>
                 <div className="sheet-body">
