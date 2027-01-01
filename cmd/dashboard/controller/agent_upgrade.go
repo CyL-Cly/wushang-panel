@@ -341,8 +341,13 @@ func connectAgentUpgrade(c *gin.Context, device model.Device, keyDigest string) 
 		requireAgentUpgrade(c)
 		return
 	}
-	if _, ok := singleton.ServerShared.Get(id); !ok ||
-		singleton.DB.First(&device, "server_id = ? AND digest = ?", id, keyDigest).Error != nil {
+	node, device, err := recheckAgentDevice(id, keyDigest)
+	if err != nil {
+		gateway.Unlock()
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	if node == nil {
 		gateway.Unlock()
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return

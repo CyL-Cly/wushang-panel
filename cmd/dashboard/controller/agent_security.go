@@ -101,12 +101,14 @@ func agentRelease(r *http.Request) (platform, version string, ok bool) {
 }
 
 func requireAgentUpgrade(c *gin.Context) {
+	agentRejects.add(rejectUpgradeRequired)
 	c.Header("Cache-Control", "no-store")
 	// This is an application/software upgrade, not HTTP Upgrade. Reverse proxies
 	// must not forward a connection-specific Upgrade header into HTTP/2.
 	c.Header("X-Wushang-Security-Protocol", strconv.Itoa(agentSecurityProtocol))
 	c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{
 		"error":                  "agent_security_update_required",
+		"message":                "Upgrade the agent to at least the minimum version listed for your platform, then retry.",
 		"minimum_agent_versions": minimumAgentRelease,
 		"security_protocol":      agentSecurityProtocol,
 	})

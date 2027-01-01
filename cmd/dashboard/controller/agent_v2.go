@@ -91,7 +91,7 @@ func pair(c *gin.Context) {
 	key := token()
 	node := model.Server{UUID: token()[:32]}
 	invalidPairing := errors.New("invalid pairing")
-	e := singleton.DB.Transaction(func(tx *gorm.DB) error {
+	e := silentAgentDB(singleton.DB).Transaction(func(tx *gorm.DB) error {
 		var p model.Pairing
 		result := tx.Where("digest = ? AND expires_at > ?", digest(code), time.Now()).Limit(1).Find(&p)
 		if result.Error != nil {
@@ -167,6 +167,7 @@ func (g *registry) revoke(id uint64) {
 	}
 }
 func CloseGateway() {
+	defer agentRejects.flush()
 	gateway.Lock()
 	defer gateway.Unlock()
 	upgradeDiags.clearAll()
@@ -337,9 +338,10 @@ func readBudgetedFrame(conn *websocket.Conn, timeout time.Duration, compress boo
 	return decodeBudgetedFrame(b, compress, budget)
 }
 func connect(c *gin.Context) {
-	key := strings.TrimPrefix(c.GetHeader("Authorization"), "Device ")
-	if !secured(c) || !strings.HasPrefix(c.GetHeader("Authorization"), "Device ") || len(key) != 64 {
-		c.AbortWithStatus(401)
+	key, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Device ")
+	if !secured(c) || !ok || len(key) != 64 {
+		agentRejects.add(rejectBadAuthHeader)
+		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
 	ip := c.GetString(model.CtxKeyRealIPStr)
@@ -350,14 +352,20 @@ func connect(c *gin.Context) {
 		c.AbortWithStatus(http.StatusTooManyRequests)
 		return
 	}
-	var dev model.Device
-	if singleton.DB.Where("digest = ?", digest(key)).First(&dev).Error != nil {
-		c.AbortWithStatus(401)
+	keyDigest := digest(key)
+	dev, found, err := findDeviceByDigest(singleton.DB, keyDigest)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		agentRejects.add(rejectUnknownDevice)
+		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
 	platform, version, allowed := agentRelease(c.Request)
 	if !allowed || !slices.Equal(websocket.Subprotocols(c.Request), []string{agentSecuritySubprotocol}) {
-		connectAgentUpgrade(c, dev, digest(key))
+		connectAgentUpgrade(c, dev, keyDigest)
 		return
 	}
 	id := dev.ServerID
@@ -392,8 +400,8 @@ func connect(c *gin.Context) {
 		s.readTimeout = idleReadTimeout
 	}
 	gateway.Lock()
-	node, ok := singleton.ServerShared.Get(id)
-	if !ok || singleton.DB.First(&dev, "server_id = ? AND digest = ?", id, digest(key)).Error != nil {
+	node, dev, err := recheckAgentDevice(id, keyDigest)
+	if err != nil || node == nil {
 		gateway.Unlock()
 		return
 	}
@@ -601,8 +609,13 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	})
 	nodes.GET("/operations/:requestId", func(c *gin.Context) {
 		var op model.Operation
-		if singleton.DB.Where("id=? AND server_id=?", c.Param("requestId"), nodeID(c)).First(&op).Error != nil {
-			c.AbortWithStatus(404)
+		res := silentAgentDB(singleton.DB).Where("id=? AND server_id=?", c.Param("requestId"), nodeID(c)).Limit(1).Find(&op)
+		if res.Error != nil {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		if res.RowsAffected == 0 {
+			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
 		c.JSON(200, op)
