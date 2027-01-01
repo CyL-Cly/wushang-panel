@@ -24,10 +24,16 @@ import {
 	useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { getCycleTransferItems } from "@/components/CycleTransferStats";
 import { useTheme } from "@/hooks/use-theme";
 import { useWebSocketContext } from "@/hooks/use-websocket-context";
-import { fetchLoginUser, fetchServerGroup, fetchService } from "@/lib/nezha-api";
+import {
+	fetchLoginUser,
+	fetchServerGroup,
+	fetchService,
+} from "@/lib/nezha-api";
 import { checkMyWeb } from "../../../frontend-shared/myweb";
+import { alertRulesQuery } from "./alert-rules";
 import { request } from "./api";
 import { flip, Modal, Tabs, Toggle } from "./controls";
 import { Flag, Overview, type ServerListView, Servers } from "./dashboard";
@@ -150,9 +156,10 @@ export default function Panel({
 	});
 	const hasServiceContent =
 		Object.keys(serviceData?.data?.services ?? {}).length > 0 ||
-		Object.values(serviceData?.data?.cycle_transfer_stats ?? {}).some(
-			(stat) => stat && Object.keys(stat.server_name ?? {}).length > 0,
-		);
+		getCycleTransferItems(
+			serviceData?.data?.cycle_transfer_stats,
+			lastData?.servers,
+		).length > 0;
 	const [clock, setClock] = useState(Date.now);
 	useEffect(() => {
 		const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -213,6 +220,17 @@ export default function Panel({
 		: index < 0 || (!admin && index >= 2) || (!privileged && index === 3)
 			? 0
 			: index;
+	// The alert center shares this cache and refreshes it more frequently.
+	const rules = useQuery({
+		...alertRulesQuery,
+		enabled: admin && page !== 2 && count === 0,
+		refetchInterval: 60000,
+		retry: false,
+		select: (items) => items.length,
+	});
+	const showAlerts =
+		count > 0 ||
+		(admin && (page === 2 || !!error || rules.isError || !!rules.data));
 	const { theme: mode, setTheme: changeTheme } = useTheme();
 	const theme = themes[modes.indexOf(mode)];
 	const setTheme = (name: string) => changeTheme(modes[themes.indexOf(name)]);
@@ -288,6 +306,7 @@ export default function Panel({
 		.map((_, i) => i)
 		.filter((i) => {
 			if (i === 1) return hasServiceContent || page === 1;
+			if (i === 2) return showAlerts;
 			if (i === 3 && !privileged) return false;
 			return true;
 		})
@@ -373,17 +392,19 @@ export default function Panel({
 					{page === 5 && openwrt && view === "仪表盘" && (
 						<div id="owrt-toolbar" />
 					)}
-					<button
-						className="icon bell"
-						aria-label={`当前告警 ${count}`}
-						title={`当前告警 ${count}`}
-						onClick={() => {
-							admin ? go(2) : show("当前告警");
-						}}
-					>
-						<Bell />
-						<sup data-empty={count === 0}>{count}</sup>
-					</button>
+					{showAlerts && (
+						<button
+							className="icon bell"
+							aria-label={`当前告警 ${count}`}
+							title={`当前告警 ${count}`}
+							onClick={() => {
+								admin ? go(2) : show("当前告警");
+							}}
+						>
+							<Bell />
+							<sup data-empty={count === 0}>{count}</sup>
+						</button>
+					)}
 					<button className="icon" onClick={appearance} aria-label="主题与背景">
 						{isDark ? <Moon /> : <Sun />}
 					</button>
@@ -410,17 +431,13 @@ export default function Panel({
 								{error && (
 									<p role="alert">统计暂不可用，请检查连接和登录状态。</p>
 								)}
-								<Overview list={machines} privileged={privileged} />
 								<Servers
+									overview={
+										<Overview list={machines} privileged={privileged} />
+									}
 									loading={!lastData}
 									list={machines}
-									alertCenter={
-										admin
-											? () => {
-													go(2);
-												}
-											: undefined
-									}
+									alertCenter={admin && showAlerts ? () => go(2) : undefined}
 									active={active.map((e) => e.id)}
 									fields={fields}
 									initialView={overviewPosition}
@@ -518,6 +535,12 @@ export default function Panel({
 						)}
 						{page === 4 && admin && (
 							<div className="cards">
+								{!showAlerts && (
+									<a className="panel item row" href="/#alerts">
+										<Bell size={18} className="blue" />
+										{pages[2]}
+									</a>
+								)}
 								{links
 									.slice(0, privileged ? links.length : 7)
 									.map(([label, path]) => (

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Plus, SquarePen, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { alertRulesQuery } from "./alert-rules";
 import { request } from "./api";
 import { Modal, Tabs } from "./controls";
 import {
@@ -149,7 +150,9 @@ function AlertEmptyState({ tab, loading }: { tab: string; loading: boolean }) {
 		<div className="alerts-empty-compact">
 			<div className="empty-strip alerts-empty-strip" role="status">
 				<i className="empty-dot" aria-hidden="true" />
-				<span className="empty-strip-msg">{emptyHints[tab] ?? `暂无${tab}`}</span>
+				<span className="empty-strip-msg">
+					{emptyHints[tab] ?? `暂无${tab}`}
+				</span>
 				<button
 					type="button"
 					className="link empty-strip-toggle"
@@ -188,8 +191,7 @@ export function Alerts({
 	}, [target, onOpened]);
 	const cache = useQueryClient();
 	const rules = useQuery({
-		queryKey: ["rules"],
-		queryFn: () => request<Saved[]>("v1/alert-rule"),
+		...alertRulesQuery,
 		refetchInterval: 5000,
 	});
 	const groups = useQuery({

@@ -20,6 +20,9 @@
 		"totalServers": "Total Servers",
 		"onlineServers": "Online Servers",
 		"offlineServers": "Offline Servers",
+		"jumpOnline": "Show online servers ({{count}})",
+		"jumpOffline": "Show offline servers ({{count}})",
+		"liveBandwidth": "Live bandwidth",
 		"totalBandwidth": "Total Bandwidth",
 		"speed": "Speed",
 		"network": "Network"

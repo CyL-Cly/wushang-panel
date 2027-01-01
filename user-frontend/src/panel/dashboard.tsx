@@ -23,6 +23,7 @@ import {
 import {
 	lazy,
 	memo,
+	type ReactNode,
 	Suspense,
 	useContext,
 	useEffect,
@@ -30,6 +31,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { WebSocketContext } from "@/context/websocket-context";
 import type { NezhaServer } from "@/types/nezha-api";
 import { displayFields, type Machine, stamp } from "./data";
@@ -195,11 +197,11 @@ export function Overview({
 		traffic = 0,
 		day = 0;
 	for (const m of list) {
-		up += m.up;
-		down += m.down;
 		traffic += m.traffic;
 		day += m.day;
 		if (m.offline) continue;
+		up += m.up;
+		down += m.down;
 		used[0] += m.cpu;
 		used[1] += m.mem * m.ram;
 		used[2] += m.storage * m.disk;
@@ -525,6 +527,7 @@ export type ServerListView = {
 	page: number;
 };
 export function Servers({
+	overview,
 	initialView,
 	loading = false,
 	list,
@@ -535,6 +538,7 @@ export function Servers({
 	add,
 	alertCenter,
 }: {
+	overview?: ReactNode;
 	loading?: boolean;
 	alertCenter?: () => void;
 	list: Machine[];
@@ -545,7 +549,8 @@ export function Servers({
 	customize: () => void;
 	add?: () => void;
 }) {
-	const [group, setGroup] = useState(initialView?.group ?? "全部");
+	const { t } = useTranslation();
+	const [selectedGroup, setGroup] = useState(initialView?.group ?? "全部");
 	const [query, setQuery] = useState(initialView?.query ?? "");
 	const [status, setStatus] = useState(initialView?.status ?? "");
 	const [platform, setPlatform] = useState<PlatformKind | "">("");
@@ -597,6 +602,8 @@ export function Servers({
 			groupCounts.set(name, (groupCounts.get(name) ?? 0) + 1);
 	}
 	groupCounts.set("全部", list.length);
+	const group = groupCounts.has(selectedGroup) ? selectedGroup : "全部";
+	const onlineTotal = list.length - offlineTotal;
 	const groups = [
 		"全部",
 		...Array.from(groupCounts.keys()).filter((g) => g !== "全部"),
@@ -619,25 +626,74 @@ export function Servers({
 		(p) => platformCounts[p] > 0 || platform === p,
 	);
 	const hasFilters = Boolean(query || status || platform || group !== "全部");
-	function resetFilters() {
+	function resetFilters(nextStatus = "") {
 		setGroup("全部");
 		setQuery("");
-		setStatus("");
+		setStatus(nextStatus);
 		setPlatform("");
 	}
-	function jumpToOffline() {
-		setStatus("离线");
-		setPlatform("");
-		setGroup("全部");
-		setQuery("");
-		const root = gridWrap.current;
-		root?.scrollIntoView({ block: "start", behavior: "smooth" });
-		root
-			?.querySelector<HTMLElement>(".server-grid")
-			?.focus({ preventScroll: true });
+	function jumpToStatus(nextStatus: "在线" | "离线") {
+		resetFilters(nextStatus);
+		gridWrap.current?.focus({ preventScroll: true });
+		// Wait for the cards to mount when jumping from an empty search result.
+		requestAnimationFrame(() =>
+			gridWrap.current?.scrollIntoView({ block: "start" }),
+		);
 	}
 	return (
 		<>
+			{!loading && list.length > 0 && (
+				<div className="fleet-meta">
+					<div className="fleet-jumps">
+						<button
+							className="online-jump"
+							disabled={!onlineTotal}
+							aria-label={t("serverOverview.jumpOnline", {
+								count: onlineTotal,
+							})}
+							onClick={() => jumpToStatus("在线")}
+						>
+							<i aria-hidden="true" />
+							{t("online")} <b>{onlineTotal}</b>
+						</button>
+						<button
+							className="offline-jump"
+							disabled={!offlineTotal}
+							aria-label={t("serverOverview.jumpOffline", {
+								count: offlineTotal,
+							})}
+							onClick={() => jumpToStatus("离线")}
+						>
+							{offlineTotal ? (
+								<TriangleAlert size={13} aria-hidden="true" />
+							) : (
+								<i aria-hidden="true" />
+							)}
+							{t("offline")} <b>{offlineTotal}</b>
+						</button>
+					</div>
+					<div className="fleet-rates">
+						<small>{t("serverOverview.liveBandwidth")}</small>
+						<span>
+							<ArrowDown
+								size={13}
+								className="blue"
+								aria-label={t("serverCard.download")}
+							/>
+							{speed(totalDown)}
+						</span>
+						<span>
+							<ArrowUp
+								size={13}
+								className="purple"
+								aria-label={t("serverCard.upload")}
+							/>
+							{speed(totalUp)}
+						</span>
+					</div>
+				</div>
+			)}
+			{overview}
 			<div className="servers-head row">
 				<h2>服务器</h2>
 				<div className="status-filters">
@@ -725,47 +781,20 @@ export function Servers({
 					))}
 				</div>
 			)}
-			{!loading && list.length > 0 && (
-				<div className="fleet-bar">
-					{visiblePlatforms.length > 0 && (
-						<div className="platform-filters">
-							{visiblePlatforms.map((p) => (
-								<button
-									key={p}
-									aria-pressed={platform === p}
-									onClick={() => setPlatform(platform === p ? "" : p)}
-								>
-									{p} <b>{platformCounts[p]}</b>
-								</button>
-							))}
-						</div>
-					)}
-					<div className="fleet-meta">
-						<div className="fleet-rates" title="在线节点总下行 / 总上行速率">
-							<span>
-								<ArrowDown size={13} className="blue" aria-hidden="true" />
-								{speed(totalDown)}
-							</span>
-							<span>
-								<ArrowUp size={13} className="purple" aria-hidden="true" />
-								{speed(totalUp)}
-							</span>
-						</div>
-						{offlineTotal > 0 && (
-							<button
-								className="offline-jump"
-								aria-label={`快速定位 ${offlineTotal} 台离线服务器`}
-								title="筛选并定位离线节点"
-								onClick={jumpToOffline}
-							>
-								<TriangleAlert size={13} aria-hidden="true" />
-								离线 {offlineTotal} 台
-							</button>
-						)}
-					</div>
+			{!loading && list.length > 0 && visiblePlatforms.length > 0 && (
+				<div className="platform-filters">
+					{visiblePlatforms.map((p) => (
+						<button
+							key={p}
+							aria-pressed={platform === p}
+							onClick={() => setPlatform(platform === p ? "" : p)}
+						>
+							{p} <b>{platformCounts[p]}</b>
+						</button>
+					))}
 				</div>
 			)}
-			<div ref={gridWrap} className="server-grid-wrap">
+			<div ref={gridWrap} className="server-grid-wrap" tabIndex={-1}>
 				{loading ? (
 					<LoadingServers />
 				) : (
@@ -792,7 +821,7 @@ export function Servers({
 					{list.length ? "没有匹配的服务器" : "暂无服务器"}
 					{hasFilters && (
 						<div>
-							<button className="reset-filters" onClick={resetFilters}>
+							<button className="reset-filters" onClick={() => resetFilters()}>
 								清除筛选
 							</button>
 						</div>

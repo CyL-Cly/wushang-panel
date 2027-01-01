@@ -20,6 +20,9 @@
 		"totalServers": "服务器总数",
 		"onlineServers": "在线服务器",
 		"offlineServers": "离线服务器",
+		"jumpOnline": "快速定位 {{count}} 台在线服务器",
+		"jumpOffline": "快速定位 {{count}} 台离线服务器",
+		"liveBandwidth": "在线总速率",
 		"totalBandwidth": "总流量",
 		"speed": "速率",
 		"network": "网络"

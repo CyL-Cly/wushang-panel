@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocketContext } from "@/context/websocket-context";
+import zhCN from "@/locales/zh-CN/translation.json";
 import { Overview, Servers, speed } from "@/panel/dashboard";
 import { type Machine, machine } from "@/panel/data";
 import {
@@ -10,6 +13,14 @@ import {
 	sortStorageKey,
 } from "@/panel/ServerGrid";
 import type { NezhaServer } from "@/types/nezha-api";
+
+vi.unmock("react-i18next");
+beforeAll(async () => {
+	await i18n.use(initReactI18next).init({
+		lng: "zh-CN",
+		resources: { "zh-CN": { translation: zhCN } },
+	});
+});
 
 const list = Array.from(
 	{ length: 51 },
@@ -255,7 +266,7 @@ describe("fleet badges, bandwidth summary and sort persistence", () => {
 		const jump = screen.getByRole("button", {
 			name: "快速定位 1 台离线服务器",
 		});
-		expect(jump).toHaveTextContent("离线 1 台");
+		expect(jump).toHaveTextContent("离线 1");
 
 		fireEvent.change(screen.getByLabelText("搜索服务器"), {
 			target: { value: "ucloudhk" },
@@ -264,6 +275,19 @@ describe("fleet badges, bandwidth summary and sort persistence", () => {
 		expect(screen.getByLabelText("搜索服务器")).toHaveValue("");
 		expect(screen.getByText("edge-router")).toBeVisible();
 		expect(screen.queryByText("ucloudhk")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "OpenWrt 1" }));
+		fireEvent.change(screen.getByLabelText("搜索服务器"), {
+			target: { value: "no-match" },
+		});
+		expect(screen.getByText("没有匹配的服务器")).toBeVisible();
+		fireEvent.click(
+			screen.getByRole("button", { name: "快速定位 2 台在线服务器" }),
+		);
+		expect(screen.getByLabelText("搜索服务器")).toHaveValue("");
+		expect(screen.queryByText("edge-router")).toBeNull();
+		expect(screen.getByText("ucloudhk")).toBeVisible();
+		expect(screen.getByText("win-pc")).toBeVisible();
+		expect(container.querySelector(".server-grid-wrap")).toHaveFocus();
 	});
 
 	it("sorts by CPU, memory, speed and natural name, persisting choice in localStorage", () => {

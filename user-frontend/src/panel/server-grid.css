@@ -132,20 +132,12 @@
 	scroll-margin-top: 20px;
 	outline: none;
 }
-.app .fleet-bar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 10px 14px;
-	margin: 0 0 14px;
-	min-width: 0;
-}
 .app .platform-filters {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
+	margin-bottom: 14px;
 	min-width: 0;
 }
 .app .platform-filters button {
@@ -177,25 +169,29 @@
 .app .fleet-meta {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	flex-wrap: wrap;
-	gap: 8px 10px;
-	margin-left: auto;
-	min-width: 0;
+	gap: 8px 12px;
+	margin-bottom: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.app .fleet-jumps {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
 }
 .app .fleet-rates {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 4px 12px;
-	font-size: 12px;
+	font-size: 13px;
+	font-weight: 600;
+}
+.app .fleet-rates small {
 	color: var(--sub);
-	padding: 5px 11px;
-	border-radius: 999px;
-	background: var(--surface);
-	border: 1px solid var(--line);
-	min-height: 30px;
-	max-width: 100%;
-	font-variant-numeric: tabular-nums;
+	font-size: 12px;
+	font-weight: 500;
 }
 .app .fleet-rates span {
 	display: inline-flex;
@@ -203,23 +199,32 @@
 	gap: 3px;
 	white-space: nowrap;
 }
-.app .fleet-bar .offline-jump,
-.app .fleet-bar .offline-jump:not(:disabled):hover {
-	min-height: 30px;
-	height: 30px;
-	padding: 3px 11px;
-	border-radius: 999px;
-	font-size: 12px;
-	gap: 5px;
-	color: var(--orange);
-	background: color-mix(in srgb, var(--orange) 9%, var(--surface));
-	border-color: color-mix(in srgb, var(--orange) 32%, transparent);
-	font-weight: 600;
-	flex-shrink: 0;
+.app .fleet-jumps button {
+	--tone: var(--green);
+	min-height: 34px;
+	padding: 4px 12px;
+	border-radius: 10px;
+	gap: 6px;
+	color: var(--tone);
+	background: color-mix(in srgb, var(--tone) 8%, var(--surface));
+	border-color: color-mix(in srgb, var(--tone) 26%, var(--line));
 }
-.app .fleet-bar .offline-jump:not(:disabled):hover {
-	background: color-mix(in srgb, var(--orange) 15%, var(--surface));
-	border-color: color-mix(in srgb, var(--orange) 48%, transparent);
+.app .fleet-jumps .offline-jump {
+	--tone: var(--orange);
+}
+.app .fleet-jumps button:disabled {
+	--tone: var(--sub);
+	opacity: 1;
+	background: transparent;
+	border-color: transparent;
+}
+.app .fleet-jumps button:not(:disabled):hover {
+	background: color-mix(in srgb, var(--tone) 15%, var(--surface));
+	border-color: var(--tone);
+}
+.app .fleet-jumps button b {
+	font-size: 16px;
+	color: var(--ink);
 }
 .app .card .row > strong {
 	min-width: 0;
@@ -291,11 +296,27 @@
 		max-width: 100%;
 		flex: 1 1 100%;
 	}
-	.app .fleet-bar {
-		gap: 8px;
+	.app .platform-filters,
+	.app .fleet-meta {
 		margin-bottom: 12px;
 	}
-	.app .fleet-meta {
-		max-width: 100%;
+	.app .fleet-jumps button {
+		min-height: 36px;
+		padding-inline: 8px;
+		font-size: 12px;
+	}
+	.app .fleet-rates {
+		gap: 4px 8px;
+		font-size: 12px;
+	}
+}
+@media (max-width: 520px) {
+	.app .fleet-rates {
+		flex-direction: column;
+		align-items: flex-end;
+		line-height: 1.2;
+	}
+	.app .fleet-rates small {
+		display: none;
 	}
 }
