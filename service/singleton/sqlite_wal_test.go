@@ -458,6 +458,105 @@ func TestSQLiteWALConcurrentReadersWriters(t *testing.T) {
 	require.Equal(t, "ok", quickCheck)
 }
 
+func TestSQLitePeriodicCheckpointWithOpenReader(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "periodic.db")
+	db := openWALTestDB(t, path)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	writer, err := pool.Conn(ctx)
+	require.NoError(t, err)
+	defer writer.Close()
+	_, err = writer.ExecContext(ctx, "PRAGMA wal_autocheckpoint = 0")
+	require.NoError(t, err)
+	_, err = writer.ExecContext(ctx, "CREATE TABLE events (id INTEGER PRIMARY KEY, data BLOB)")
+	require.NoError(t, err)
+	_, err = writer.ExecContext(ctx, "INSERT INTO events VALUES (1, NULL), (2, NULL)")
+	require.NoError(t, err)
+	var pageSize int64
+	require.NoError(t, writer.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize))
+	// No recycling or auto-checkpointing in this fresh WAL. Its header is
+	// 32 bytes and each frame has a 24-byte header followed by one page.
+	frames := func(size int64) int64 { return (size - 32) / (pageSize + 24) }
+	before := CollectSQLiteHealth(db)
+	require.Positive(t, before.WALBytes)
+	require.Less(t, before.WALBytes, int64(sqliteCheckpointMinBytes))
+	require.NoError(t, CheckpointSQLiteIfNeeded(ctx, db))
+	require.Zero(t, CollectSQLiteHealth(db).LastCheckpoint)
+
+	// Leave the cursor open across a commit. PASSIVE may only copy frames
+	// through the reader's end mark, even when the busy flag is zero.
+	rows, err := pool.QueryContext(ctx, "SELECT id FROM events ORDER BY id")
+	require.NoError(t, err)
+	defer rows.Close()
+	require.True(t, rows.Next())
+	_, err = writer.ExecContext(ctx, "INSERT INTO events VALUES (3, zeroblob(?))", sqliteCheckpointMinBytes)
+	require.NoError(t, err)
+	wal, err := os.Stat(path + "-wal")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, wal.Size(), int64(sqliteCheckpointMinBytes))
+	// Keep a write transaction active too. PASSIVE must not wait on its
+	// write lock, and fresh readers must only see the committed rows.
+	tx, err := writer.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "INSERT INTO events VALUES (4, NULL)")
+	require.NoError(t, err)
+	started := time.Now()
+	require.NoError(t, CheckpointSQLiteIfNeeded(ctx, db))
+	require.Less(t, time.Since(started), sqliteCheckpointTimeout)
+	partial := CollectSQLiteHealth(db)
+	require.Equal(t, wal.Size(), partial.WALBytes)
+	require.GreaterOrEqual(t, partial.LastCheckpoint.AtUnix, started.Unix())
+	require.Zero(t, partial.LastCheckpoint.Busy)
+	require.Equal(t, frames(wal.Size()), partial.LastCheckpoint.LogPages)
+	require.Equal(t, frames(before.WALBytes), partial.LastCheckpoint.CheckpointedPages)
+
+	var n int
+	require.NoError(t, pool.QueryRowContext(ctx, "SELECT count(*) FROM events").Scan(&n))
+	require.Equal(t, 3, n)
+	require.NoError(t, tx.Rollback())
+	require.True(t, rows.Next())
+	require.NoError(t, rows.Scan(&n))
+	require.Equal(t, 2, n)
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.NoError(t, CheckpointSQLiteIfNeeded(ctx, db))
+	complete := CollectSQLiteHealth(db).LastCheckpoint
+	require.Zero(t, complete.Busy)
+	require.Equal(t, partial.LastCheckpoint.LogPages, complete.LogPages)
+	require.Equal(t, complete.LogPages, complete.CheckpointedPages)
+	require.NoError(t, writer.Close())
+	require.NoError(t, CheckpointSQLite(db, "TRUNCATE"))
+	require.Zero(t, CollectSQLiteHealth(db).WALBytes)
+	require.Zero(t, pool.Stats().InUse)
+}
+
+func TestSQLitePeriodicCheckpointOverlapAndCancellation(t *testing.T) {
+	db := openWALTestDB(t, ":memory:")
+	pool, err := db.DB()
+	require.NoError(t, err)
+	conn, err := pool.Conn(context.Background()) // occupy the only connection
+	require.NoError(t, err)
+	defer conn.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- CheckpointSQLiteIfNeeded(ctx, db) }()
+	require.Eventually(t, func() bool { return pool.Stats().WaitCount > 0 }, time.Second, time.Millisecond)
+	// A competing tick must skip without joining the connection queue.
+	require.NoError(t, CheckpointSQLiteIfNeeded(context.Background(), db))
+	require.Equal(t, int64(1), pool.Stats().WaitCount)
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+	require.NoError(t, conn.Close())
+	require.NoError(t, CheckpointSQLiteIfNeeded(context.Background(), db))
+	require.Zero(t, CollectSQLiteHealth(db).LastCheckpoint)
+	require.Zero(t, pool.Stats().InUse)
+}
+
 func TestCheckpointSQLiteModesAndReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "checkpoint.db")
 	db := openWALTestDB(t, path)

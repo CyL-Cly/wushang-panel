@@ -1,15 +1,76 @@
 package singleton
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/CyL-Cly/wushang-panel/model"
 )
+
+func TestSystemHealthSQLiteStorageAndCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "storage-check.db")
+	db := openWALTestDB(t, path)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.AccessIP{}, &model.OnlineSession{}, &model.OpenWrtSession{}))
+	require.NoError(t, db.Create(&model.AccessIP{ServerID: 1, IP: "192.0.2.1", Visits: 2050000}).Error)
+	require.NoError(t, db.Create(&[]model.OnlineSession{{ServerID: 1}, {ServerID: 2}}).Error)
+	require.NoError(t, db.Create(&[]model.OpenWrtSession{{ServerID: 1}, {ServerID: 2}, {ServerID: 3}}).Error)
+
+	stats := CollectSQLiteHealth(db)
+	require.Equal(t, int64(1), stats.AccessIPRows)
+	require.Equal(t, int64(2), stats.OnlineSessionRows)
+	require.Equal(t, int64(3), stats.OpenWrtSessionRows)
+	for suffix, size := range map[string]int64{"": stats.DBBytes, "-wal": stats.WALBytes, "-shm": stats.SHMBytes} {
+		info, err := os.Stat(path + suffix)
+		require.NoError(t, err)
+		require.Equal(t, info.Size(), size)
+	}
+	raw, err := json.Marshal(stats)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), filepath.Base(path))
+	require.NotContains(t, string(raw), filepath.Base(filepath.Dir(path)))
+
+	// Cache hits across GORM sessions must not touch the connection pool.
+	require.NoError(t, db.Create(&model.AccessIP{ServerID: 2, IP: "192.0.2.2"}).Error)
+	conn, err := pool.Conn(context.Background())
+	require.NoError(t, err)
+	defer conn.Close()
+	waits := pool.Stats().WaitCount
+	require.Equal(t, stats, CollectSQLiteHealth(db.WithContext(context.Background())))
+	require.Equal(t, waits, pool.Stats().WaitCount)
+	other := openWALTestDB(t, ":memory:")
+	require.Zero(t, CollectSQLiteHealth(other).AccessIPRows)
+
+	// Expire deterministically. A saturated pool must return the previous
+	// sample within budget and allow an immediate retry once released.
+	m := monitorForSQLite(pool)
+	m.mu.Lock()
+	m.sampledAt = time.Now().Add(-sqliteHealthTTL)
+	m.mu.Unlock()
+	refresh := make(chan SQLiteHealth, 1)
+	go func() { refresh <- CollectSQLiteHealth(db) }()
+	require.Eventually(t, func() bool { return pool.Stats().WaitCount > waits }, time.Second, time.Millisecond)
+	require.Equal(t, stats, CollectSQLiteHealth(db), "concurrent polls use the last good sample")
+	require.Equal(t, waits+1, pool.Stats().WaitCount, "only one sampler should wait for a connection")
+	select {
+	case sample := <-refresh:
+		require.Equal(t, stats, sample)
+	case <-time.After(2 * time.Second):
+		t.Fatal("sampling did not honor its deadline")
+	}
+	require.NoError(t, conn.Close())
+	require.Equal(t, int64(2), CollectSQLiteHealth(db).AccessIPRows)
+	require.Zero(t, pool.Stats().InUse)
+}
 
 func TestCollectSQLiteHealthWALAndFileSizes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "health.db")

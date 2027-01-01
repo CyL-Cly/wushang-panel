@@ -156,10 +156,7 @@ func startPeriodicWALCheckpoint(ctx context.Context, db *gorm.DB, interval time.
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if db == nil {
-					continue
-				}
-				if err := singleton.CheckpointSQLite(db, "PASSIVE"); err != nil {
+				if err := singleton.CheckpointSQLiteIfNeeded(ctx, db); err != nil && ctx.Err() == nil {
 					log.Printf("NEZHA>> Periodic WAL PASSIVE checkpoint failed: %v", err)
 				}
 			}

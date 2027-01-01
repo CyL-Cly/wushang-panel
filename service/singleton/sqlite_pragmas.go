@@ -1,12 +1,14 @@
 package singleton
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
 	"gorm.io/gorm"
@@ -15,9 +17,11 @@ import (
 const (
 	sqliteWALDriverName = "sqlite3_wushang_wal"
 
-	sqliteBusyTimeoutMS    = 10000
-	sqliteJournalSizeLimit = 67108864 // 64 MiB
-	sqliteCacheSizeKiB     = -16384   // 16 MiB per connection page cache
+	sqliteBusyTimeoutMS      = 10000
+	sqliteJournalSizeLimit   = 67108864 // 64 MiB
+	sqliteCacheSizeKiB       = -16384   // 16 MiB per connection page cache
+	sqliteCheckpointMinBytes = 2 << 20
+	sqliteCheckpointTimeout  = 2 * time.Second
 
 	// Bounded pool: WAL readers run concurrently without blocking each other, while
 	// _txlock=immediate serializes writers with busy_timeout backoff. Capping open
@@ -133,6 +137,53 @@ func applySQLitePostOpenPragmas(db *gorm.DB, path string) error {
 	return nil
 }
 
+// CheckpointSQLiteIfNeeded is the periodic maintenance path. Check the live
+// file, not the cached snapshot. PASSIVE copies frames without waiting for
+// readers or writers and leaves the allocated WAL available for reuse.
+func CheckpointSQLiteIfNeeded(ctx context.Context, db *gorm.DB) error {
+	if db == nil {
+		return nil
+	}
+	pool, err := db.DB()
+	if err != nil {
+		return err
+	}
+	m := monitorForSQLite(pool)
+	if !m.checkpoint.TryLock() {
+		return nil
+	}
+	defer m.checkpoint.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, sqliteCheckpointTimeout)
+	defer cancel()
+	conn, err := pool.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	path, err := mainSQLiteFilePath(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if path == "" || fileSizeOr(path+"-wal", 0) < sqliteCheckpointMinBytes {
+		return nil
+	}
+	return m.recordCheckpoint(conn.QueryRowContext(ctx, "PRAGMA main.wal_checkpoint(PASSIVE)"))
+}
+
+func (m *sqliteMonitor) recordCheckpoint(row *sql.Row) error {
+	var result SQLiteCheckpointHealth
+	if err := row.Scan(&result.Busy, &result.LogPages, &result.CheckpointedPages); err != nil {
+		return err
+	}
+	result.AtUnix = time.Now().Unix()
+	m.mu.Lock()
+	m.health.LastCheckpoint = result
+	m.sampledAt = time.Time{} // DB and WAL sizes may have changed, including after TRUNCATE.
+	m.mu.Unlock()
+	return nil
+}
+
 // CheckpointSQLite runs PRAGMA wal_checkpoint with the given mode.
 // Empty mode defaults to PASSIVE, which checkpoints frames without waiting on
 // concurrent readers. TRUNCATE is suitable on graceful shutdown when writers
@@ -152,7 +203,12 @@ func CheckpointSQLite(db *gorm.DB, mode string) error {
 		return fmt.Errorf("sqlite checkpoint: unsupported mode %q", mode)
 	}
 
-	if err := db.Exec("PRAGMA wal_checkpoint(" + normalized + ")").Error; err != nil {
+	pool, err := db.DB()
+	if err != nil {
+		return err
+	}
+	row := db.Raw("PRAGMA wal_checkpoint(" + normalized + ")").Row()
+	if err := monitorForSQLite(pool).recordCheckpoint(row); err != nil {
 		return fmt.Errorf("sqlite checkpoint %s: %w", normalized, err)
 	}
 	return nil

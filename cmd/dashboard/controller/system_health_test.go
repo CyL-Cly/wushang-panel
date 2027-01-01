@@ -57,7 +57,11 @@ func TestSystemHealthEndpointAuthSchemaAndSecrets(t *testing.T) {
 	sqlDB.SetMaxOpenConns(1)
 
 	singleton.Conf.JWTSecretKey = jwtSessionTestMasterKey
-	require.NoError(t, singleton.DB.AutoMigrate(&model.Server{}, &model.Device{}, &model.OpenWrtClientAlias{}))
+	require.NoError(t, singleton.DB.AutoMigrate(&model.Server{}, &model.Device{}, &model.OpenWrtClientAlias{},
+		&model.AccessIP{}, &model.OnlineSession{}, &model.OpenWrtSession{}))
+	require.NoError(t, singleton.DB.Create(&model.AccessIP{ServerID: 1, IP: "192.0.2.1", Visits: 17}).Error)
+	require.NoError(t, singleton.DB.Create(&model.OnlineSession{ServerID: 1}).Error)
+	require.NoError(t, singleton.DB.Create(&model.OpenWrtSession{ServerID: 1}).Error)
 	require.NoError(t, singleton.DB.Create(&model.Server{Common: model.Common{ID: 1}, Name: "router-a", UUID: "health-router-a"}).Error)
 	require.NoError(t, singleton.DB.Create(&model.Device{ServerID: 1, Digest: "health-digest-1"}).Error)
 
@@ -136,7 +140,7 @@ func TestSystemHealthEndpointAuthSchemaAndSecrets(t *testing.T) {
 
 	// 1. Strict auth on /api/v2/system/health.
 	wUnauth := call(http.MethodGet, "https", "/api/v2/system/health", "", nil, false)
-	require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, wUnauth.Code)
+	require.Equal(t, http.StatusUnauthorized, wUnauth.Code)
 	require.Equal(t, http.StatusForbidden, call(http.MethodGet, "https", "/api/v2/system/health", "", memberSecureCookies, false).Code)
 	require.Equal(t, http.StatusForbidden, call(http.MethodGet, "http", "/api/v2/system/health", "", memberPlainCookies, false).Code)
 
@@ -161,6 +165,10 @@ func TestSystemHealthEndpointAuthSchemaAndSecrets(t *testing.T) {
 		require.Positive(t, payload.SQLite.PageCount)
 		require.GreaterOrEqual(t, payload.SQLite.FreelistCount, int64(0))
 		require.GreaterOrEqual(t, payload.SQLite.DBBytes, int64(0))
+		require.Equal(t, int64(1), payload.SQLite.AccessIPRows)
+		require.Equal(t, int64(1), payload.SQLite.OnlineSessionRows)
+		require.Equal(t, int64(1), payload.SQLite.OpenWrtSessionRows)
+		require.Zero(t, payload.SQLite.LastCheckpoint)
 		require.Equal(t, singleton.TSDBEnabled(), payload.TSDB.Enabled)
 		require.Equal(t, singleton.TSDBWritable(), payload.TSDB.Writable)
 		require.GreaterOrEqual(t, payload.Fleet.TotalServers, int64(1))
@@ -178,7 +186,8 @@ func TestSystemHealthEndpointAuthSchemaAndSecrets(t *testing.T) {
 			keys []string
 		}{
 			{top["runtime"], []string{"goroutines", "heap_alloc_mb", "heap_sys_mb", "go_mem_limit_mb", "num_gc"}},
-			{top["sqlite"], []string{"journal_mode", "page_count", "freelist_count", "db_bytes", "wal_bytes", "shm_bytes"}},
+			{top["sqlite"], []string{"journal_mode", "page_count", "freelist_count", "db_bytes", "wal_bytes", "shm_bytes",
+				"access_ips_rows", "online_sessions_rows", "open_wrt_sessions_rows", "last_checkpoint"}},
 			{top["tsdb"], []string{"enabled", "writable"}},
 			{top["fleet"], []string{"total_servers", "online_servers", "offline_servers", "paired_devices"}},
 			{top["openwrt_ingest"], []string{"reports_ok", "reports_failed", "busy_retries", "noop_profile_skips"}},
@@ -188,6 +197,14 @@ func TestSystemHealthEndpointAuthSchemaAndSecrets(t *testing.T) {
 			for _, k := range pair.keys {
 				require.Contains(t, m, k)
 			}
+		}
+
+		var storage map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(top["sqlite"], &storage))
+		var checkpoint map[string]int64
+		require.NoError(t, json.Unmarshal(storage["last_checkpoint"], &checkpoint))
+		for _, name := range []string{"at_unix", "busy", "log_pages", "checkpointed_pages"} {
+			require.Contains(t, checkpoint, name)
 		}
 
 		require.NotEqual(t, "null", string(top["upgrade_diagnostics"]))
