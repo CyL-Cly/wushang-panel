@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
+	"gorm.io/gorm"
 
 	"github.com/CyL-Cly/wushang-panel/model"
 )
@@ -345,9 +346,12 @@ func persistOnlineSessionLastActive(id uint64, at time.Time) error {
 		return errors.New("online session database is nil")
 	}
 	at = at.UTC()
+	// 单条 UPDATE 由 SQLite 原子提交，避免在 GORM 构造 SQL 前就用 BEGIN IMMEDIATE 占写锁。
+	db := DB.Session(&gorm.Session{SkipDefaultTransaction: true})
 	return withSQLiteWriteBusyRetry(func() error {
-		return DB.Model(&model.OnlineSession{}).
+		return db.Model(&model.OnlineSession{}).
 			Where("id = ? AND ongoing = ?", id, true).
+			Where("last_active_at IS NULL OR last_active_at < ?", at).
 			UpdateColumn("last_active_at", at).Error
 	})
 }

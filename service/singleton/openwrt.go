@@ -274,16 +274,44 @@ func saveOpenWrtState(tx *gorm.DB, state, orig *model.OpenWrtState) error {
 	return tx.Save(state).Error
 }
 
-func loadOpenWrtProfile(tx *gorm.DB, serverID uint64, mac string, at int64) (*model.OpenWrtClientProfile, error) {
-	var profile model.OpenWrtClientProfile
-	res := tx.Where("server_id = ? AND mac = ?", serverID, mac).Limit(1).Find(&profile)
-	if res.Error != nil {
-		return nil, res.Error
+// 每次事务尝试独立加载。事件和快照共享刚保存的档案（含新分配的 ID）与会话状态。
+type openWrtReportTx struct {
+	tx       *gorm.DB
+	serverID uint64
+	profiles map[string]*model.OpenWrtClientProfile
+	ongoing  map[string]bool
+}
+
+// 纯游标更新和重复补传不读取设备数据。会话单独查询，不能从档案的 Online 推断。
+func (r *openWrtReportTx) loadClients() error {
+	if r.profiles != nil {
+		return nil
 	}
-	if res.RowsAffected == 0 {
-		return &model.OpenWrtClientProfile{ServerID: serverID, Mac: mac, FirstSeen: at}, nil
+	var profiles []model.OpenWrtClientProfile
+	if err := r.tx.Where("server_id = ?", r.serverID).Find(&profiles).Error; err != nil {
+		return err
 	}
-	return &profile, nil
+	var macs []string
+	if err := r.tx.Model(&model.OpenWrtSession{}).
+		Where("server_id = ? AND ongoing = 1", r.serverID).Pluck("mac", &macs).Error; err != nil {
+		return err
+	}
+	r.profiles = make(map[string]*model.OpenWrtClientProfile, len(profiles))
+	for i := range profiles {
+		r.profiles[profiles[i].Mac] = &profiles[i]
+	}
+	r.ongoing = make(map[string]bool, len(macs))
+	for _, mac := range macs {
+		r.ongoing[mac] = true
+	}
+	return nil
+}
+
+func (r *openWrtReportTx) profile(mac string, at int64) *model.OpenWrtClientProfile {
+	if r.profiles[mac] == nil {
+		r.profiles[mac] = &model.OpenWrtClientProfile{ServerID: r.serverID, Mac: mac, FirstSeen: at}
+	}
+	return r.profiles[mac]
 }
 
 func openWrtPtrEqual[T comparable](a, b *T) bool {
@@ -332,36 +360,41 @@ func saveOpenWrtProfile(tx *gorm.DB, profile, orig *model.OpenWrtClientProfile) 
 	return tx.Save(profile).Error
 }
 
-func closeOpenWrtSessions(tx *gorm.DB, serverID uint64, mac string, at int64) error {
-	return tx.Model(&model.OpenWrtSession{}).
-		Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
-		Updates(map[string]any{"ongoing": false, "ended_at": at}).Error
-}
-
-func openOpenWrtSession(tx *gorm.DB, serverID uint64, mac, boot string, seq uint64, at int64) error {
-	var open model.OpenWrtSession
-	res := tx.Where("server_id = ? AND mac = ? AND ongoing = ?", serverID, mac, true).
-		Order("started_at DESC").Limit(1).Find(&open)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected > 0 {
+func (r *openWrtReportTx) closeSessions(mac string, at int64) error {
+	if !r.ongoing[mac] {
 		return nil
 	}
-	session := model.OpenWrtSession{ServerID: serverID, Mac: mac, StartedAt: at, Ongoing: true, Boot: boot, Seq: seq}
-	return tx.Create(&session).Error
+	if err := r.tx.Model(&model.OpenWrtSession{}).
+		Where("server_id = ? AND mac = ? AND ongoing = ?", r.serverID, mac, true).
+		Updates(map[string]any{"ongoing": false, "ended_at": at}).Error; err != nil {
+		return err
+	}
+	delete(r.ongoing, mac)
+	return nil
 }
 
-func applyOpenWrtEvent(tx *gorm.DB, serverID uint64, boot string, event *pb.OpenWrtEvent) error {
+func (r *openWrtReportTx) openSession(mac, boot string, seq uint64, at int64) error {
+	if r.ongoing[mac] {
+		return nil
+	}
+	session := model.OpenWrtSession{ServerID: r.serverID, Mac: mac, StartedAt: at, Ongoing: true, Boot: boot, Seq: seq}
+	if err := r.tx.Create(&session).Error; err != nil {
+		return err
+	}
+	r.ongoing[mac] = true
+	return nil
+}
+
+func (r *openWrtReportTx) applyEvent(boot string, event *pb.OpenWrtEvent) error {
 	mac := normalizeOpenWrtMac(event.GetMac())
 	if mac == "" {
 		return nil
 	}
 	at := event.GetAt()
-	profile, err := loadOpenWrtProfile(tx, serverID, mac, at)
-	if err != nil {
+	if err := r.loadClients(); err != nil {
 		return err
 	}
+	profile := r.profile(mac, at)
 	orig := *profile
 	if value := event.GetName(); value != "" {
 		profile.Name = value
@@ -388,20 +421,23 @@ func applyOpenWrtEvent(tx *gorm.DB, serverID uint64, boot string, event *pb.Open
 		profile.Online = true
 		profile.OnlineSince = at
 		profile.LastSeen = at
-		if err := openOpenWrtSession(tx, serverID, mac, boot, event.GetSeq(), at); err != nil {
+		if err := r.openSession(mac, boot, event.GetSeq(), at); err != nil {
 			return err
 		}
 	} else {
 		profile.Online = false
 		profile.OnlineSince = 0
-		if err := closeOpenWrtSessions(tx, serverID, mac, at); err != nil {
+		if err := r.closeSessions(mac, at); err != nil {
 			return err
 		}
 	}
-	return saveOpenWrtProfile(tx, profile, &orig)
+	return saveOpenWrtProfile(r.tx, profile, &orig)
 }
 
-func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwork, at int64) error {
+func (r *openWrtReportTx) reconcileSnapshot(net *pb.OpenWrtNetwork, at int64) error {
+	if err := r.loadClients(); err != nil {
+		return err
+	}
 	seen := make(map[string]bool, len(net.GetClients()))
 	for _, client := range net.GetClients() {
 		mac := normalizeOpenWrtMac(client.GetMac())
@@ -409,10 +445,7 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 			continue
 		}
 		seen[mac] = true
-		profile, err := loadOpenWrtProfile(tx, serverID, mac, at)
-		if err != nil {
-			return err
-		}
+		profile := r.profile(mac, at)
 		orig := *profile
 		if !client.Online && profile.ID != 0 && !profile.Online && profile.LastSeen >= client.LastSeen && profile.Connection == client.Connection {
 			continue
@@ -458,35 +491,32 @@ func reconcileOpenWrtSnapshot(tx *gorm.DB, serverID uint64, net *pb.OpenWrtNetwo
 				}
 			}
 			profile.LastSeen = at
-			if err := openOpenWrtSession(tx, serverID, mac, "", 0, profile.OnlineSince); err != nil {
+			if err := r.openSession(mac, "", 0, profile.OnlineSince); err != nil {
 				return err
 			}
 		} else {
 			profile.Online = false
 			profile.OnlineSince = 0
-			if err := closeOpenWrtSessions(tx, serverID, mac, at); err != nil {
+			if err := r.closeSessions(mac, at); err != nil {
 				return err
 			}
 		}
-		if err := saveOpenWrtProfile(tx, profile, &orig); err != nil {
+		if err := saveOpenWrtProfile(r.tx, profile, &orig); err != nil {
 			return err
 		}
 	}
 	// 完整的一轮里没有出现的设备即为离线；采集失败的轮次不会走到这里。
-	var online []model.OpenWrtClientProfile
-	if err := tx.Where("server_id = ? AND online = ?", serverID, true).Find(&online).Error; err != nil {
-		return err
-	}
-	for i := range online {
-		if seen[online[i].Mac] {
+	for mac, profile := range r.profiles {
+		if !profile.Online || seen[mac] {
 			continue
 		}
-		online[i].Online = false
-		online[i].OnlineSince = 0
-		if err := closeOpenWrtSessions(tx, serverID, online[i].Mac, at); err != nil {
+		orig := *profile
+		profile.Online = false
+		profile.OnlineSince = 0
+		if err := r.closeSessions(mac, at); err != nil {
 			return err
 		}
-		if err := saveOpenWrtProfile(tx, &online[i], nil); err != nil {
+		if err := saveOpenWrtProfile(r.tx, profile, &orig); err != nil {
 			return err
 		}
 	}
@@ -609,6 +639,7 @@ func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *p
 				return err
 			}
 			stateOrig := *state
+			batch := openWrtReportTx{tx: tx, serverID: serverID}
 			if state.Boot != report.GetBoot() {
 				// 采集进程重启：序号重新计数，旧游标不再适用。
 				state.Boot = report.GetBoot()
@@ -627,7 +658,7 @@ func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *p
 					if err := tx.Create(&model.OpenWrtGap{ServerID: serverID, StartedAt: event.GapFrom, EndedAt: event.At}).Error; err != nil {
 						return err
 					}
-				} else if err := applyOpenWrtEvent(tx, serverID, state.Boot, event); err != nil {
+				} else if err := batch.applyEvent(state.Boot, event); err != nil {
 					return err
 				}
 				state.Seq = event.GetSeq()
@@ -639,7 +670,7 @@ func (s *OpenWrtStore) ApplyReport(serverID uint64, report *pb.OpenWrtReport) *p
 			}
 			ready = state.Seq >= report.Seq
 			if ready && report.GetComplete() && report.GetNetwork() != nil {
-				if err := reconcileOpenWrtSnapshot(tx, serverID, report.GetNetwork(), report.GetAt()); err != nil {
+				if err := batch.reconcileSnapshot(report.GetNetwork(), report.GetAt()); err != nil {
 					return err
 				}
 				// An empty queue (or a late first transition) is not a gap.

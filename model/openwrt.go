@@ -47,8 +47,8 @@ type OpenWrtClientProfile struct {
 type OpenWrtSession struct {
 	ID        uint64    `gorm:"primaryKey" json:"id,omitempty"`
 	CreatedAt time.Time `gorm:"<-:create" json:"created_at,omitempty"`
-	ServerID  uint64    `gorm:"index:idx_openwrt_session_open,priority:1;index:idx_openwrt_session_span,priority:1" json:"server_id"`
-	Mac       string    `gorm:"index:idx_openwrt_session_open,priority:2;index:idx_openwrt_session_span,priority:2;size:32" json:"mac"`
+	ServerID  uint64    `gorm:"index:idx_openwrt_session_open,priority:1;index:idx_openwrt_session_span,priority:1;index:idx_openwrt_ongoing,priority:1,where:ongoing = 1" json:"server_id"`
+	Mac       string    `gorm:"index:idx_openwrt_session_open,priority:2;index:idx_openwrt_session_span,priority:2;index:idx_openwrt_ongoing,priority:2;size:32" json:"mac"`
 	StartedAt int64     `gorm:"index:idx_openwrt_session_span,priority:3" json:"started_at"`
 	EndedAt   int64     `json:"ended_at"`
 	Ongoing   bool      `gorm:"index:idx_openwrt_session_open,priority:3" json:"ongoing"`

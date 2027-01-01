@@ -569,7 +569,8 @@ func TestOpenWrtComputedQualityPersistedAndSkipsNoOpWrites(t *testing.T) {
 	}
 
 	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-		return reconcileOpenWrtSnapshot(tx, 1, net, at)
+		batch := openWrtReportTx{tx: tx, serverID: 1}
+		return batch.reconcileSnapshot(net, at)
 	}))
 
 	loadByName := func(name string) model.OpenWrtClientProfile {
@@ -591,7 +592,8 @@ func TestOpenWrtComputedQualityPersistedAndSkipsNoOpWrites(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	beforeSkips := GetOpenWrtIngestStats().NoOpProfileSkips
 	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-		return reconcileOpenWrtSnapshot(tx, 1, net, at)
+		batch := openWrtReportTx{tx: tx, serverID: 1}
+		return batch.reconcileSnapshot(net, at)
 	}))
 	afterSkips := GetOpenWrtIngestStats().NoOpProfileSkips
 	require.Equal(t, uint64(5), afterSkips-beforeSkips, "5 条档案全部无变化，应全部跳过 UPDATE")
@@ -612,7 +614,8 @@ func TestOpenWrtComputedQualityPersistedAndSkipsNoOpWrites(t *testing.T) {
 	net.Clients[0].Signal = openWrtTestI32(-80)
 	net.Clients[0].LinkRate = openWrtTestU64(30_000_000)
 	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-		return reconcileOpenWrtSnapshot(tx, 1, net, at+1)
+		batch := openWrtReportTx{tx: tx, serverID: 1}
+		return batch.reconcileSnapshot(net, at+1)
 	}))
 	updated := loadByName("Asgard")
 	require.NotNil(t, updated.Quality)

@@ -319,19 +319,56 @@ func deliverSSH(db *gorm.DB, send func(uint64, string, string, ...*model.Server)
 	})
 }
 
+// One round trip and three covering index probes per idle tick. Queued work
+// must still drain when a setting has been disabled or removed.
+const sshPollSQL = `SELECT
+	EXISTS(SELECT 1 FROM ssh_settings WHERE enabled = 1),
+	EXISTS(SELECT 1 FROM ssh_logins WHERE status = 'pending' AND retry_at <= ?),
+	EXISTS(SELECT 1 FROM ssh_logins WHERE delivery IN ('queued', 'retry') AND retry_at <= ?)`
+
+type sshWork struct {
+	enabled, pending, delivery bool
+}
+
+func pollSSH(db *gorm.DB, now int64) (sshWork, error) {
+	var work sshWork
+	err := db.Raw(sshPollSQL, now, now).Row().Scan(&work.enabled, &work.pending, &work.delivery)
+	return work, err
+}
+
 func StartSSHAnalysis(dir string) {
 	if err := ensureSSHIndexes(DB); err != nil {
 		log.Printf("SSH 索引初始化失败: %v", err)
 	}
+	// Coalesce wakeups while a slow notification is in flight.
+	deliver := make(chan struct{}, 1)
 	go func() {
-		for {
-			var enabledCfg []model.SSHSetting
-			if err := DB.Where("enabled = ?", true).Limit(1).Find(&enabledCfg).Error; err != nil {
-				log.Printf("SSH 设置读取失败: %v", err)
-			} else if len(enabledCfg) > 0 {
+		for range deliver {
+			if err := deliverSSH(DB, NotificationShared.SendNotification); err != nil {
+				log.Printf("SSH 通知失败: %v", err)
+			}
+		}
+	}()
+	go func() {
+		for ; ; time.Sleep(5 * time.Second) {
+			work, err := pollSSH(DB, time.Now().Unix())
+			if err != nil {
+				log.Printf("SSH 轮询失败: %v", err)
+				continue
+			}
+			if work.delivery {
+				select {
+				case deliver <- struct{}{}:
+				default:
+				}
+			}
+			if work.enabled {
 				for _, d := range SSHRegions {
 					d.Ensure(dir)
 				}
+			}
+			if !work.pending {
+				continue
 			}
 			if err := analyzeSSH(DB, func(addr netip.Addr) (string, bool) {
 				if addr.Is4() {
@@ -341,15 +378,6 @@ func StartSSHAnalysis(dir string) {
 			}); err != nil {
 				log.Printf("SSH 分析失败: %v", err)
 			}
-			time.Sleep(5 * time.Second)
-		}
-	}()
-	go func() {
-		for {
-			if err := deliverSSH(DB, NotificationShared.SendNotification); err != nil {
-				log.Printf("SSH 通知失败: %v", err)
-			}
-			time.Sleep(5 * time.Second)
 		}
 	}()
 }

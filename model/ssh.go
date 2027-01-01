@@ -2,7 +2,7 @@ package model
 
 type SSHSetting struct {
 	ServerID    uint64 `gorm:"primaryKey;autoIncrement:false" json:"-"`
-	Enabled     bool   `json:"enabled"`
+	Enabled     bool   `gorm:"index" json:"enabled"`
 	Locations   string `json:"locations"`
 	GroupID     uint64 `json:"group_id"`
 	Revision    string `json:"-"`

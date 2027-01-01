@@ -276,14 +276,15 @@ func TestOpenWrtAliasSurvivesRouterReportsAndRestart(t *testing.T) {
 	require.Equal(t, "network", preView.DeviceCategory)
 	require.Equal(t, "dhcp-ap-host", preView.Name)
 
-	// 直接 applyOpenWrtEvent 改变 DHCP 主机名 / IP / 上下线状态。
+	// 直接应用事件改变 DHCP 主机名 / IP / 上下线状态。
 	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-		if err := applyOpenWrtEvent(tx, 1, "boot-a", &pb.OpenWrtEvent{
+		batch := openWrtReportTx{tx: tx, serverID: 1}
+		if err := batch.applyEvent("boot-a", &pb.OpenWrtEvent{
 			Seq: 4, At: 1100, Mac: strings.ToUpper(unnamedMAC), Online: true, Name: "new-dhcp-name", Ip: "192.168.1.99", Kind: "wifi",
 		}); err != nil {
 			return err
 		}
-		return applyOpenWrtEvent(tx, 1, "boot-a", &pb.OpenWrtEvent{
+		return batch.applyEvent("boot-a", &pb.OpenWrtEvent{
 			Seq: 5, At: 1110, Mac: iotMAC, Online: false, Name: "yunmi-waterpurifier-v2_miio1155117", Kind: "wifi",
 		})
 	}))
