@@ -7,10 +7,14 @@ import {
 	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import i18n from "i18next";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import "@/i18n";
 import { AccessIPs } from "@/panel/AccessIPs";
 import AccessMap from "@/panel/AccessMap";
 import { normalizeAccessRegion } from "@/panel/access-geo";
+
+vi.unmock("react-i18next");
 
 type Row = { ip: string; region: string; visits: number; last_seen: number };
 
@@ -148,7 +152,8 @@ function renderWithQuery(ui: React.ReactElement) {
 	);
 }
 
-beforeAll(() => {
+beforeAll(async () => {
+	await i18n.changeLanguage("zh-CN");
 	HTMLDialogElement.prototype.showModal = function () {
 		this.open = true;
 	};
@@ -303,6 +308,31 @@ describe("AccessIPs analytics workspace", () => {
 });
 
 describe("AccessMap drill-down into AccessIPs", () => {
+	it("keeps expanded analytics scoped to the chosen node without refetching on a view change", async () => {
+		const user = userEvent.setup();
+		const fetch = installFetchMock();
+		const list = [
+			{ id: 1, place: "hk", name: "香港节点" },
+			{ id: 2, place: "cn", name: "深圳节点" },
+		];
+		renderWithQuery(<AccessMap list={list} privileged={true} />);
+		await screen.findByLabelText("世界地图");
+		await user.selectOptions(screen.getByLabelText("按节点筛选"), "2");
+		expect(screen.getByText("暂无已定位的访问")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "查看全部节点" }));
+		await user.selectOptions(screen.getByLabelText("按节点筛选"), "1");
+		await user.click(screen.getByRole("button", { name: "来源分析" }));
+		expect(screen.getByLabelText("按节点筛选")).toHaveValue("1");
+		await screen.findByText("9,594 次");
+		const requests = fetch.mock.calls.map(([input]) => String(input));
+		expect(requests.some((url) => url.includes("/servers/1/access-ips"))).toBe(
+			true,
+		);
+		expect(requests.some((url) => url.includes("/servers/2/"))).toBe(false);
+		await user.click(screen.getByRole("button", { name: "中国" }));
+		expect(fetch).toHaveBeenCalledTimes(requests.length);
+	});
+
 	it("guards P2-06, drills province on China map click into filtered AccessIPs, and resets", async () => {
 		const user = userEvent.setup();
 		installFetchMock();
@@ -313,10 +343,12 @@ describe("AccessMap drill-down into AccessIPs", () => {
 		const { container } = renderWithQuery(
 			<AccessMap list={list} privileged={true} />,
 		);
-		await screen.findByText(/累计 .* 次/);
+		await screen.findByLabelText("世界地图");
 		await user.click(screen.getByRole("button", { name: "中国" }));
 		// Only CN flows with a province count in detail total — US stale province 999,999 excluded.
-		expect(screen.getByText("累计 738,420 次")).toBeVisible();
+		expect(
+			within(screen.getByLabelText("访问概览")).getByText("738,420"),
+		).toBeVisible();
 
 		const gd = container.querySelector(
 			'[data-region="广东"]',
@@ -352,7 +384,7 @@ describe("AccessMap drill-down into AccessIPs", () => {
 		installFetchMock();
 		const list = [{ id: 1, place: "hk", name: "香港节点" }];
 		renderWithQuery(<AccessMap list={list} privileged={true} />);
-		await screen.findByText(/累计 .* 次/);
+		await screen.findByLabelText("世界地图");
 		await user.click(screen.getByRole("button", { name: "放大地图" }));
 
 		const mapDialog = (await screen.findAllByRole("dialog")).slice(-1)[0];

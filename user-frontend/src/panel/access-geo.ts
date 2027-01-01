@@ -954,6 +954,7 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 		targets.set(code, dest);
 	}
 	let total = 0;
+	let uniqueIPs: number | null = 0;
 	for (const row of flows) {
 		const country = row.country?.toUpperCase() ?? "";
 		const from = detail
@@ -963,6 +964,9 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 			: country || undefined;
 		if (!from) continue;
 		total += row.visits;
+		// Older responses can omit this count. A partial sum would underreport it.
+		if (row.unique_ips == null) uniqueIPs = null;
+		else if (uniqueIPs !== null) uniqueIPs += row.unique_ips;
 		counts.set(from, (counts.get(from) ?? 0) + row.visits);
 		const to = locations.get(row.server_id);
 		if (!to) continue;
@@ -1016,6 +1020,7 @@ export function plot(nodes: NodeLocation[], flows: Flow[], detail: boolean) {
 	return {
 		counts,
 		total,
+		uniqueIPs,
 		peak: Math.max(1, ...counts.values()),
 		targets,
 		pins,

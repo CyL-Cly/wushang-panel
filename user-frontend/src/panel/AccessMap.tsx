@@ -1,6 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Globe2, Maximize2, RefreshCw, Search, X } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { useTranslation } from "react-i18next";
 import { AccessIPs, fetchAccessRegionPages } from "./AccessIPs";
 import {
 	type AccessRow,
@@ -51,12 +59,32 @@ type DrillRequest = {
 };
 
 const empty: Flow[] = [];
-const format = (n: number) => n.toLocaleString("zh-CN");
 const provinceCodes = new Set(provinces.map((p) => p.code));
 
+function subscribeVisibility(notify: () => void) {
+	document.addEventListener("visibilitychange", notify);
+	return () => document.removeEventListener("visibilitychange", notify);
+}
+
+const isVisible = () => !document.hidden;
+
 function AccessMap({ list, privileged }: Props) {
+	const { t, i18n } = useTranslation("translation", { keyPrefix: "accessMap" });
+	const english = i18n.resolvedLanguage !== "zh-CN";
+	const format = useMemo(
+		() => new Intl.NumberFormat(english ? "en-US" : "zh-CN").format,
+		[english],
+	);
+	function regionLabel(code: string) {
+		if (!english) return label(code);
+		return provinceCodes.has(code)
+			? t(`provinceNames.${code}`, { defaultValue: code })
+			: countryEnglishName(code);
+	}
+	const visible = useSyncExternalStore(subscribeVisibility, isVisible);
 	const queryClient = useQueryClient();
 	const [detail, setDetail] = useState(false);
+	const [nodeId, setNodeId] = useState<number | undefined>();
 	const [large, expand] = useState(false);
 	const [hint, hover] = useState("");
 	const [refreshing, setRefreshing] = useState(false);
@@ -92,7 +120,7 @@ function AccessMap({ list, privileged }: Props) {
 			noticeTimer.current = undefined;
 		}
 		setRefreshing(true);
-		setNotice("正在刷新 GeoIP 数据库…");
+		setNotice(t("refreshing"));
 		try {
 			const res = await request<{
 				status?: { state?: string };
@@ -100,30 +128,62 @@ function AccessMap({ list, privileged }: Props) {
 			}>("v1/geoip/refresh", "POST");
 			await queryClient.invalidateQueries({ queryKey: ["access-map"] });
 			const updated = res?.updated_servers ?? 0;
-			showNotice(
-				updated > 0
-					? `GeoIP 已更新（更新 ${updated} 台服务器）`
-					: "GeoIP 数据库已刷新",
-			);
+			showNotice(updated > 0 ? t("updated", { updated }) : t("refreshed"));
 		} catch (err) {
-			const message = err instanceof Error ? err.message : "未知错误";
-			showNotice(`GeoIP 刷新失败：${message}`);
+			showNotice(
+				t("refreshFailed", {
+					message: err instanceof Error ? err.message : t("unknownError"),
+				}),
+			);
 		} finally {
 			setRefreshing(false);
 		}
 	}
-	const { data, isError, isLoading } = useQuery({
+	const { data, isError, isPending, isFetching, refetch } = useQuery({
 		queryKey: ["access-map", privileged],
 		queryFn: () => request<Flow[]>("v2/access-map"),
-		enabled: privileged,
+		enabled: privileged && visible,
 		retry: false,
 		staleTime: 60000,
 		refetchInterval: 120000,
+		refetchIntervalInBackground: false,
+		refetchOnWindowFocus: false,
 		gcTime: 0,
 	});
-	const flows = privileged && Array.isArray(data) ? data : empty;
-	const map = useMemo(() => plot(list, flows, detail), [list, flows, detail]);
-	const { counts, peak, total, lines, pins, origins } = map;
+	// Both views and every node share one response and the browser's HTTP cache.
+	const allFlows = useMemo(
+		() =>
+			privileged && Array.isArray(data)
+				? data.filter((row) => row.visits > 0)
+				: empty,
+		[privileged, data],
+	);
+	const nodeOptions = useMemo(() => {
+		const names = new Map(list.map((node) => [node.id, node.name]));
+		for (const { server_id } of allFlows) {
+			if (!names.has(server_id)) names.set(server_id, `#${server_id}`);
+		}
+		return names;
+	}, [list, allFlows]);
+	const selectedId =
+		privileged && nodeId !== undefined && nodeOptions.has(nodeId)
+			? nodeId
+			: undefined;
+	const flows = useMemo(
+		() =>
+			selectedId === undefined
+				? allFlows
+				: allFlows.filter((f) => f.server_id === selectedId),
+		[allFlows, selectedId],
+	);
+	const map = useMemo(() => {
+		const nodes =
+			selectedId === undefined
+				? list
+				: list.filter((node) => node.id === selectedId);
+		return plot(nodes, flows, detail);
+	}, [list, flows, detail, selectedId]);
+	const { counts, peak, total, uniqueIPs, lines, pins, origins } = map;
 	const originRanking = useMemo(
 		() => mergeFlowsByOrigin(flows, detail),
 		[flows, detail],
@@ -136,15 +196,20 @@ function AccessMap({ list, privileged }: Props) {
 	}, [map]);
 
 	const insightServerIds = useMemo(() => {
-		const ids = new Set<number>();
-		for (const f of flows) ids.add(f.server_id);
-		for (const n of list) ids.add(n.id);
-		return [...ids].slice(0, 30);
-	}, [flows, list]);
+		if (selectedId !== undefined) return [selectedId];
+		// Prefer active nodes within the existing cap and keep the key stable across polls.
+		const ids = [...nodeOptions.keys()].sort((a, b) => a - b);
+		if (ids.length <= 30) return ids;
+		const active = new Set(flows.map((flow) => flow.server_id));
+		return ids
+			.filter((id) => active.has(id))
+			.concat(ids.filter((id) => !active.has(id)))
+			.slice(0, 30);
+	}, [selectedId, nodeOptions, flows]);
 
 	const insights = useQuery({
 		queryKey: ["access-map-insights", insightServerIds.join(",")],
-		enabled: privileged && large,
+		enabled: privileged && visible && large && insightServerIds.length > 0,
 		staleTime: 60000,
 		gcTime: 0,
 		retry: false,
@@ -224,7 +289,7 @@ function AccessMap({ list, privileged }: Props) {
 				: list.map((n) => n.id);
 		return ids.map((id) => ({
 			id,
-			name: list.find((n) => n.id === id)?.name ?? `服务器 #${id}`,
+			name: nodeOptions.get(id) ?? `#${id}`,
 		}));
 	}
 
@@ -262,7 +327,7 @@ function AccessMap({ list, privileged }: Props) {
 				key: `p:${code}`,
 				country: "CN",
 				province: code,
-				label: code,
+				label: regionLabel(code),
 			});
 			return;
 		}
@@ -270,7 +335,7 @@ function AccessMap({ list, privileged }: Props) {
 			openDrillFromOrigin({
 				key: `c:${code}`,
 				country: code,
-				label: label(code),
+				label: regionLabel(code),
 			});
 		}
 	}
@@ -281,9 +346,20 @@ function AccessMap({ list, privileged }: Props) {
 		return !detail && activeOrigin.country === code;
 	}
 
-	function change(value: boolean) {
+	function resetSelection() {
 		hover("");
+		setActiveOrigin(null);
+		setActiveISP("");
+		setActiveKind("");
+	}
+	function change(value: boolean) {
+		if (value === detail) return;
+		resetSelection();
 		setDetail(value);
+	}
+	function selectNode(id?: number) {
+		resetSelection();
+		setNodeId(id);
 	}
 	function toggle(value: boolean) {
 		hover("");
@@ -291,38 +367,47 @@ function AccessMap({ list, privileged }: Props) {
 	}
 	function describe(code: string) {
 		return (
-			label(code) + (privileged ? ` · ${format(counts.get(code) ?? 0)} 次` : "")
+			regionLabel(code) +
+			(privileged
+				? ` · ${t("visitCount", { visits: format(counts.get(code) ?? 0) })}`
+				: "")
 		);
 	}
-	const status = !privileged
-		? "服务器分布"
-		: isLoading
-			? "正在读取…"
-			: isError
-				? "统计暂不可用"
-				: total
-					? `累计 ${format(total)} 次`
-					: detail
-						? "暂无省级访问数据"
-						: "暂无已定位访问";
-	const title = privileged ? "服务器 web 访问量汇总图" : "服务器地图";
+	const loading = privileged && isPending;
+	const failed = privileged && isError && data === undefined;
+	const title = privileged ? t("title") : t("servers");
 	const maxBucketVisits = regionBuckets[0]?.visits || 1;
+	const top = originRanking[0];
+	const ipHint = uniqueIPs === null ? t("ipsUnavailable") : t("ipsByNode");
+	const retry = (
+		<button
+			type="button"
+			className="flow-retry"
+			disabled={!visible || isFetching}
+			onClick={() => void refetch({ cancelRefetch: false })}
+		>
+			<RefreshCw size={13} aria-hidden="true" />
+			{t("retry")}
+		</button>
+	);
 
+	const hasMap = !privileged || (!loading && !failed && total > 0);
+	const areas = !hasMap ? [] : detail ? provinces : world;
 	const mapBody = (
 		<>
 			<svg
 				viewBox="0 0 800 400"
 				className="flow-chart"
-				aria-label={detail ? "中国省级地图" : "世界地图"}
+				aria-label={detail ? t("chinaMap") : t("worldMap")}
 				onPointerLeave={() => hover("")}
 			>
 				<g className="flow-land">
-					{(detail ? provinces : world).map(({ code, d }, index) => {
+					{areas.map(({ code, d }, index) => {
 						const drillChina = !detail && code === "CN";
 						const clickable =
 							drillChina ||
-							(detail && provinceCodes.has(code)) ||
-							(!detail && Boolean(code) && code !== "CN");
+							(privileged &&
+								(detail ? provinceCodes.has(code) : Boolean(code)));
 						const selected = code ? isPathSelected(code) : false;
 						return (
 							<path
@@ -352,8 +437,8 @@ function AccessMap({ list, privileged }: Props) {
 								aria-label={
 									clickable
 										? drillChina
-											? "查看中国省级地图"
-											: `${label(code)}访问来源明细`
+											? t("openChina")
+											: t("openRegion", { region: regionLabel(code) })
 										: undefined
 								}
 								data-region={code}
@@ -404,13 +489,15 @@ function AccessMap({ list, privileged }: Props) {
 					if (!target) return null;
 					const isExternal = detail && map.externalPins.has(iso);
 					const tip =
-						label(iso) +
+						regionLabel(iso) +
 						" · " +
 						target.servers.slice(0, 2).join("、") +
 						(target.servers.length > 2
-							? ` 等 ${target.servers.length} 台`
+							? t("serverCount", { count: target.servers.length })
 							: "") +
-						(privileged ? ` · ${format(target.visits)} 次` : "");
+						(privileged
+							? ` · ${t("visitCount", { visits: format(target.visits) })}`
+							: "");
 					return (
 						<g
 							key={iso}
@@ -436,7 +523,7 @@ function AccessMap({ list, privileged }: Props) {
 							/>
 							{isExternal && (
 								<text x="16" y="6" className="flow-ext-label">
-									{label(iso)}
+									{regionLabel(iso)}
 								</text>
 							)}
 						</g>
@@ -445,17 +532,18 @@ function AccessMap({ list, privileged }: Props) {
 				{detail && (
 					<g className="flow-ranking">
 						<text x="25" y="62">
-							{privileged ? "访问来源" : "服务器地区"}
+							{privileged ? t("sources") : t("serverRegions")}
 						</text>
 						{(privileged ? [...counts] : nodeRanking)
 							.sort((a, b) => b[1] - a[1])
 							.slice(0, 5)
 							.map(([name, n], i) => (
 								<g key={name} transform={`translate(25,${110 + i * 49})`}>
-									<text>{label(name)}</text>
+									<text>{regionLabel(name)}</text>
 									<text className="flow-number" y="22">
-										{format(n)}
-										{privileged ? " 次" : " 台"}
+										{privileged
+											? t("visitCount", { visits: format(n) })
+											: t("nodeCount", { nodes: format(n) })}
 									</text>
 								</g>
 							))}
@@ -467,7 +555,7 @@ function AccessMap({ list, privileged }: Props) {
 					<button
 						type="button"
 						aria-pressed="true"
-						title="打开该地区的访问 IP 明细"
+						title={t("openRegion", { region: activeOrigin.label })}
 						onClick={() => openDrillFromOrigin(activeOrigin)}
 					>
 						{activeOrigin.label}
@@ -475,12 +563,8 @@ function AccessMap({ list, privileged }: Props) {
 					<button
 						type="button"
 						className="flow-inline-clear"
-						aria-label="清除地图地区筛选"
-						onClick={() => {
-							setActiveOrigin(null);
-							setActiveISP("");
-							setActiveKind("");
-						}}
+						aria-label={t("clearRegion")}
+						onClick={resetSelection}
 					>
 						<X size={12} />
 					</button>
@@ -489,58 +573,108 @@ function AccessMap({ list, privileged }: Props) {
 		</>
 	);
 
+	const mapPane = (
+		<div className="flow-map-pane" aria-busy={loading}>
+			{loading ? (
+				<div className="flow-state flow-loading" role="status">
+					<Globe2 className="flow-loading-icon" size={34} aria-hidden="true" />
+					{t("loading")}
+				</div>
+			) : failed ? (
+				<div className="flow-state" role="alert">
+					{t("failed")}
+					{retry}
+				</div>
+			) : privileged && !total ? (
+				<div className="flow-state" role="status">
+					{detail ? t("emptyChina") : t("emptyWorld")}
+					{detail ? (
+						<button
+							type="button"
+							className="flow-retry"
+							onClick={() => change(false)}
+						>
+							{t("showWorld")}
+						</button>
+					) : (
+						selectedId !== undefined && (
+							<button
+								type="button"
+								className="flow-retry"
+								onClick={() => selectNode()}
+							>
+								{t("showAll")}
+							</button>
+						)
+					)}
+				</div>
+			) : (
+				mapBody
+			)}
+		</div>
+	);
+
 	const insightsPanel = (
-		<section className="flow-insights" aria-label="访问来源分析面板">
+		<section className="flow-insights" aria-label={t("analysisPanel")}>
 			{!privileged ? (
 				<div className="flow-insight-block">
 					<div className="flow-insight-head">
-						<strong>服务器地区</strong>
-						<small>共 {list.length} 台</small>
+						<strong>{t("serverRegions")}</strong>
+						<small>{t("nodeCount", { nodes: format(list.length) })}</small>
 					</div>
 					<div className="flow-rank-list">
 						{nodeRanking.slice(0, 8).map(([code, n], i) => (
 							<div key={code} className="flow-rank-static">
 								<span>
-									{i + 1}. {label(code)}
+									{i + 1}. {regionLabel(code)}
 								</span>
-								<b>{n} 台</b>
+								<b>{t("nodeCount", { nodes: format(n) })}</b>
 							</div>
 						))}
 					</div>
 				</div>
 			) : (
 				<>
+					{insights.isError && (
+						<div role="alert" className="flow-warning">
+							{t("analysisFailed")}
+							<button
+								type="button"
+								className="flow-retry"
+								disabled={!visible || insights.isFetching}
+								onClick={() => void insights.refetch({ cancelRefetch: false })}
+							>
+								{t("retry")}
+							</button>
+						</div>
+					)}
 					{activeOrigin && (
-						<section className="flow-active-chips" aria-label="当前地图筛选">
+						<section className="flow-active-chips" aria-label={t("filters")}>
 							<button
 								type="button"
 								className="flow-filter-chip"
 								aria-pressed="true"
 								onClick={() => openDrillFromOrigin(activeOrigin)}
 							>
-								地区：{activeOrigin.label}
+								{t("region", { region: activeOrigin.label })}
 							</button>
 							<button
 								type="button"
 								className="flow-chip-reset"
-								aria-label="重置地图筛选"
-								onClick={() => {
-									setActiveOrigin(null);
-									setActiveISP("");
-									setActiveKind("");
-								}}
+								aria-label={t("resetFilters")}
+								onClick={resetSelection}
 							>
 								<X size={12} />
-								重置
+								{t("reset")}
 							</button>
 						</section>
 					)}
 
 					<div className="flow-insight-block">
 						<div className="flow-insight-head">
-							<strong>非地理流量摘要</strong>
+							<strong>{t("unlocated")}</strong>
 							<small>
-								{insights.isFetching ? "汇总中…" : "点击筛选对应 IP"}
+								{insights.isFetching ? t("analyzing") : t("filterIps")}
 							</small>
 						</div>
 						<div className="flow-summary-chips">
@@ -559,8 +693,12 @@ function AccessMap({ list, privileged }: Props) {
 									});
 								}}
 							>
-								<span>内网 / 本机</span>
-								<b>{format(insightSummary.private.visits)} 次</b>
+								<span>{t("private")}</span>
+								<b>
+									{t("visitCount", {
+										visits: format(insightSummary.private.visits),
+									})}
+								</b>
 								<small>{insightSummary.private.ips.toLocaleString()} IP</small>
 							</button>
 							<button
@@ -578,8 +716,12 @@ function AccessMap({ list, privileged }: Props) {
 									});
 								}}
 							>
-								<span>查询失败</span>
-								<b>{format(insightSummary.failed.visits)} 次</b>
+								<span>{t("lookupFailed")}</span>
+								<b>
+									{t("visitCount", {
+										visits: format(insightSummary.failed.visits),
+									})}
+								</b>
 								<small>{insightSummary.failed.ips.toLocaleString()} IP</small>
 							</button>
 							<button
@@ -596,8 +738,12 @@ function AccessMap({ list, privileged }: Props) {
 									});
 								}}
 							>
-								<span>待查询</span>
-								<b>{format(insights.data?.pending ?? 0)} 个</b>
+								<span>{t("pending")}</span>
+								<b>
+									{t("pendingCount", {
+										ips: format(insights.data?.pending ?? 0),
+									})}
+								</b>
 							</button>
 						</div>
 					</div>
@@ -605,9 +751,9 @@ function AccessMap({ list, privileged }: Props) {
 					<div className="flow-insight-block">
 						<div className="flow-insight-head">
 							<strong>
-								{detail ? "省份排名（跨服务器合并）" : "国家 / 地区排名"}
+								{detail ? t("provinceRanking") : t("countryRanking")}
 							</strong>
-							<small>点击联动 IP 明细</small>
+							<small>{t("showIps")}</small>
 						</div>
 						{originRanking.length ? (
 							<div className="flow-rank-list">
@@ -627,13 +773,13 @@ function AccessMap({ list, privileged }: Props) {
 													key: itemKey,
 													country: item.country,
 													...(item.province ? { province: item.province } : {}),
-													label: item.label,
+													label: regionLabel(item.code),
 												})
 											}
 										>
 											<span className="flow-rank-no">{i + 1}</span>
 											<span className="flow-rank-body">
-												<span>{item.label}</span>
+												<span>{regionLabel(item.code)}</span>
 												<span className="flow-rank-bar" aria-hidden="true">
 													<i
 														style={{
@@ -645,7 +791,7 @@ function AccessMap({ list, privileged }: Props) {
 											<span className="flow-rank-num">
 												<b>{format(item.visits)}</b>
 												<small>
-													{item.ips ? `${format(item.ips)} IP` : "次"}
+													{item.ips ? `${format(item.ips)} IP` : t("unit")}
 												</small>
 											</span>
 										</button>
@@ -653,14 +799,14 @@ function AccessMap({ list, privileged }: Props) {
 								})}
 							</div>
 						) : (
-							<p className="flow-empty-note">暂无已定位来源排名</p>
+							<p className="flow-empty-note">{t("noRanking")}</p>
 						)}
 					</div>
 
 					<div className="flow-insight-block">
 						<div className="flow-insight-head">
-							<strong>ISP / 运营商</strong>
-							<small>点击筛选运营商</small>
+							<strong>{t("providers")}</strong>
+							<small>{t("filterProvider")}</small>
 						</div>
 						{ispStats.length ? (
 							<div className="flow-isp-list">
@@ -696,22 +842,22 @@ function AccessMap({ list, privileged }: Props) {
 											/>
 										</span>
 										<small className="flow-isp-visits">
-											{format(s.visits)} 次
+											{t("visitCount", { visits: format(s.visits) })}
 										</small>
 									</button>
 								))}
 							</div>
 						) : (
 							<p className="flow-empty-note">
-								{insights.isFetching ? "正在读取运营商分布…" : "暂无运营商样本"}
+								{insights.isFetching ? t("analyzing") : t("noProviders")}
 							</p>
 						)}
 					</div>
 
 					<div className="flow-insight-block">
 						<div className="flow-insight-head">
-							<strong>地区分桶（规范化合并）</strong>
-							<small>同名地区已合并</small>
+							<strong>{t("buckets")}</strong>
+							<small>{t("mergedRegions")}</small>
 						</div>
 						{regionBuckets.length ? (
 							<div className="flow-bucket-list">
@@ -721,7 +867,7 @@ function AccessMap({ list, privileged }: Props) {
 										key={b.key}
 										className="flow-bucket-row"
 										aria-pressed={drill?.initialBucket === b.key}
-										title={`${b.key} · ${format(b.visits)} 次 · ${b.ips} 个 IP`}
+										title={`${b.key} · ${t("visitCount", { visits: format(b.visits) })} · ${b.ips} IP`}
 										onClick={() => {
 											const servers = serverChoicesFor(
 												b.provinceCode
@@ -761,13 +907,32 @@ function AccessMap({ list, privileged }: Props) {
 							</div>
 						) : (
 							<p className="flow-empty-note">
-								{insights.isFetching ? "正在合并地区分桶…" : "暂无地区分桶数据"}
+								{insights.isFetching ? t("analyzing") : t("noBuckets")}
 							</p>
 						)}
 					</div>
 				</>
 			)}
 		</section>
+	);
+
+	const nodeFilter = privileged && nodeOptions.size > 0 && (
+		<select
+			className="flow-node"
+			aria-label={t("filter")}
+			value={selectedId ?? ""}
+			title={selectedId === undefined ? t("all") : nodeOptions.get(selectedId)}
+			onChange={(event) =>
+				selectNode(event.target.value ? Number(event.target.value) : undefined)
+			}
+		>
+			<option value="">{t("all")}</option>
+			{[...nodeOptions].map(([id, name]) => (
+				<option key={id} value={id}>
+					{name}
+				</option>
+			))}
+		</select>
 	);
 
 	const content = (
@@ -777,8 +942,8 @@ function AccessMap({ list, privileged }: Props) {
 					<Globe2 />
 					{title}
 				</h3>
-				<div className="flow-tabs">
-					{["世界", "中国"].map((item, i) => (
+				<fieldset className="flow-tabs" aria-label={t("view")}>
+					{[t("world"), t("china")].map((item, i) => (
 						<button
 							type="button"
 							key={item}
@@ -788,26 +953,27 @@ function AccessMap({ list, privileged }: Props) {
 							{item}
 						</button>
 					))}
-				</div>
+				</fieldset>
+				{large && nodeFilter}
 				{privileged && !large && (
 					<button
 						type="button"
 						className="flow-analytics-btn"
-						aria-label="来源分析"
-						title="查看合并排名、运营商与 IP 分析"
+						aria-label={t("analysis")}
+						title={t("analysis")}
 						onClick={() => toggle(true)}
 					>
 						<Search size={13} />
-						<span>分析</span>
+						<span>{t("analyze")}</span>
 					</button>
 				)}
 				{privileged && (
 					<button
 						type="button"
 						className="flow-refresh"
-						aria-label="刷新 GeoIP 数据库"
-						title="刷新 GeoIP 数据库"
-						disabled={refreshing}
+						aria-label={t("refresh")}
+						title={t("refresh")}
+						disabled={refreshing || !visible}
 						onClick={refreshGeoIP}
 					>
 						<RefreshCw
@@ -820,54 +986,92 @@ function AccessMap({ list, privileged }: Props) {
 					<button
 						type="button"
 						className="flow-expand"
-						aria-label="放大地图"
+						aria-label={t("expand")}
+						title={t("expand")}
 						onClick={() => toggle(true)}
 					>
 						<Maximize2 size={15} />
 					</button>
 				)}
 			</div>
+			{privileged && !failed && (
+				<dl
+					className="flow-metrics"
+					aria-label={t("summary")}
+					aria-busy={loading}
+				>
+					<div>
+						<dt>{t("visits")}</dt>
+						<dd>{!loading && format(total)}</dd>
+					</div>
+					<div title={ipHint}>
+						<dt>{t("ips")}</dt>
+						<dd aria-description={ipHint}>
+							{!loading && (uniqueIPs === null ? "—" : format(uniqueIPs))}
+						</dd>
+					</div>
+					<div>
+						<dt>{detail ? t("provinces") : t("countries")}</dt>
+						<dd>{!loading && format(originRanking.length)}</dd>
+					</div>
+					<div>
+						<dt>{t("top")}</dt>
+						<dd
+							title={
+								top &&
+								`${regionLabel(top.code)} · ${t("visitCount", { visits: format(top.visits) })}`
+							}
+						>
+							{!loading && (top ? regionLabel(top.code) : "—")}
+						</dd>
+					</div>
+				</dl>
+			)}
 			{large ? (
 				<div className="flow-expanded-layout">
-					<div className="flow-map-pane">{mapBody}</div>
+					{mapPane}
 					{insightsPanel}
 				</div>
 			) : (
-				mapBody
+				mapPane
 			)}
 			<div className="flow-foot">
-				<span title={hint || notice || status}>{hint || notice || status}</span>
-				{!hint && !notice && (
-					<>
-						<span className="flow-key" title="服务器按国家或地区示意">
-							<i />
-							服务器
-						</span>
-						{privileged && (
-							<span
-								className="flow-scale"
-								role="img"
-								aria-label="访问量从低到高"
-							>
-								低
-								{colors.map((color) => (
-									<b key={color} style={{ background: color }} />
-								))}
-								高
+				{!large && nodeFilter}
+				{privileged && isError && !failed ? (
+					<span role="alert" className="flow-warning">
+						{t("stale")}
+						{retry}
+					</span>
+				) : hint || notice ? (
+					<span className="flow-message" title={hint || notice}>
+						{hint || notice}
+					</span>
+				) : (
+					hasMap && (
+						<>
+							<span className="flow-key" title={t("locationNote")}>
+								<i />
+								{t("server")}
 							</span>
-						)}
-					</>
+							{privileged && (
+								<span className="flow-scale" role="img" aria-label={t("scale")}>
+									{t("low")}
+									{colors.map((color) => (
+										<b key={color} style={{ background: color }} />
+									))}
+									{t("high")}
+								</span>
+							)}
+						</>
+					)
 				)}
 			</div>
 			{large && (
 				<p className="flow-note">
-					服务器位置按国家或地区示意。
-					{privileged &&
-						"颜色表示已定位的累计访问次数，流线指向服务器，不代表实时请求。点击省份或国家可联动筛选访问 IP。"}
-					{detail &&
-						privileged &&
-						"仅统计可定位到省级的访问，国内及港澳台服务器按省份标示在地图上，境外服务器有国内访问时显示在右侧。"}
-					{!detail && "点击中国查看省级地图。"}
+					{t("locationNote")} {privileged && t("mapNote")}{" "}
+					{detail && privileged && t("provinceNote")}{" "}
+					{!detail && t("worldNote")}{" "}
+					{privileged && selectedId === undefined && t("ipsByNode")}
 				</p>
 			)}
 		</div>
