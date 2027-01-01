@@ -42,6 +42,7 @@ const SettingsPage = lazy(() => import("./routes/settings"))
 const WAFPage = lazy(() => import("./routes/waf"))
 const TaskManager = lazy(() => import("./routes/task-manager"))
 const OpenWrtPage = lazy(() => import("./routes/openwrt"))
+const AccessIpsPage = lazy(() => import("./routes/access-ips"))
 
 function PageFallback() {
     return (
@@ -122,6 +123,10 @@ const router = createBrowserRouter([
             {
                 path: "/dashboard/server/:id/openwrt",
                 element: <OpenWrtPage />,
+            },
+            {
+                path: "/dashboard/server/:id/access-ips",
+                element: <AccessIpsPage />,
             },
             {
                 path: "/dashboard/server/:id/task-manager",

@@ -212,7 +212,9 @@ export function Shell() {
         icon: LayoutGrid,
         match: [
             "/dashboard/servers",
-            ...(/^\/dashboard\/server\/\d+\/openwrt\/?$/.test(location.pathname) ? [location.pathname] : []),
+            ...(/^\/dashboard\/server\/\d+\/(?:openwrt|access-ips)\/?$/.test(location.pathname)
+                ? [location.pathname]
+                : []),
         ],
         ...serverCountCue,
     }

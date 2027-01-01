@@ -216,6 +216,9 @@ export default function ServerPage() {
                     >
                         <>
                             <ServerCard mutate={mutate} data={s} />
+                            <a className="link" href={`/dashboard/server/${s.id}/access-ips`}>
+                                访问 IP
+                            </a>
                             <a
                                 className="link"
                                 href={`/dashboard/server/${s.id}/task-manager`}

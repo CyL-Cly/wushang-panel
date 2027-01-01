@@ -100,6 +100,13 @@ afterEach(() => {
     cleanup()
 })
 
+test("links each node to its own access IP list", () => {
+    render(<ServerPage />)
+    expect(screen.getAllByRole("link", { name: "访问 IP" }).map((link) => link.getAttribute("href"))).toEqual(
+        mockServers.map(({ id }) => `/dashboard/server/${id}/access-ips`),
+    )
+})
+
 test("links only OpenWrt routers to their client lists, including Linux hosts reporting OpenWrt", () => {
     mockServers[2].host.platform_version = "OpenWrt 24.10"
     render(<ServerPage />)
