@@ -2,16 +2,22 @@ package controller
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/geoip"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 	"github.com/gin-gonic/gin"
+	"github.com/goccy/go-json"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
+	"gorm.io/gorm"
 )
 
 // Only expose normalized geographic labels, never free-form Agent data, IPs or ISPs.
@@ -45,16 +51,27 @@ var countries = func() map[string]string {
 	return names
 }()
 
+// Only names with the same first rune can match. Keep all aliases, including
+// shorter prefixes such as Niger that also match the start of Nigeria.
+var countryPrefixes = func() map[rune][]string {
+	prefixes := make(map[rune][]string)
+	for name := range countries {
+		first, _ := utf8.DecodeRuneInString(name)
+		prefixes[first] = append(prefixes[first], name)
+	}
+	return prefixes
+}()
+
 func accessLocation(region string) (string, string) {
 	text := strings.ToLower(geoip.NormalizeAccessRegion(region))
-	// Longest prefix first (e.g. 尼日尔 and 尼日利亚). AA1 sometimes joins
-	// country and province, whereas offline records use spaces.
-	var name, code string
-	for candidate, iso := range countries {
+	first, _ := utf8.DecodeRuneInString(text)
+	var name string
+	for _, candidate := range countryPrefixes[first] {
 		if len(candidate) > len(name) && strings.HasPrefix(text, candidate) {
-			name, code = candidate, iso
+			name = candidate
 		}
 	}
+	code := countries[name]
 	switch code {
 	case "HK":
 		return "CN", "香港"
@@ -73,13 +90,61 @@ func accessLocation(region string) (string, string) {
 	return code, ""
 }
 
+const accessMapCacheTTL = 2 * time.Second
+
+type accessMapEntry struct {
+	db        *gorm.DB
+	body      []byte
+	etag      string
+	expiresAt time.Time
+}
+
+// registerV2 checks HTTPS and admin access before this handler. All admins
+// see the same all-server aggregate within a database.
+var accessMapResponseCache struct {
+	sync.Mutex
+	entry *accessMapEntry
+}
+
+func clearAccessMapResponseCache() {
+	accessMapResponseCache.Lock()
+	accessMapResponseCache.entry = nil
+	accessMapResponseCache.Unlock()
+}
+
 func accessMap(c *gin.Context) {
-	rows, err := singleton.DB.WithContext(c.Request.Context()).Model(&model.AccessIP{}).
-		Select("server_id, region, sum(visits), count(distinct ip)").Where("region <> ''").
-		Group("server_id, region").Rows()
+	entry, err := loadAccessMap(c.Request.Context(), singleton.DB)
 	if err != nil {
 		c.Status(http.StatusInternalServerError)
 		return
+	}
+	writeETagBodyWithTag(c, entry.body, entry.etag, "private, no-cache")
+}
+
+func loadAccessMap(ctx context.Context, db *gorm.DB) (*accessMapEntry, error) {
+	// Serialize misses and invalidation so an in-flight read cannot republish
+	// a stale snapshot after a committed write clears it.
+	accessMapResponseCache.Lock()
+	defer accessMapResponseCache.Unlock()
+	if entry := accessMapResponseCache.entry; entry != nil && entry.db == db && time.Now().Before(entry.expiresAt) {
+		return entry, nil
+	}
+	body, err := buildAccessMap(db.WithContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	entry := &accessMapEntry{db: db, body: body, etag: weakETag(body), expiresAt: time.Now().Add(accessMapCacheTTL)}
+	accessMapResponseCache.entry = entry
+	return entry, nil
+}
+
+func buildAccessMap(db *gorm.DB) ([]byte, error) {
+	// The (server_id, ip) primary key already makes each IP unique per group.
+	rows, err := db.Model(&model.AccessIP{}).
+		Select("server_id, region, sum(visits), count(ip)").Where("region <> ''").
+		Group("server_id, region").Rows()
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	totals := map[accessOrigin]accessFlow{}
@@ -88,8 +153,7 @@ func accessMap(c *gin.Context) {
 		var region string
 		var visits, uniqueIPs int64
 		if err = rows.Scan(&origin.ServerID, &region, &visits, &uniqueIPs); err != nil {
-			c.Status(http.StatusInternalServerError)
-			return
+			return nil, err
 		}
 		normalized, kind := geoip.NormalizeAccessRegionWithKind(region)
 		if kind == geoip.RegionKindPrivate || kind == geoip.RegionKindFailed {
@@ -104,9 +168,8 @@ func accessMap(c *gin.Context) {
 			totals[origin] = flow
 		}
 	}
-	if rows.Err() != nil {
-		c.Status(http.StatusInternalServerError)
-		return
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	data := make([]accessFlow, 0, len(totals))
 	for _, flow := range totals {
@@ -118,5 +181,5 @@ func accessMap(c *gin.Context) {
 		}
 		return strings.Compare(a.Country+a.Province, b.Country+b.Province)
 	})
-	c.JSON(200, gin.H{"data": data})
+	return json.Marshal(gin.H{"data": data})
 }

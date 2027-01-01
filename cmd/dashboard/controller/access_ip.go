@@ -97,7 +97,7 @@ func persistAccess(db *gorm.DB, id uint64, r *pb.AccessReport) error {
 		}
 		rows = append(rows, model.AccessIP{ServerID: id, IP: addr.Unmap().String(), Visits: item.Visits, Region: item.Region, FirstSeen: item.FirstSeen, LastSeen: item.LastSeen})
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&model.AccessSetting{}).Where("server_id=? AND enabled=? AND revision=?", id, true, r.Revision).Updates(map[string]any{"effective_offline": r.Offline, "forced": r.Forced, "database": r.Database, "processed": r.Processed, "warning": r.Warning})
 		if result.Error != nil {
 			return result.Error
@@ -118,6 +118,10 @@ func persistAccess(db *gorm.DB, id uint64, r *pb.AccessReport) error {
 			}),
 		}).CreateInBatches(&rows, 100).Error
 	})
+	if err == nil && len(rows) != 0 {
+		clearAccessMapResponseCache()
+	}
+	return err
 }
 func accessNode(c *gin.Context) uint64 {
 	c.Header("Cache-Control", "no-store")

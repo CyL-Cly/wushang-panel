@@ -179,6 +179,7 @@ func batchDeleteServer(c *gin.Context) (any, error) {
 	if err != nil {
 		return nil, newGormError("%v", err)
 	}
+	clearAccessMapResponseCache()
 
 	singleton.AlertsLock.Lock()
 	for _, sid := range servers {

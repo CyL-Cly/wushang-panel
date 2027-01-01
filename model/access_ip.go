@@ -1,10 +1,10 @@
 package model
 
 type AccessIP struct {
-	ServerID  uint64 `gorm:"primaryKey;autoIncrement:false;index:idx_access_visits,priority:1" json:"-"`
-	IP        string `gorm:"primaryKey" json:"ip"`
-	Visits    int64  `gorm:"index:idx_access_visits,priority:2" json:"visits"`
-	Region    string `json:"region"`
+	ServerID  uint64 `gorm:"primaryKey;autoIncrement:false;index:idx_access_visits,priority:1;index:idx_access_map,priority:1,where:region <> ''" json:"-"`
+	IP        string `gorm:"primaryKey;index:idx_access_map,priority:3" json:"ip"`
+	Visits    int64  `gorm:"index:idx_access_visits,priority:2;index:idx_access_map,priority:4" json:"visits"`
+	Region    string `gorm:"index:idx_access_map,priority:2" json:"region"`
 	FirstSeen int64  `json:"first_seen"`
 	LastSeen  int64  `json:"last_seen"`
 }

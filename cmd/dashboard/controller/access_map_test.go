@@ -5,14 +5,101 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/pkg/geoip"
+	pb "github.com/CyL-Cly/wushang-panel/protocol"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
+
+func getAccessMap(r *gin.Engine, etag string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "https://localhost/api/v2/access-map", nil)
+	req.Header.Set("If-None-Match", etag)
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func TestAccessMapIndexMigration(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	db := singleton.DB
+	ip := &model.AccessIP{ServerID: 1, IP: "192.0.2.1", Visits: 1, Region: "日本"}
+	require.NoError(t, db.AutoMigrate(ip))
+	// Recreate the old populated schema, then simulate two dashboard starts.
+	require.NoError(t, db.Migrator().DropIndex(ip, "idx_access_map"))
+	require.NoError(t, db.Create(ip).Error)
+	for range 2 {
+		require.NoError(t, db.AutoMigrate(ip))
+		require.True(t, db.Migrator().HasIndex(ip, "idx_access_visits"))
+		require.True(t, db.Migrator().HasIndex(ip, "idx_access_map"))
+	}
+	var columns []string
+	require.NoError(t, db.Raw("SELECT name FROM pragma_index_info('idx_access_map') ORDER BY seqno").Scan(&columns).Error)
+	require.Equal(t, []string{"server_id", "region", "ip", "visits"}, columns)
+	var saved model.AccessIP
+	require.NoError(t, db.First(&saved).Error)
+	require.Equal(t, *ip, saved)
+}
+
+func TestAccessMap25K(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	db := singleton.DB
+	require.NoError(t, db.AutoMigrate(&model.AccessIP{}))
+	regions := []string{"广东省深圳市", "中国 山东省", "United States Oregon", "日本 东京都", "尼日利亚"}
+	rows := make([]model.AccessIP, 0, 25000)
+	for server := uint64(1); server <= 5; server++ {
+		for i := 0; i < 5000; i++ {
+			rows = append(rows, model.AccessIP{
+				ServerID: server, IP: "10.0." + strconv.Itoa(i/256) + "." + strconv.Itoa(i%256),
+				Region: regions[i%len(regions)] + " ISP" + strconv.Itoa(i%97), Visits: 82,
+			})
+		}
+	}
+	require.NoError(t, db.CreateInBatches(rows, 100).Error)
+
+	// Explain the actual aggregate issued by the handler.
+	var queries []string
+	require.NoError(t, db.Callback().Row().After("gorm:row").Register("test:access-map", func(tx *gorm.DB) {
+		queries = append(queries, tx.Statement.SQL.String())
+	}))
+	r := gin.New()
+	registerV2(r, func(c *gin.Context) {
+		c.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin})
+	})
+	start := time.Now()
+	cold := getAccessMap(r, "")
+	elapsed := time.Since(start)
+	require.Equal(t, 200, cold.Code)
+	var result struct{ Data []accessFlow }
+	require.NoError(t, json.Unmarshal(cold.Body.Bytes(), &result))
+	require.Len(t, result.Data, 25)
+	for _, flow := range result.Data {
+		require.EqualValues(t, 82000, flow.Visits)
+		require.EqualValues(t, 1000, flow.UniqueIPs)
+	}
+	const repeats = 1000
+	start = time.Now()
+	var warm *httptest.ResponseRecorder
+	for range repeats {
+		warm = getAccessMap(r, "")
+	}
+	t.Logf("25k rows: cold %s, warm mean %s (%d requests)", elapsed, time.Since(start)/repeats, repeats)
+	require.Equal(t, 200, warm.Code)
+	require.Equal(t, cold.Body.Bytes(), warm.Body.Bytes())
+	require.Len(t, queries, 1)
+	var plan []struct{ Detail string }
+	require.NoError(t, db.Raw("EXPLAIN QUERY PLAN "+queries[0]).Scan(&plan).Error)
+	t.Logf("EXPLAIN QUERY PLAN: %v", plan)
+	require.Len(t, plan, 1)
+	require.Contains(t, plan[0].Detail, "COVERING INDEX idx_access_map")
+}
 
 func TestAccessMap(t *testing.T) {
 	defer setupJWTSessionTest(t)()
@@ -21,11 +108,11 @@ func TestAccessMap(t *testing.T) {
 	for i, region := range []string{"中国 广东省 深圳市 电信", "广东省广州市", "内网 / 本机", "", "中国香港", "未知区域", "美国 加州", "United States"} {
 		require.NoError(t, db.Create(&model.AccessIP{ServerID: uint64(1 + i/7), IP: "10.1.1." + strconv.Itoa(i+1), Visits: int64(i + 1), Region: region}).Error)
 	}
-	admin := false
+	var viewer *model.User
 	r := gin.New()
 	registerV2(r, func(c *gin.Context) {
-		if admin {
-			c.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin})
+		if viewer != nil {
+			c.Set(model.CtxKeyAuthorizedUser, viewer)
 		}
 	})
 	get := func(scheme string) *httptest.ResponseRecorder {
@@ -34,16 +121,126 @@ func TestAccessMap(t *testing.T) {
 		return w
 	}
 	require.Equal(t, 403, get("https").Code)
-	admin = true
+	viewer = &model.User{Role: model.RoleAdmin}
 	require.Equal(t, 403, get("http").Code)
 	w := get("https")
 	require.Equal(t, 200, w.Code)
 	require.JSONEq(t, `{"data":[{"server_id":1,"country":"CN","province":"广东","visits":3,"unique_ips":2},{"server_id":1,"country":"CN","province":"香港","visits":5,"unique_ips":1},{"server_id":1,"country":"US","visits":7,"unique_ips":1},{"server_id":2,"country":"US","visits":8,"unique_ips":1}]}`, w.Body.String())
-	for _, test := range [][3]string{{"中国内蒙古自治区", "CN", "内蒙古"}, {"中国 / 广东省 / 深圳市", "CN", "广东"}, {"中国", "CN", ""}, {"中国 台湾省", "CN", "台湾"}, {"日本 东京都", "JP", ""}, {"尼日利亚", "NG", ""}, {"英国", "GB", ""}, {"新加坡", "SG", ""}, {"中国大陆 辽宁", "CN", "辽宁"}} {
+	etag := w.Header().Get("ETag")
+	require.Equal(t, weakETag(w.Body.Bytes()), etag)
+	require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+	require.Contains(t, w.Header().Get("Vary"), "Cookie")
+	hit := getAccessMap(r, etag)
+	require.Equal(t, 304, hit.Code)
+	require.Empty(t, hit.Body.Bytes())
+	require.Equal(t, etag, hit.Header().Get("ETag"))
+	require.Equal(t, 403, get("http").Code)
+	viewer = &model.User{Role: model.RoleMember}
+	denied := getAccessMap(r, etag)
+	require.Equal(t, 403, denied.Code)
+	require.Empty(t, denied.Header().Get("ETag"))
+	require.Empty(t, denied.Body.Bytes())
+}
+
+func TestAccessMapLocation(t *testing.T) {
+	for _, test := range [][3]string{
+		{"中国内蒙古自治区", "CN", "内蒙古"}, {"中国 / 广东省 / 深圳市", "CN", "广东"},
+		{"中国", "CN", ""}, {"中国 台湾省", "CN", "台湾"}, {"中国大陆 辽宁", "CN", "辽宁"},
+		{"广东省广州市", "CN", "广东"}, {"中华人民共和国·河北省", "CN", "河北"},
+		{"香港特别行政区", "CN", "香港"}, {"中国澳门", "CN", "澳门"}, {"台湾", "CN", "台湾"},
+		{"Hong Kong SAR China", "CN", "香港"}, {"Macau SAR China", "CN", "澳门"}, {"Taiwan", "CN", "台湾"},
+		{"HK", "", ""}, {"MO", "", ""}, {"TW", "", ""},
+		{"日本 东京都", "JP", ""}, {"英国", "GB", ""}, {"新加坡", "SG", ""},
+		{"尼日尔", "NE", ""}, {"尼日利亚", "NG", ""}, {"Niger", "NE", ""}, {"NiGeRiA Lagos", "NG", ""},
+		{"内网 / 本机", "", ""}, {"private", "", ""}, {"ip有误或查询失败", "", ""}, {"unknown", "", ""}, {"", "", ""},
+	} {
 		country, province := accessLocation(test[0])
 		require.Equal(t, test[1], country, test[0])
 		require.Equal(t, test[2], province, test[0])
 	}
+	for _, name := range provinces {
+		country, province := accessLocation("中国/" + name)
+		require.Equal(t, "CN", country, name)
+		require.Equal(t, name, province)
+	}
+}
+
+func TestAccessMapSingleFlightAndExpiry(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	db := singleton.DB
+	require.NoError(t, db.AutoMigrate(&model.AccessIP{}))
+	var entries [16]*accessMapEntry
+	var errs [16]error
+	var wg sync.WaitGroup
+	for i := range entries {
+		wg.Go(func() {
+			entries[i], errs[i] = loadAccessMap(t.Context(), db)
+		})
+	}
+	wg.Wait()
+	for i := range entries {
+		require.NoError(t, errs[i])
+		require.Same(t, entries[0], entries[i])
+	}
+
+	// Expire the snapshot without sleeping or relying on scheduler timing.
+	accessMapResponseCache.Lock()
+	accessMapResponseCache.entry.expiresAt = time.Time{}
+	accessMapResponseCache.Unlock()
+	next, err := loadAccessMap(t.Context(), db)
+	require.NoError(t, err)
+	require.NotSame(t, entries[0], next)
+	require.Equal(t, entries[0].etag, next.etag)
+}
+
+func TestAccessMapWriteAndDelete(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	db := singleton.DB
+	require.NoError(t, db.AutoMigrate(
+		&model.AccessIP{}, &model.AccessSetting{}, &model.Server{}, &model.Device{},
+		&model.SSHLogin{}, &model.SSHSetting{}, &model.ServerGroupServer{}, &model.Transfer{},
+		&model.OpenWrtSession{}, &model.OpenWrtGap{}, &model.OpenWrtClientProfile{},
+		&model.OpenWrtState{}, &model.OpenWrtWakeTarget{},
+	))
+	previous := singleton.ServerShared
+	singleton.ServerShared = singleton.NewEmptyServerClassForTest()
+	defer func() { singleton.ServerShared = previous }()
+	node := &model.Server{UUID: "access-map", Name: "test"}
+	require.NoError(t, db.Create(node).Error)
+	singleton.ServerShared.InsertForTest(node)
+	require.NoError(t, db.Create(&model.AccessSetting{ServerID: node.ID, Enabled: true, Revision: "r1"}).Error)
+
+	r := gin.New()
+	admin := &model.User{Role: model.RoleAdmin}
+	registerV2(r, func(c *gin.Context) { c.Set(model.CtxKeyAuthorizedUser, admin) })
+	empty := getAccessMap(r, "")
+	require.JSONEq(t, `{"data":[]}`, empty.Body.String())
+	etag := empty.Header().Get("ETag")
+	row := &pb.AccessRow{Ip: "192.0.2.1", Region: "日本", Visits: 2, FirstSeen: 1, LastSeen: 2}
+	report := &pb.AccessReport{Revision: "r1", Cursor: 1, Rows: []*pb.AccessRow{row}}
+	for _, visits := range []int64{2, 7} {
+		row.Visits = visits
+		require.NoError(t, persistAccess(db, node.ID, report))
+		w := getAccessMap(r, etag)
+		require.Equal(t, 200, w.Code)
+		require.NotEqual(t, etag, w.Header().Get("ETag"))
+		etag = w.Header().Get("ETag")
+		var result struct{ Data []accessFlow }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		require.Len(t, result.Data, 1)
+		require.Equal(t, visits, result.Data[0].Visits)
+		require.EqualValues(t, 1, result.Data[0].UniqueIPs)
+	}
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set(model.CtxKeyAuthorizedUser, admin)
+	c.Request = httptest.NewRequest("POST", "/batch-delete/server", strings.NewReader("["+strconv.FormatUint(node.ID, 10)+"]"))
+	_, err := batchDeleteServer(c)
+	require.NoError(t, err)
+	deleted := getAccessMap(r, etag)
+	require.Equal(t, 200, deleted.Code)
+	require.Equal(t, empty.Header().Get("ETag"), deleted.Header().Get("ETag"))
+	require.JSONEq(t, `{"data":[]}`, deleted.Body.String())
 }
 
 func TestAccessMapMergesNormalizedRegions(t *testing.T) {
