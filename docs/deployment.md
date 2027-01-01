@@ -94,3 +94,32 @@ with `build.cmd` and `go test -race ./...`. GitHub Actions builds/publishes only
 the two Linux platforms. Upload the locally verified Windows archive and its
 separate SHA-256 checksum as a new release asset without replacing existing
 published assets; use `go version -m` to verify exact source revision and GOOS/GOARCH.
+
+## 维护与清理建议
+
+### 清理历史发布目录
+
+1. 暂停发布并确认没有部署或回滚任务。核对 systemd 的 `ExecStart`、工作目录、当前进程的 `/proc/<PID>/exe` 和发布软链接的真实路径。**保留在用二进制及其所在版本，另保留最近两个验证可用的回滚版本**。按成功发布记录选择，勿只看目录时间。
+2. 仅盘点 `/opt/wushang-dashboard` 直属的 `release-*` 和 `.deploy-*` 目录。先列出候选路径、大小和对应版本，仅考虑未被引用的旧版和确认废弃的暂存目录。跳过软链接、挂载点、含挂载点的目录和用途不明的目录。
+3. **永远不要删除 `data-v2` 或 `app-store.signatures.json`**。候选目录包含或指向这些内容时整目录跳过。确认备份可恢复后，逐项复核绝对路径并逐个清理，禁止通配符批量删除。最后复查服务、两端页面、回滚路径和可用空间。
+
+### 通过 systemd 注入 JWT 签名密钥
+
+在发布目录外准备仅 root 可读写的环境文件（属主 `root:root`，权限 `0600`）。通过安全渠道将 `NZ_JWTSECRETKEY` 的值设为现有签名密钥，使用环境文件的单行变量格式。保持原值可延续已有会话，轮换会使旧会话失效。不要将值写入单元文件、命令行、日志或仓库。
+
+为面板服务添加 systemd drop-in，将示例路径替换为实际环境文件路径。
+
+```ini
+[Service]
+EnvironmentFile=/etc/wushang/dashboard-environment
+```
+
+执行 `systemctl daemon-reload` 并重启面板，确认启动日志不再提示从 YAML 加载签名密钥，验证登录后再移除 YAML 中的 `jwt_secret_key`，重启复核。环境文件仍需按敏感数据保护。
+
+### 解读 SQLite 健康指标
+
+管理员访问 `GET /api/v2/system/health`，查看 `sqlite`。快照缓存 20 秒，采样失败时沿用上次结果，轮询不会触发检查点。
+
+- 每 5 分钟检查一次 WAL，达到 2 MiB 时尝试 `PASSIVE` 检查点。`last_checkpoint.at_unix` 为 0 表示本次启动尚无记录。`busy` 非零表示受阻，等于 0 时也可能有未回写页。两项页数均非负时，用 `log_pages - checkpointed_pages` 估算该次剩余页数。
+- `wal_bytes` 表示文件大小，已回写空间可复用。若连续多次检查点仍有积压且 WAL 持续增长，排查长读事务、写入压力和磁盘余量。切勿手删 WAL 或 SHM。
+- `access_ips_rows`、`online_sessions_rows`、`open_wrt_sessions_rows` 分别是访问 IP、在线会话和 OpenWrt 会话的表行数。结合流量和保留周期比较趋势。若跨清理周期仍异常增长，检查定时清理任务与日志。
