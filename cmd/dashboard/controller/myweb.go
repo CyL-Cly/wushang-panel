@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,6 +38,32 @@ type myWeb struct {
 	cutoff                  int64
 }
 
+// Construct once at registration so both callback stages share idle connections.
+func newMyWebHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 6 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          32,
+			MaxIdleConnsPerHost:   8,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   3 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		},
+	}
+}
+
+func logSlowMyWebStage(stage string, start time.Time) {
+	if elapsed := time.Since(start); elapsed >= 250*time.Millisecond {
+		log.Printf("myweb stage=%s duration_ms=%d", stage, elapsed.Milliseconds())
+	}
+}
+
 func registerMyWeb(r *gin.Engine, mw *jwt.GinJWTMiddleware) {
 	origin := os.Getenv("WUSHANG_MYWEB_ORIGIN")
 	subject := os.Getenv("WUSHANG_MYWEB_SUBJECT")
@@ -48,7 +75,7 @@ func registerMyWeb(r *gin.Engine, mw *jwt.GinJWTMiddleware) {
 	}
 	client, err := sso.NewClient(sso.Config{
 		Issuer: issuer, ClientID: "wushang", ClientSecret: secret,
-		HTTPClient: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPClient: newMyWebHTTPClient(),
 	})
 	if err != nil || !valid(origin) || !valid(issuer) || subject == "" {
 		if origin+issuer+secret+subject != "" {
@@ -120,11 +147,16 @@ func (m *myWeb) start(c *gin.Context) {
 	c.Redirect(http.StatusFound, target)
 }
 
+func invalidMyWebCallback(c *gin.Context) {
+	c.Abort()
+	c.String(http.StatusBadRequest, "登录请求无效或已过期，请返回登录页重试。")
+}
+
 func (m *myWeb) callback(c *gin.Context) {
 	state := c.Query("state")
 	parts := strings.Split(state, ".")
 	if len(parts) != 3 || (parts[0] != "silent" && parts[0] != "login") {
-		c.AbortWithStatus(400)
+		invalidMyWebCallback(c)
 		return
 	}
 	mode := parts[0]
@@ -134,7 +166,7 @@ func (m *myWeb) callback(c *gin.Context) {
 	verifier, _ := c.Cookie(name)
 	if err != nil || age < 0 || age > 300000 || len(verifier) != 43 ||
 		!hmac.Equal([]byte(state), []byte(m.state(mode+"."+parts[1], verifier))) {
-		c.AbortWithStatus(400)
+		invalidMyWebCallback(c)
 		return
 	}
 	c.SetSameSite(http.SameSiteLaxMode)
@@ -161,11 +193,15 @@ func (m *myWeb) callback(c *gin.Context) {
 
 func (m *myWeb) signIn(c *gin.Context, started int64, code, verifier string) bool {
 	ctx := c.Request.Context()
+	stageStart := time.Now()
 	tok, err := m.client.Exchange(ctx, code, m.origin+"/api/sso/callback", &sso.PKCE{Verifier: verifier})
+	logSlowMyWebStage("exchange", stageStart)
 	if err != nil {
 		return false
 	}
+	stageStart = time.Now()
 	id, err := m.client.UserInfo(ctx, tok)
+	logSlowMyWebStage("userinfo", stageStart)
 	if err != nil || id.UserID != m.subject {
 		return false
 	}

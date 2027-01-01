@@ -51,31 +51,51 @@ func getOverview(c *gin.Context) (map[uint64]singleton.Overview, error) {
 	return nil, serveOverviewCached(c)
 }
 
+// The partial (resolved_at, server_id) index covers this aggregation in group order.
+const overviewAlertCounts = "SELECT server_id, count(*) FROM alert_events WHERE resolved_at IS NULL GROUP BY server_id"
+
 func buildOverview(uid uint64, admin bool) (map[uint64]singleton.Overview, error) {
-	var counts []struct {
-		ServerID uint64
-		Total    int
+	var servers []*model.Server
+	if !admin && uid == 0 {
+		servers = singleton.ServerShared.GetSortedListForGuest()
+	} else {
+		servers = singleton.ServerShared.GetSortedList()
 	}
-	if err := singleton.DB.Model(&model.AlertEvent{}).Where("resolved_at IS NULL").Select("server_id, count(*) AS total").Group("server_id").Scan(&counts).Error; err != nil {
-		return nil, err
-	}
-	out := map[uint64]singleton.Overview{}
-	for _, s := range singleton.ServerShared.GetSortedList() {
+	out := make(map[uint64]singleton.Overview, len(servers))
+	var snapshot singleton.OverviewSnapshot
+	for _, s := range servers {
 		if s == nil {
 			continue
 		}
 		if s.HideForGuest && !admin && (uid == 0 || uid != s.GetUserID()) {
 			continue
 		}
-		out[s.ID] = singleton.ServerOverview(s.ID, s.RuntimeSnapshot())
+		if len(out) == 0 {
+			snapshot = singleton.NewOverviewSnapshot()
+		}
+		out[s.ID] = snapshot.ForServer(s)
 	}
-	for _, r := range counts {
-		if v, ok := out[r.ServerID]; ok {
-			v.Alerts = r.Total
-			out[r.ServerID] = v
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	rows, err := singleton.DB.Raw(overviewAlertCounts).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var id uint64
+	var total int
+	for rows.Next() {
+		if err := rows.Scan(&id, &total); err != nil {
+			return nil, err
+		}
+		if v, ok := out[id]; ok {
+			v.Alerts = total
+			out[id] = v
 		}
 	}
-	return out, nil
+	return out, rows.Err()
 }
 func eventQuery(c *gin.Context) *gorm.DB {
 	q := singleton.DB.Model(&model.AlertEvent{})

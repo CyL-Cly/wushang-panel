@@ -10,10 +10,10 @@ import (
 type AlertEvent struct {
 	Common
 	RuleID       uint64     `gorm:"index" json:"rule_id"`
-	ServerID     uint64     `gorm:"index" json:"server_id"`
+	ServerID     uint64     `gorm:"index;index:idx_alert_events_open_server,priority:2" json:"server_id"`
 	Name         string     `json:"name"`
 	ServerName   string     `json:"server_name"`
-	ResolvedAt   *time.Time `gorm:"index:idx_alert_events_open,where:resolved_at IS NULL" json:"resolved_at"`
+	ResolvedAt   *time.Time `gorm:"index:idx_alert_events_open_server,priority:1,where:resolved_at IS NULL" json:"resolved_at"`
 	Acknowledged bool       `json:"acknowledged"`
 	MutedUntil   *time.Time `json:"muted_until"`
 	Delivery     string     `json:"delivery"`

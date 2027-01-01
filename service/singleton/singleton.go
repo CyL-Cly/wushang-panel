@@ -152,9 +152,7 @@ func RecordTransferHourlyUsage(servers ...*model.Server) {
 		return
 	}
 	log.Printf("NEZHA>> Saved traffic metrics to database. Affected %d row(s), Error: %v", len(txs), DB.Create(txs).Error)
-	trafficCache.Lock()
-	trafficCache.at = time.Time{}
-	trafficCache.Unlock()
+	InvalidateOverviewTraffic()
 }
 
 func PersistTransfer(transfer model.Transfer) error {
@@ -162,9 +160,7 @@ func PersistTransfer(transfer model.Transfer) error {
 		return nil
 	}
 	err := DB.Create(&transfer).Error
-	trafficCache.Lock()
-	trafficCache.at = time.Time{}
-	trafficCache.Unlock()
+	InvalidateOverviewTraffic()
 	return err
 }
 

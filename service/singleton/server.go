@@ -97,6 +97,7 @@ func (c *ServerClass) Update(s *model.Server, uuid string) {
 	}
 
 	c.sortList()
+	overviewRevision.Add(1)
 }
 
 func (c *ServerClass) Delete(idList []uint64) {
@@ -119,6 +120,7 @@ func (c *ServerClass) Delete(idList []uint64) {
 	c.listMu.Unlock()
 
 	c.sortList()
+	overviewRevision.Add(1)
 }
 
 func (c *ServerClass) GetSortedListForGuest() []*model.Server {

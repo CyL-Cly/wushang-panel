@@ -243,6 +243,7 @@ func checkVisual(servers map[uint64]*model.Server) {
 					}
 				}
 				if DB.Model(&e).Updates(map[string]any{"resolved_at": now, "recovery": status}).Error == nil {
+					overviewRevision.Add(1)
 					if status == "pending" {
 						deliverEvent(e, a.NotificationGroupID, s, true)
 					}
@@ -271,6 +272,7 @@ func checkVisual(servers map[uint64]*model.Server) {
 			log.Printf("alert %d: %v", a.ID, err)
 			continue
 		}
+		overviewRevision.Add(1)
 		if a.DisableAfterTrigger {
 			off := false
 			a.Enable = &off
@@ -281,7 +283,9 @@ func checkVisual(servers map[uint64]*model.Server) {
 	}
 	for _, e := range active {
 		delete(pendingEvents, e.ID)
-		DB.Model(&e).Updates(map[string]any{"resolved_at": now, "recovery": "closed"})
+		if DB.Model(&e).Updates(map[string]any{"resolved_at": now, "recovery": "closed"}).Error == nil {
+			overviewRevision.Add(1)
+		}
 	}
 	for id := range subscribed {
 		if _, ok := watching[id]; !ok && AlertProcesses != nil {

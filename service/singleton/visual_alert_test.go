@@ -87,7 +87,10 @@ func TestVisualAlertPerMachineDisableAndRecover(t *testing.T) {
 		return &model.Server{Common: model.Common{ID: id}, Name: name, State: &model.HostState{CPU: cpu}, LastActive: time.Now()}
 	}
 	servers := map[uint64]*model.Server{1: makeServer(1, "A", 90), 2: makeServer(2, "B", 90), 3: makeServer(3, "C", 90)}
+	before := OverviewRevision()
 	checkVisual(servers)
+	opened := OverviewRevision()
+	require.Greater(t, opened, before)
 	require.False(t, a.Enabled())
 	var saved model.AlertRule
 	require.NoError(t, DB.First(&saved, a.ID).Error)
@@ -106,6 +109,7 @@ func TestVisualAlertPerMachineDisableAndRecover(t *testing.T) {
 	require.EqualValues(t, 3, events[1].ServerID)
 	require.Len(t, messages, 2)
 	checkVisual(servers)
+	require.Equal(t, opened, OverviewRevision(), "unchanged alerts should preserve cached responses")
 	require.Len(t, messages, 2)
 	require.NoError(t, DB.Model(&events[1]).Update("muted_until", time.Now().Add(time.Hour)).Error)
 	Alerts = []*model.AlertRule{&saved}
@@ -114,6 +118,7 @@ func TestVisualAlertPerMachineDisableAndRecover(t *testing.T) {
 	servers[3] = makeServer(3, "C", 50)
 	servers[4] = makeServer(4, "D", 95)
 	checkVisual(servers)
+	require.Greater(t, OverviewRevision(), opened, "recovery changes the open count")
 	require.Eventually(t, func() bool {
 		var n int64
 		return DB.Model(&model.AlertEvent{}).Where("resolved_at IS NOT NULL AND recovery IN ?", []string{"sent", "muted"}).Count(&n).Error == nil && n == 2

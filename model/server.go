@@ -301,7 +301,8 @@ func (s *Server) IsOnline() bool {
 	return holder.stream != nil
 }
 
-func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
+// lockRuntimeForSnapshot returns the initialized holder with holder.mu held.
+func (s *Server) lockRuntimeForSnapshot() *serverRuntimeHolder {
 	runtimeHolderInitMu.Lock()
 	holder := s.runtime.Load()
 	if holder == nil {
@@ -314,7 +315,6 @@ func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
 	}
 	runtimeHolderInitMu.Unlock()
 	holder.mu.Lock()
-	defer holder.mu.Unlock()
 	if holder.canonical == s {
 		if holder.state == nil {
 			holder.state = cloneHostState(s.State)
@@ -323,6 +323,12 @@ func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
 			holder.host = cloneHost(s.Host)
 		}
 	}
+	return holder
+}
+
+func (s *Server) RuntimeSnapshot() RuntimeSnapshot {
+	holder := s.lockRuntimeForSnapshot()
+	defer holder.mu.Unlock()
 	return RuntimeSnapshot{State: cloneHostState(holder.state), Host: cloneHost(holder.host), LastActive: holder.lastActive, Online: holder.stream != nil, ReportSequence: holder.reportSequence, PrevTransferInSnapshot: holder.prevIn, PrevTransferOutSnapshot: holder.prevOut}
 }
 
@@ -351,11 +357,14 @@ func (s *Server) SetTransferSnapshots(inbound, outbound uint64) bool {
 }
 
 func (s *Server) TransferSnapshotDelta() (inbound, outbound, snapshotIn, snapshotOut uint64) {
-	snapshot := s.RuntimeSnapshot()
-	if snapshot.State == nil {
-		return 0, 0, snapshot.PrevTransferInSnapshot, snapshot.PrevTransferOutSnapshot
+	// Only copy the counters. A full runtime snapshot clones the host, GPUs
+	// and temperature samples for every server in the overview.
+	holder := s.lockRuntimeForSnapshot()
+	defer holder.mu.Unlock()
+	if holder.state != nil {
+		inbound, outbound = holder.state.NetInTransfer, holder.state.NetOutTransfer
 	}
-	return snapshot.State.NetInTransfer, snapshot.State.NetOutTransfer, snapshot.PrevTransferInSnapshot, snapshot.PrevTransferOutSnapshot
+	return inbound, outbound, holder.prevIn, holder.prevOut
 }
 
 func (s *Server) TransferDeltaAndAdvance() (inbound, outbound uint64, deltaIn, deltaOut uint64) {

@@ -387,6 +387,8 @@ func checkStatusForServer(alert *model.AlertRule, server *model.Server) {
 			event := model.AlertEvent{Common: model.Common{UserID: alert.UserID}, RuleID: alert.ID, ServerID: server.ID, Name: alert.Name, ServerName: server.Name, Delivery: "pending"}
 			if err := DB.Create(&event).Error; err != nil {
 				log.Printf("legacy incident: %v", err)
+			} else {
+				overviewRevision.Add(1)
 			}
 			startTrackedDelivery(alert, curServer, message, NotificationMuteLabel.ServerIncident(server.ID, alert.ID), alertDeliveryIncident, event.ID)
 		}
@@ -397,7 +399,9 @@ func checkStatusForServer(alert *model.AlertRule, server *model.Server) {
 				server.Name, ip, alert.Name)
 			var event model.AlertEvent
 			if DB.Where("rule_id=? AND server_id=? AND resolved_at IS NULL", alert.ID, server.ID).First(&event).Error == nil {
-				DB.Model(&event).Updates(map[string]any{"resolved_at": time.Now(), "recovery": "pending"})
+				if DB.Model(&event).Updates(map[string]any{"resolved_at": time.Now(), "recovery": "pending"}).Error == nil {
+					overviewRevision.Add(1)
+				}
 			}
 			startTrackedDelivery(alert, curServer, message, NotificationMuteLabel.ServerIncidentResolved(server.ID, alert.ID), alertDeliveryRecovery, event.ID)
 		}
