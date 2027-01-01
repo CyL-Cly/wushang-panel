@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,10 +16,71 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestOpenWrtWakeInventoryReadiness(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	db := singleton.DB
+	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.OpenWrtWakeTarget{}))
+	require.NoError(t, db.Exec("INSERT INTO servers(id,name,uuid) VALUES(950,'router','wake-router')").Error)
+	r := gin.New()
+	registerV2(r, func(c *gin.Context) {
+		c.Set(model.CtxKeyAuthorizedUser, &model.User{Role: model.RoleAdmin})
+	})
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://localhost/api/v2/servers/950/openwrt/wol", nil))
+		return w
+	}
+	empty := get()
+	require.Equal(t, http.StatusOK, empty.Code)
+	require.Contains(t, empty.Body.String(), `"items":[]`)
+	require.NoError(t, db.Create(&model.OpenWrtWakeTarget{ServerID: 950, Mac: "02:aa:bb:cc:dd:01", Name: "NAS"}).Error)
+	require.NoError(t, db.Create(&model.OpenWrtWakeTarget{ServerID: 951, Mac: "02:aa:bb:cc:dd:02", Name: "Other"}).Error)
+
+	for _, tc := range []struct {
+		name   string
+		hello  *pb.Hello
+		reason string
+	}{
+		{"offline", nil, "openwrt_offline"},
+		{"waiting for platform", &pb.Hello{}, "not_ready"},
+		{"other platform", &pb.Hello{Platform: "linux", Capabilities: []string{wolCapability}}, "wol_unsupported"},
+		{"no capability", &pb.Hello{Platform: "openwrt"}, "wol_unsupported"},
+		{"ready", &pb.Hello{Platform: "openwrt", Capabilities: []string{wolCapability}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.hello != nil {
+				gateway.Lock()
+				gateway.nodes[950] = &deviceSession{id: 950, hello: tc.hello}
+				gateway.Unlock()
+				defer func() { gateway.Lock(); delete(gateway.nodes, 950); gateway.Unlock() }()
+			}
+			w := get()
+			require.Equal(t, http.StatusOK, w.Code)
+			var body struct {
+				Items                           []model.OpenWrtWakeTarget
+				Connected, Supported, Available *bool
+				Reason, Message                 string
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Len(t, body.Items, 1)
+			require.Equal(t, "NAS", body.Items[0].Name)
+			require.NotNil(t, body.Connected)
+			require.NotNil(t, body.Supported)
+			require.NotNil(t, body.Available)
+			require.Equal(t, tc.hello != nil, *body.Connected)
+			require.Equal(t, tc.reason == "", *body.Supported)
+			require.Equal(t, tc.reason == "", *body.Available)
+			require.Equal(t, tc.reason, body.Reason)
+			require.Equal(t, tc.reason == "", body.Message == "")
+		})
+	}
+}
+
 func TestOpenWrtWakeAdmin(t *testing.T) {
 	defer setupJWTSessionTest(t)()
 	db := singleton.DB
-	require.NoError(t, db.AutoMigrate(&model.Operation{}, &model.OpenWrtWakeTarget{}, &model.OpenWrtClientProfile{}))
+	require.NoError(t, db.AutoMigrate(&model.Server{}, &model.Operation{}, &model.OpenWrtWakeTarget{}, &model.OpenWrtClientProfile{}))
+	require.NoError(t, db.Exec("INSERT INTO servers(id,name,uuid) VALUES(948,'router','wake-admin')").Error)
 	singleton.Conf.JWTSecretKey = jwtSessionTestMasterKey
 	r := gin.New()
 	admin := true
@@ -59,15 +121,24 @@ func TestOpenWrtWakeAdmin(t *testing.T) {
 		require.Equal(t, 400, call("POST", url, `{"mac":"`+invalid+`"}`, true).Code)
 	}
 	s.hello.Platform = "linux"
-	require.Equal(t, 404, call("POST", url, item, true).Code)
+	requireOpenWrtError(t, call("POST", url, item, true), 404, "wol_unsupported")
 	s.hello.Platform = "openwrt"
 	require.Equal(t, 200, call("POST", url, item, true).Code)
 	require.Equal(t, 409, call("POST", url, `{"mac":"02aabbccdd01"}`, true).Code)
 	require.Equal(t, 200, call("PUT", url+"/1", strings.Replace(item, "PC", "NAS", 1), true).Code)
 	require.Contains(t, call("GET", url, "", true).Body.String(), "NAS")
 	require.NoError(t, db.Create(&model.OpenWrtWakeTarget{ServerID: 949, Mac: mac}).Error)
-	require.Equal(t, 404, call("DELETE", url+"/2", "", true).Code)
-	require.Equal(t, 422, call("POST", wake, payload, true).Code)
+	requireOpenWrtError(t, call("DELETE", url+"/2", "", true), 404, "target_not_found")
+	requireOpenWrtError(t, call("DELETE", url+"/0", "", true), 400, "invalid_target_id")
+	requireOpenWrtError(t, call("POST", wake, payload, true), 422, "wol_unsupported")
+	gateway.Lock()
+	delete(gateway.nodes, s.id)
+	gateway.Unlock()
+	requireOpenWrtError(t, call("POST", wake, payload, true), 503, "openwrt_offline")
+	requireOpenWrtError(t, call("POST", url, item, true), 503, "not_ready")
+	gateway.Lock()
+	gateway.nodes[s.id] = s
+	gateway.Unlock()
 	s.hello.Capabilities = []string{wolCapability}
 	require.Equal(t, 409, call("POST", wake, strings.Replace(payload, mac, "02:aa:bb:cc:dd:02", 1), true).Code)
 	require.Equal(t, 400, call("POST", wake, strings.Replace(payload, "}", `,"ip":"1.2.3.4"}`, 1), true).Code)

@@ -5,11 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/CyL-Cly/wushang-panel/model"
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
@@ -33,7 +31,7 @@ func RegisterOpenWrtAliasRoutes(rg *gin.RouterGroup) {
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
 		c.Next()
-	})
+	}, requireOpenWrtServer)
 	group.GET("/servers/:id/openwrt/aliases", openWrtListClientAliases)
 	group.PUT("/servers/:id/openwrt/clients/:mac/alias", openWrtUpsertClientAlias)
 	group.DELETE("/servers/:id/openwrt/clients/:mac/alias", openWrtDeleteClientAlias)
@@ -45,28 +43,6 @@ type openWrtAliasRequest struct {
 	Note     string `json:"note"`
 }
 
-func openWrtAliasServerID(c *gin.Context) (uint64, bool) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || id == 0 {
-		c.AbortWithStatus(http.StatusBadRequest)
-		return 0, false
-	}
-	if singleton.DB == nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return 0, false
-	}
-	var count int64
-	if err := singleton.DB.Model(&model.Server{}).Where("id = ?", id).Count(&count).Error; err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return 0, false
-	}
-	if count == 0 {
-		c.AbortWithStatus(http.StatusNotFound)
-		return 0, false
-	}
-	return id, true
-}
-
 func openWrtAliasBody(c *gin.Context, value *openWrtAliasRequest) bool {
 	d := json.NewDecoder(c.Request.Body)
 	d.DisallowUnknownFields()
@@ -75,22 +51,19 @@ func openWrtAliasBody(c *gin.Context, value *openWrtAliasRequest) bool {
 
 func openWrtAliasWriteError(c *gin.Context, err error) {
 	if errors.Is(err, singleton.ErrOpenWrtAliasInvalid) {
-		c.AbortWithStatus(http.StatusBadRequest)
+		openWrtError(c, http.StatusBadRequest, "invalid_alias", "Check the client MAC address and alias fields.")
 		return
 	}
-	c.AbortWithStatus(http.StatusInternalServerError)
+	openWrtStorageError(c)
 }
 
 // openWrtListClientAliases 列出指定节点下全部自定义客户端标注。
 // @Router /api/v2/servers/{id}/openwrt/aliases [get]
 func openWrtListClientAliases(c *gin.Context) {
-	id, ok := openWrtAliasServerID(c)
-	if !ok {
-		return
-	}
+	id := nodeID(c)
 	items, err := singleton.ListOpenWrtClientAliases(singleton.DB, id)
 	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+		openWrtStorageError(c)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"server_id": id, "aliases": items})
@@ -99,16 +72,12 @@ func openWrtListClientAliases(c *gin.Context) {
 // openWrtUpsertClientAlias 创建或更新某 MAC 的别名、分类覆盖与备注。
 // @Router /api/v2/servers/{id}/openwrt/clients/{mac}/alias [put]
 func openWrtUpsertClientAlias(c *gin.Context) {
-	id, ok := openWrtAliasServerID(c)
-	if !ok {
-		return
-	}
 	var req openWrtAliasRequest
 	if !openWrtAliasBody(c, &req) {
-		c.AbortWithStatus(http.StatusBadRequest)
+		openWrtError(c, http.StatusBadRequest, "invalid_alias", "Expected a JSON object with valid alias fields.")
 		return
 	}
-	item, err := singleton.UpsertOpenWrtClientAlias(singleton.DB, id, c.Param("mac"), req.Alias, req.Category, req.Note)
+	item, err := singleton.UpsertOpenWrtClientAlias(singleton.DB, nodeID(c), c.Param("mac"), req.Alias, req.Category, req.Note)
 	if err != nil {
 		openWrtAliasWriteError(c, err)
 		return
@@ -119,11 +88,7 @@ func openWrtUpsertClientAlias(c *gin.Context) {
 // openWrtDeleteClientAlias 清除某 MAC 的自定义标注，恢复使用 DHCP 主机名与自动分类。
 // @Router /api/v2/servers/{id}/openwrt/clients/{mac}/alias [delete]
 func openWrtDeleteClientAlias(c *gin.Context) {
-	id, ok := openWrtAliasServerID(c)
-	if !ok {
-		return
-	}
-	if err := singleton.DeleteOpenWrtClientAlias(singleton.DB, id, c.Param("mac")); err != nil {
+	if err := singleton.DeleteOpenWrtClientAlias(singleton.DB, nodeID(c), c.Param("mac")); err != nil {
 		openWrtAliasWriteError(c, err)
 		return
 	}

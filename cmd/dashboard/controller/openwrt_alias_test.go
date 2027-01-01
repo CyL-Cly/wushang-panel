@@ -16,6 +16,37 @@ import (
 	"github.com/CyL-Cly/wushang-panel/service/singleton"
 )
 
+func requireOpenWrtError(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	require.Equal(t, status, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	require.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+	var body struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Equal(t, code, body.Error)
+	require.NotEmpty(t, body.Message)
+}
+
+func TestOpenWrtUnauthenticatedRoutes(t *testing.T) {
+	defer setupJWTSessionTest(t)()
+	r := gin.New()
+	// Exercise both production authentication chains before any server lookup.
+	routers(r, nil)
+	var first string
+	for _, path := range []string{"aliases", "wol", "dashboard", "clients"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://localhost/api/v2/servers/999/openwrt/"+path, nil))
+		requireOpenWrtError(t, w, http.StatusUnauthorized, "unauthorized")
+		if first == "" {
+			first = w.Body.String()
+		}
+		require.JSONEq(t, first, w.Body.String())
+	}
+}
+
 func TestOpenWrtAliasAdminHTTPRoutes(t *testing.T) {
 	defer setupJWTSessionTest(t)()
 	db := singleton.DB
@@ -94,13 +125,18 @@ func TestOpenWrtAliasAdminHTTPRoutes(t *testing.T) {
 
 	// 服务器 ID 校验：0/非数字/负数 -> 400，不存在的正整数 ID -> 404。
 	for _, badID := range []string{"0", "abc", "-1", "999999999999999999999999"} {
-		require.Equal(t, 400, call("GET", "/servers/"+badID+"/openwrt/aliases", "", true).Code)
+		requireOpenWrtError(t, call("GET", "/servers/"+badID+"/openwrt/aliases", "", true), 400, "invalid_server_id")
+		requireOpenWrtError(t, call("GET", "/servers/"+badID+"/openwrt/wol", "", true), 400, "invalid_server_id")
 		require.Equal(t, 400, call("PUT", "/servers/"+badID+"/openwrt/clients/"+unnamedMAC+"/alias", `{"alias":"灯"}`, true).Code)
 		require.Equal(t, 400, call("DELETE", "/servers/"+badID+"/openwrt/clients/"+unnamedMAC+"/alias", "", true).Code)
 	}
-	require.Equal(t, 404, call("GET", "/servers/12345/openwrt/aliases", "", true).Code)
-	require.Equal(t, 404, call("PUT", "/servers/12345/openwrt/clients/"+unnamedMAC+"/alias", `{"alias":"灯"}`, true).Code)
-	require.Equal(t, 404, call("DELETE", "/servers/12345/openwrt/clients/"+unnamedMAC+"/alias", "", true).Code)
+	for _, path := range []string{"aliases", "wol", "dashboard", "clients", "clients/" + unnamedMAC + "/timeline"} {
+		requireOpenWrtError(t, call("GET", "/servers/12345/openwrt/"+path, "", true), 404, "server_not_found")
+	}
+	requireOpenWrtError(t, call("PUT", "/servers/12345/openwrt/clients/"+unnamedMAC+"/alias", `{"alias":"灯"}`, true), 404, "server_not_found")
+	requireOpenWrtError(t, call("DELETE", "/servers/12345/openwrt/clients/"+unnamedMAC+"/alias", "", true), 404, "server_not_found")
+	requireOpenWrtError(t, call("GET", "/servers/9781/openwrt/clients?days=0", "", true), 400, "invalid_date_range")
+	requireOpenWrtError(t, call("GET", "/servers/9781/openwrt/clients/6e:5a:d4:aa:00:ff", "", true), 404, "client_not_found")
 
 	// MAC 与字段校验 -> 400。
 	for _, badMAC := range []string{"bad", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:11:11:11:11:11", "zz:5a:d4:00:00:01"} {

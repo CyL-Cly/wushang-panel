@@ -244,10 +244,19 @@ func authorizator() func(data any, c *gin.Context) bool {
 	}
 }
 
+// Both the admin and session-only middleware protect OpenWrt routes.
+func abortV2Unauthorized(c *gin.Context) {
+	if strings.HasPrefix(c.FullPath(), "/api/v2/servers/:id/openwrt/") {
+		openWrtError(c, http.StatusUnauthorized, "unauthorized", "Sign in to access OpenWrt data.")
+		return
+	}
+	c.AbortWithStatus(http.StatusUnauthorized)
+}
+
 func unauthorized() func(c *gin.Context, code int, message string) {
 	return func(c *gin.Context, code int, message string) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v2/") {
-			c.AbortWithStatus(http.StatusUnauthorized)
+			abortV2Unauthorized(c)
 			return
 		}
 		c.JSON(http.StatusOK, model.CommonResponse[any]{
@@ -357,34 +366,34 @@ func sessionOnlyMiddleware(mw *jwt.GinJWTMiddleware) func(c *gin.Context) {
 	return func(c *gin.Context) {
 		claims, err := mw.GetClaimsFromJWT(c)
 		if err != nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
+			abortV2Unauthorized(c)
 			return
 		}
 
 		switch v := claims["exp"].(type) {
 		case nil:
-			c.AbortWithStatus(http.StatusUnauthorized)
+			abortV2Unauthorized(c)
 			return
 		case float64:
 			if int64(v) < mw.TimeFunc().Unix() {
-				c.AbortWithStatus(http.StatusUnauthorized)
+				abortV2Unauthorized(c)
 				return
 			}
 		case json.Number:
 			n, convErr := v.Int64()
 			if convErr != nil || n < mw.TimeFunc().Unix() {
-				c.AbortWithStatus(http.StatusUnauthorized)
+				abortV2Unauthorized(c)
 				return
 			}
 		default:
-			c.AbortWithStatus(http.StatusUnauthorized)
+			abortV2Unauthorized(c)
 			return
 		}
 
 		c.Set("JWT_PAYLOAD", claims)
 		identity := mw.IdentityHandler(c)
 		if identity == nil {
-			c.AbortWithStatus(http.StatusUnauthorized)
+			abortV2Unauthorized(c)
 			return
 		}
 		c.Set(mw.IdentityKey, identity)
