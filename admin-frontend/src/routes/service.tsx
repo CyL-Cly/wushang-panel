@@ -212,7 +212,13 @@ export default function ServicePage() {
                     ) : (
                         <TableRow>
                             <TableCell colSpan={columns.length} className="h-24 text-center">
-                                {t("NoResults")}
+                                {!error && data?.length === 0 ? (
+                                    <span className="muted whitespace-normal">
+                                        暂无服务监控。添加监控目标后，可设置检查间隔和执行检查的服务器。
+                                    </span>
+                                ) : (
+                                    t("NoResults")
+                                )}
                             </TableCell>
                         </TableRow>
                     )}

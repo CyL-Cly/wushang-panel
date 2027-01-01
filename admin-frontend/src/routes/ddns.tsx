@@ -198,7 +198,13 @@ export default function DDNSPage() {
                     ) : (
                         <TableRow>
                             <TableCell colSpan={columns.length} className="h-24 text-center">
-                                {t("NoResults")}
+                                {!error && data?.length === 0 ? (
+                                    <span className="muted whitespace-normal">
+                                        暂无 DDNS 配置。添加域名后，可在公网 IP 变化时自动更新解析记录。
+                                    </span>
+                                ) : (
+                                    t("NoResults")
+                                )}
                             </TableCell>
                         </TableRow>
                     )}

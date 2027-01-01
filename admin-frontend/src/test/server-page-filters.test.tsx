@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import type { ComponentProps } from "react"
 
+import type { CheckAgentUpdate } from "@/components/check-agent-update"
 import ServerPage from "../routes/server"
 
 let mockServers: any[] = []
@@ -28,7 +30,13 @@ vi.mock("@/components/header-button-group", () => ({
     HeaderButtonGroup: ({ children }: any) => <div>{children}</div>,
 }))
 vi.mock("@/components/check-agent-update", () => ({
-    CheckAgentUpdate: () => null,
+    CheckAgentUpdate: ({ id, name, version, onResult }: ComponentProps<typeof CheckAgentUpdate>) => (
+        <button
+            onClick={() => onResult?.({ id, name, status: "manual", latest: "2.3.9" }, version)}
+        >
+            检查设备 {id}
+        </button>
+    ),
     CheckAllAgentUpdates: () => null,
 }))
 vi.mock("@/components/install-qwenwork", () => ({ InstallQwenWork: () => null }))
@@ -181,15 +189,29 @@ test("keyword search filters by name, IP, note and supports clear/reset", () => 
     expect(screen.getByText("win-node")).toBeTruthy()
 })
 
-test("upgrade quick-filter pill is contextual and filters upgrade-needed servers", () => {
-    const { unmount } = render(<ServerPage />)
-    fireEvent.click(screen.getByRole("button", { name: /需升级/ }))
+test("需更新 stays visible and selected when the last outdated nodes disappear", () => {
+    const { rerender } = render(<ServerPage />)
+    fireEvent.click(screen.getByRole("button", { name: /需更新\s*2/ }))
     expect(screen.getByText("stuck-platform")).toBeTruthy()
     expect(screen.getByText("legacy-linux")).toBeTruthy()
     expect(screen.queryByText("openwrt-a")).toBeNull()
-    unmount()
-
     mockServers = mockServers.slice(0, 3)
-    render(<ServerPage />)
-    expect(screen.queryByRole("button", { name: /需升级/ })).toBeNull()
+    rerender(<ServerPage />)
+    expect(screen.getByRole("button", { name: /需更新\s*0/ }).getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }))
+    expect(screen.getByText("openwrt-a")).toBeTruthy()
+})
+
+test("a newer release found above the security floor clears after the server reconnects", () => {
+    const { rerender } = render(<ServerPage />)
+    fireEvent.click(screen.getByRole("button", { name: "检查设备 3" }))
+    fireEvent.click(screen.getByRole("button", { name: /需更新\s*3/ }))
+    const row = screen.getByText("linux-core").closest("tr")
+    expect(row?.querySelector('[data-upgrade="available"]')).toBeTruthy()
+    mockServers = mockServers.map((s) =>
+        s.id === 3 ? { ...s, host: { ...s.host, version: "2.3.9" } } : s,
+    )
+    rerender(<ServerPage />)
+    expect(screen.queryByText("linux-core")).toBeNull()
+    expect(screen.getByRole("button", { name: /需更新\s*2/ })).toBeTruthy()
 })

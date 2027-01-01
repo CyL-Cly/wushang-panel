@@ -1,7 +1,11 @@
 import { swrFetcher } from "@/api/api"
 import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
-import { CheckAgentUpdate, CheckAllAgentUpdates } from "@/components/check-agent-update"
+import {
+    CheckAgentUpdate,
+    CheckAllAgentUpdates,
+    type UpdateCheckResult,
+} from "@/components/check-agent-update"
 import { InstallQwenWork } from "@/components/install-qwenwork"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NoteMenu } from "@/components/note-menu"
@@ -19,6 +23,7 @@ import {
 import { useServer } from "@/hooks/useServer"
 import {
     ServerStatusFilter,
+    ServerUpdateChecks,
     ServerWithUpgrade,
     countServersByStatus,
     filterServers,
@@ -32,10 +37,19 @@ import { cn, joinIP } from "@/lib/utils"
 import { ModelServer as Server } from "@/types"
 import { ColumnDef, flexRender, useTable } from "@tanstack/react-table"
 import { Search, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import useSWR from "swr"
+
+type ServerTableMeta = { checks: ServerUpdateChecks }
+const knownUpdateStates = new Set([
+    "manual",
+    "requested",
+    "current",
+    "upgrade_required",
+    "upgrade_in_progress",
+])
 
 export default function ServerPage() {
     const { t } = useTranslation()
@@ -46,6 +60,13 @@ export default function ServerPage() {
     const { serverGroups } = useServer()
     const [statusFilter, setStatusFilter] = useState<ServerStatusFilter>("all")
     const [query, setQuery] = useState("")
+    const [checks, setChecks] = useState<ServerUpdateChecks>({})
+    const reportResult = useCallback((result: UpdateCheckResult, baseline?: string) => {
+        const { id, status, latest } = result
+        // A failed or offline check should not erase the last known update.
+        if (!knownUpdateStates.has(status)) return
+        setChecks((prev) => ({ ...prev, [id]: { baseline, status, latest } }))
+    }, [])
 
     useEffect(() => {
         if (error)
@@ -130,9 +151,10 @@ export default function ServerPage() {
             id: "health",
             // 在线状态由服务端判定（agent 会话），前端不比较时间戳。
             accessorFn: (r) => (r.online ? "在线" : "离线"),
-            cell: ({ row }) => {
+            cell: ({ row, table }) => {
                 const s = row.original as ServerWithUpgrade
-                const indicator = getServerUpgradeIndicator(s)
+                const meta = table.options.meta as ServerTableMeta
+                const indicator = getServerUpgradeIndicator(s, meta.checks[s.id])
                 const lastActive = formatLastActive(s.last_active)
                 return (
                     <div className="flex min-w-24 flex-col items-start gap-1">
@@ -225,7 +247,12 @@ export default function ServerPage() {
                             >
                                 任务管理器
                             </a>
-                            <CheckAgentUpdate id={s.id} name={s.name} />
+                            <CheckAgentUpdate
+                                id={s.id}
+                                name={s.name}
+                                version={s.host?.version}
+                                onResult={reportResult}
+                            />
                             {s.host?.platform?.toLowerCase() === "windows" && (
                                 <InstallQwenWork key={s.id} id={s.id} name={s.name} />
                             )}
@@ -234,36 +261,32 @@ export default function ServerPage() {
                 )
             },
         },
-    ], [t, serverGroups, mutate])
+    ], [t, serverGroups, mutate, reportResult])
 
     const dataCache = useMemo(() => {
         return data ?? []
     }, [data])
 
-    const counts = useMemo(() => countServersByStatus(dataCache), [dataCache])
+    const counts = useMemo(() => countServersByStatus(dataCache, checks), [dataCache, checks])
     const filteredData = useMemo(
-        () => filterServers(dataCache, statusFilter, query),
-        [dataCache, statusFilter, query],
+        () => filterServers(dataCache, statusFilter, query, checks),
+        [dataCache, statusFilter, query, checks],
     )
 
     const table = useTable({
         features: selectableTableFeatures,
         data: filteredData,
+        meta: { checks } satisfies ServerTableMeta,
         columns,
         getRowId: (row) => String(row.id),
     })
 
     const selectedRows = table.getSelectedRowModel().rows
-    const onlineLabel = t("Online", { defaultValue: "在线" })
-    const offlineLabel = t("Offline", { defaultValue: "离线" })
-    const allLabel = t("All", { defaultValue: "全部" })
-    const statusOptions: { value: ServerStatusFilter; label: string; count: number }[] = [
-        { value: "all", label: allLabel, count: counts.total },
-        { value: "online", label: onlineLabel, count: counts.online },
-        { value: "offline", label: offlineLabel, count: counts.offline },
-        ...(counts.upgrade > 0
-            ? [{ value: "upgrade" as const, label: "需升级", count: counts.upgrade }]
-            : []),
+    const statusOptions: { value: ServerStatusFilter; label: string }[] = [
+        { value: "all", label: t("All", { defaultValue: "全部" }) },
+        { value: "online", label: t("Online", { defaultValue: "在线" }) },
+        { value: "offline", label: t("Offline", { defaultValue: "离线" }) },
+        { value: "needs_update", label: t("NeedsUpdate", { defaultValue: "需更新" }) },
     ]
 
     return (
@@ -278,7 +301,11 @@ export default function ServerPage() {
                     }}
                 >
                     <PairDevice />
-                    <CheckAllAgentUpdates servers={dataCache} mutate={mutate} />
+                    <CheckAllAgentUpdates
+                        servers={dataCache}
+                        mutate={mutate}
+                        onResult={reportResult}
+                    />
                 </HeaderButtonGroup>
             </div>
 
@@ -301,7 +328,7 @@ export default function ServerPage() {
                             onClick={() => setStatusFilter(opt.value)}
                         >
                             <span>{opt.label}</span>
-                            <span className="filter-count">{opt.count}</span>
+                            <span className="filter-count">{counts[opt.value]}</span>
                         </button>
                     ))}
                 </div>
@@ -330,9 +357,11 @@ export default function ServerPage() {
                     )}
                 </div>
                 <div className="server-filter-meta muted" aria-live="polite">
-                    <span>
-                        {filteredData.length}/{dataCache.length}
-                    </span>
+                    {query && (
+                        <span>
+                            {filteredData.length}/{dataCache.length}
+                        </span>
+                    )}
                     {selectedRows.length > 0 && (
                         <button
                             type="button"

@@ -190,7 +190,13 @@ export default function NotificationPage() {
                     ) : (
                         <TableRow>
                             <TableCell colSpan={columns.length} className="h-24 text-center">
-                                {t("NoResults")}
+                                {!error && data?.length === 0 ? (
+                                    <span className="muted whitespace-normal">
+                                        暂无通知渠道。可在这里添加渠道，告警规则在前台「警报」页管理。
+                                    </span>
+                                ) : (
+                                    t("NoResults")
+                                )}
                             </TableCell>
                         </TableRow>
                     )}

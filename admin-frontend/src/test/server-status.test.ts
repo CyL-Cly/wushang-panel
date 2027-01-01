@@ -59,10 +59,10 @@ function fleet(): ServerWithUpgrade[] {
 describe("server status filtering and search", () => {
     test("counts online, offline, and total from server-authoritative online flag", () => {
         expect(countServersByStatus(fleet())).toEqual({
-            total: 4,
+            all: 4,
             online: 3,
             offline: 1,
-            upgrade: 0,
+            needs_update: 0,
         })
     })
 
@@ -152,14 +152,33 @@ describe("upgrade indicators", () => {
         expect(getServerUpgradeIndicator(node({ host: null }))).toBeNull()
     })
 
-    test("upgrade filter and count include only servers carrying an upgrade indicator", () => {
+    test("all four counts match their filters, including overlapping offline and update states", () => {
         const s = [
             ...fleet(),
-            node({ id: 5, name: "needs-update", upgrade_required: true }),
+            node({ id: 5, name: "needs-update", online: false, upgrade_required: true }),
             node({ id: 6, name: "old-linux", host: { platform: "linux", version: "2.3.0" } }),
+            node({ id: 7, upgrade_in_progress: true }),
         ]
-        expect(filterServers(s, "upgrade", "").map((x) => x.id)).toEqual([5, 6])
-        expect(countServersByStatus(s).upgrade).toBe(2)
+        const checks = {
+            2: { status: "manual", latest: "v2.2.14" },
+            3: { status: "current", latest: "2.3.7" },
+            6: { status: "requested", latest: "2.3.8" },
+        }
+        const counts = countServersByStatus(s, checks)
+        expect(counts).toEqual({ all: 7, online: 5, offline: 2, needs_update: 4 })
+        for (const filter of ["all", "online", "offline", "needs_update"] as const) {
+            expect(filterServers(s, filter, "", checks)).toHaveLength(counts[filter])
+        }
+        expect(filterServers(s, "needs_update", "", checks).map((x) => x.id)).toEqual([2, 5, 6, 7])
+        expect(filterServers(s, "needs_update", "linux", checks).map((x) => x.id)).toEqual([6])
+        expect(countServersByStatus([])).toEqual({ all: 0, online: 0, offline: 0, needs_update: 0 })
+    })
+
+    test("a check without a target version expires when the Agent version changes", () => {
+        const check = { status: "upgrade_required", baseline: "2.3.7" }
+        expect(getServerUpgradeIndicator(fleet()[2], check)?.kind).toBe("required")
+        const updated = node({ host: { platform: "linux", version: "2.3.8" } })
+        expect(getServerUpgradeIndicator(updated, check)).toBeNull()
     })
 })
 

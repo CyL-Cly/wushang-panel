@@ -861,6 +861,9 @@
         border-radius: 8px;
         color: var(--mute);
     }
+    body.app .server-filter-meta:empty {
+        display: none;
+    }
     body.app .server-filter-meta {
         display: inline-flex;
         align-items: center;
@@ -897,6 +900,13 @@
     @media (max-width: 760px) {
         body.app .server-filter-bar .groups {
             width: 100%;
+            gap: 4px;
+        }
+        body.app .server-filter-bar .groups button {
+            flex: 1 0 auto;
+            justify-content: center;
+            padding-inline: 4px;
+            gap: 4px;
         }
         body.app .server-filter-bar .search.server-search {
             flex: 1 1 100%;

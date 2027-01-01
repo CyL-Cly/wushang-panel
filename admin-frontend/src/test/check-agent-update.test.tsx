@@ -78,7 +78,8 @@ it("shows one card per server and updates each card as websocket results arrive"
         { id: 2, name: "乙", host: { version: "2.1.0" } },
         { id: 3, name: "丙", host: { version: "2.1.0" } },
     ]
-    render(<CheckAllAgentUpdates servers={servers} mutate={mutate} />)
+    const onResult = vi.fn()
+    render(<CheckAllAgentUpdates servers={servers} mutate={mutate} onResult={onResult} />)
     const button = screen.getByRole("button", { name: "全部检查更新" })
     fireEvent.click(button)
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("3 台"))
@@ -170,6 +171,10 @@ it("shows one card per server and updates each card as websocket results arrive"
     expect(card("丙").dataset.state).toBe("current")
     expect(screen.getByText("未检测到新版本")).toBeTruthy()
     expect(card("甲").dataset.state).toBe("requested")
+    expect(onResult).toHaveBeenCalledWith(
+        { id: 1, name: "甲", status: "requested", latest: "2.2.0" },
+        "2.1.0",
+    )
     expect(screen.getByText("已下发更新")).toBeTruthy()
     expect(screen.getByText("已请求本机升级到 2.2.0，等待重连后核对版本。")).toBeTruthy()
     expect(toast).not.toHaveBeenCalled()
@@ -291,4 +296,18 @@ it("reports a rejected old Agent as requiring a security update", async () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith("legacy", {
         description: expect.stringContaining("已禁止正常业务"),
     }))
+})
+
+it("reports a 426 against the checked version and shows the upgrade instructions", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true)
+    const message = "426 · Linux 2.4.0 · 安装最新版 Agent 后重试。"
+    vi.mocked(v2).mockRejectedValue(Object.assign(new Error(message), { status: 426 }))
+    const onResult = vi.fn()
+    render(<CheckAgentUpdate id={9} name="node" version="2.3.9" onResult={onResult} />)
+    fireEvent.click(screen.getByRole("button"))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("node", { description: message }))
+    expect(onResult).toHaveBeenCalledWith(
+        { id: 9, name: "node", status: "upgrade_required" },
+        "2.3.9",
+    )
 })

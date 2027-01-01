@@ -1,6 +1,6 @@
 import type { ModelServer } from "@/types"
 
-export type ServerStatusFilter = "all" | "online" | "offline" | "upgrade"
+export type ServerStatusFilter = "all" | "online" | "offline" | "needs_update"
 
 // Optional upgrade fields a security-aware backend payload can attach to a
 // server row. Older payloads omit them and still work via host.version floors.
@@ -14,7 +14,15 @@ export interface ServerUpgradeFields {
 
 export type ServerWithUpgrade = ModelServer & ServerUpgradeFields
 
-export type UpgradeIndicatorKind = "required" | "in_progress" | "below_floor"
+export interface ServerUpdateCheck {
+    status: string
+    baseline?: string
+    latest?: string
+}
+
+export type ServerUpdateChecks = Readonly<Record<number, ServerUpdateCheck>>
+
+export type UpgradeIndicatorKind = "required" | "in_progress" | "below_floor" | "available"
 
 export interface ServerUpgradeIndicator {
     kind: UpgradeIndicatorKind
@@ -32,7 +40,8 @@ export const MIN_AGENT_SECURITY_VERSIONS: Record<string, string> = {
 }
 
 function parseSemver(version?: string | null): number[] | undefined {
-    const raw = (version ?? "").trim().replace(/^v/i, "")
+    if (typeof version !== "string") return undefined
+    const raw = version.trim().replace(/^v/i, "")
     if (!raw) return undefined
     const parts = raw.split(".")
     if (parts.length !== 3) return undefined
@@ -81,25 +90,29 @@ export function isServerUpgradeInProgress(s: ServerWithUpgrade): boolean {
     )
 }
 
-export function getServerUpgradeIndicator(s: ServerWithUpgrade): ServerUpgradeIndicator | null {
-    if (isServerUpgradeRequired(s)) {
+export function getServerUpgradeIndicator(
+    s: ServerWithUpgrade,
+    check?: ServerUpdateCheck,
+): ServerUpgradeIndicator | null {
+    const version = s.host?.version
+    // A result without a target version only applies to the Agent we checked.
+    const status = check?.baseline === version ? check?.status : undefined
+    if (isServerUpgradeRequired(s) || status === "upgrade_required") {
         return {
             kind: "required",
             label: "需安全更新",
             detail: "后端标记该服务器需要安全更新，业务已受限，请立即升级 Agent。",
         }
     }
-    if (isServerUpgradeInProgress(s)) {
+    if (isServerUpgradeInProgress(s) || status === "upgrade_in_progress") {
         return {
             kind: "in_progress",
             label: "升级中",
             detail: "Agent 正在安全升级通道中，升级并重连后恢复。",
         }
     }
-    const version = s.host?.version
     const key = securityPlatformKey(s)
-    if (!key || !version) return null
-    const floor = MIN_AGENT_SECURITY_VERSIONS[key]
+    const floor = key && MIN_AGENT_SECURITY_VERSIONS[key]
     if (compareVersions(version, floor) === -1) {
         return {
             kind: "below_floor",
@@ -107,36 +120,45 @@ export function getServerUpgradeIndicator(s: ServerWithUpgrade): ServerUpgradeIn
             detail: `当前版本 ${version} 低于 ${key} 安全基线 ${floor}，可能无法通过新版安全协议接入。`,
         }
     }
+    const latest = check?.latest
+    const comparison = compareVersions(version, latest)
+    const reportedUpdate = status === "manual" || status === "requested"
+    if (comparison === -1 || (comparison === undefined && reportedUpdate)) {
+        return {
+            kind: "available",
+            label: "需更新",
+            detail: `检查到新版${latest ? " " + latest : ""}，升级并重连后请核对版本。`,
+        }
+    }
     return null
 }
 
-export interface ServerStatusCounts {
-    total: number
-    online: number
-    offline: number
-    upgrade: number
-}
+export type ServerStatusCounts = Record<ServerStatusFilter, number>
 
-export function countServersByStatus(servers: readonly ServerWithUpgrade[]): ServerStatusCounts {
+export function countServersByStatus(
+    servers: readonly ServerWithUpgrade[],
+    checks: ServerUpdateChecks = {},
+): ServerStatusCounts {
     let online = 0
-    let upgrade = 0
+    let needsUpdate = 0
     for (const s of servers) {
         if (s.online) online += 1
-        if (getServerUpgradeIndicator(s) !== null) upgrade += 1
+        if (getServerUpgradeIndicator(s, checks[s.id])) needsUpdate += 1
     }
-    return { total: servers.length, online, offline: servers.length - online, upgrade }
+    return { all: servers.length, online, offline: servers.length - online, needs_update: needsUpdate }
 }
 
 export function filterServers(
     servers: readonly ServerWithUpgrade[],
     filter: ServerStatusFilter,
     query: string,
+    checks: ServerUpdateChecks = {},
 ): ServerWithUpgrade[] {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return servers.filter((s) => {
         if (filter === "online" && !s.online) return false
         if (filter === "offline" && s.online) return false
-        if (filter === "upgrade" && getServerUpgradeIndicator(s) === null) return false
+        if (filter === "needs_update" && !getServerUpgradeIndicator(s, checks[s.id])) return false
         if (tokens.length === 0) return true
 
         const fields = [

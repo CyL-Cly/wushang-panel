@@ -7,6 +7,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
+import { compareVersions } from "@/lib/server-status"
 import { cn } from "@/lib/utils"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -86,23 +87,11 @@ const cardTones: Record<string, string> = {
     unknown: "secondary",
 }
 
-function parseVersion(version?: string) {
-    if (!version) return undefined
-    const parts = version.split(".")
-    if (parts.length !== 3) return undefined
-    const numbers = parts.map((part) => Number(part))
-    return numbers.some((n) => !Number.isInteger(n) || n < 0) ? undefined : numbers
+export function isNewerVersion(current?: string, baseline?: string) {
+    return compareVersions(current, baseline) === 1
 }
 
-export function isNewerVersion(current?: string, baseline?: string) {
-    const a = parseVersion(current)
-    const b = parseVersion(baseline)
-    if (!a || !b) return false
-    for (let i = 0; i < 3; i++) {
-        if (a[i] !== b[i]) return a[i] > b[i]
-    }
-    return false
-}
+type ReportResult = (result: UpdateCheckResult, baseline?: string) => void
 
 type UpdateCard = {
     id: number
@@ -151,9 +140,11 @@ function summarize(results: UpdateCheckResult[]) {
 export function CheckAllAgentUpdates({
     servers,
     mutate,
+    onResult,
 }: {
     servers: ServerRef[]
     mutate?: () => Promise<unknown> | void
+    onResult?: ReportResult
 }) {
     const [progress, setProgress] = useState<{ done: number; total: number }>()
     const [targets, setTargets] = useState<ServerRef[]>([])
@@ -219,7 +210,9 @@ export function CheckAllAgentUpdates({
         cleanup()
         setProgress(undefined)
         setOpen(false)
-        toast.error("全部检查更新失败", { description: String(error) })
+        toast.error("全部检查更新失败", {
+            description: error instanceof Error ? error.message : String(error),
+        })
     }
 
     function checkAll() {
@@ -238,7 +231,8 @@ export function CheckAllAgentUpdates({
         targetsRef.current = nextTargets
         resultsRef.current = []
         // 记录发起检查时的版本，用于之后判断是否已成功升级。
-        setBaselines(Object.fromEntries(servers.map((server) => [server.id, server.host?.version])))
+        const initialVersions = Object.fromEntries(servers.map((s) => [s.id, s.host?.version]))
+        setBaselines(initialVersions)
         setTargets(nextTargets)
         setResults([])
         setProgress({ done: 0, total: nextTargets.length })
@@ -277,15 +271,14 @@ export function CheckAllAgentUpdates({
             if (!frame || frame.id !== batch) return
             if (frame.type === "update-check" && typeof frame.server_id === "number") {
                 if (resultsRef.current.some((r) => r.id === frame.server_id)) return
-                resultsRef.current = [
-                    ...resultsRef.current,
-                    {
-                        id: frame.server_id,
-                        name: frame.name ?? "",
-                        status: frame.status ?? "unknown",
-                        latest: frame.latest,
-                    },
-                ]
+                const result = {
+                    id: frame.server_id,
+                    name: frame.name ?? "",
+                    status: frame.status ?? "unknown",
+                    latest: frame.latest,
+                }
+                onResult?.(result, initialVersions[result.id])
+                resultsRef.current = [...resultsRef.current, result]
                 setResults(resultsRef.current)
                 setProgress((prev) => ({
                     done: frame.done,
@@ -433,7 +426,17 @@ export function CheckAllAgentUpdates({
     )
 }
 
-export function CheckAgentUpdate({ id, name }: { id: number; name: string }) {
+export function CheckAgentUpdate({
+    id,
+    name,
+    version,
+    onResult,
+}: {
+    id: number
+    name: string
+    version?: string
+    onResult?: ReportResult
+}) {
     const [pending, setPending] = useState(false)
     async function check() {
         if (
@@ -449,9 +452,13 @@ export function CheckAgentUpdate({ id, name }: { id: number; name: string }) {
                 `servers/${id}/check-update`,
                 {},
             )
+            onResult?.({ id, name, status, latest }, version)
             toast(name, { description: updateStatusMessage(status, latest) })
         } catch (error) {
-            toast.error(name, { description: String(error) })
+            if (error instanceof Error && "status" in error && error.status === 426) {
+                onResult?.({ id, name, status: "upgrade_required" }, version)
+            }
+            toast.error(name, { description: error instanceof Error ? error.message : String(error) })
         } finally {
             setPending(false)
         }
