@@ -50,10 +50,15 @@ export function compareVersions(a?: string | null, b?: string | null): number | 
     return 0
 }
 
-function securityPlatformKey(s: ModelServer): string | undefined {
+export function isOpenWrtServer(s: ModelServer): boolean {
     const platform = (s.host?.platform ?? "").toLowerCase()
     const platformVersion = (s.host?.platform_version ?? "").toLowerCase()
-    if (platform.includes("openwrt") || platformVersion.includes("openwrt")) return "openwrt"
+    return platform.includes("openwrt") || platformVersion.includes("openwrt")
+}
+
+function securityPlatformKey(s: ModelServer): string | undefined {
+    if (isOpenWrtServer(s)) return "openwrt"
+    const platform = (s.host?.platform ?? "").toLowerCase()
     if (platform.includes("windows")) return "windows"
     if (platform.includes("linux")) return "linux"
     return undefined

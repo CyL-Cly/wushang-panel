@@ -41,6 +41,7 @@ const ProfilePage = lazy(() => import("./routes/profile"))
 const SettingsPage = lazy(() => import("./routes/settings"))
 const WAFPage = lazy(() => import("./routes/waf"))
 const TaskManager = lazy(() => import("./routes/task-manager"))
+const OpenWrtPage = lazy(() => import("./routes/openwrt"))
 
 function PageFallback() {
     return (
@@ -117,6 +118,10 @@ const router = createBrowserRouter([
                         <NotificationGroupPage />
                     </NotificationProvider>
                 ),
+            },
+            {
+                path: "/dashboard/server/:id/openwrt",
+                element: <OpenWrtPage />,
             },
             {
                 path: "/dashboard/server/:id/task-manager",

@@ -24,6 +24,7 @@ import {
     filterServers,
     formatLastActive,
     getServerUpgradeIndicator,
+    isOpenWrtServer,
 } from "@/lib/server-status"
 import { selectableTableFeatures } from "@/lib/table"
 import { format } from "@/lib/task"
@@ -89,7 +90,16 @@ export default function ServerPage() {
             accessorFn: (row) => row.name,
             cell: ({ row }) => {
                 const s = row.original
-                return <div className="max-w-40 whitespace-normal break-words font-medium">{s.name}</div>
+                return (
+                    <div className="max-w-40 whitespace-normal break-words font-medium">
+                        <div>{s.name}</div>
+                        {isOpenWrtServer(s) && (
+                            <a className="link text-xs" href={`/dashboard/server/${s.id}/openwrt`}>
+                                OpenWrt 客户端
+                            </a>
+                        )}
+                    </div>
+                )
             },
         },
         {

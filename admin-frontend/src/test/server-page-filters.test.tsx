@@ -100,6 +100,15 @@ afterEach(() => {
     cleanup()
 })
 
+test("links only OpenWrt routers to their client lists, including Linux hosts reporting OpenWrt", () => {
+    mockServers[2].host.platform_version = "OpenWrt 24.10"
+    render(<ServerPage />)
+    expect(screen.getAllByRole("link", { name: "OpenWrt 客户端" }).map((a) => a.getAttribute("href"))).toEqual([
+        "/dashboard/server/1/openwrt",
+        "/dashboard/server/3/openwrt",
+    ])
+})
+
 test("renders quick 全部/在线/离线 filters with counts and filters offline nodes", () => {
     render(<ServerPage />)
 

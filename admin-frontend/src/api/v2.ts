@@ -1,5 +1,24 @@
 import { FetcherMethod, csrfHeaders } from "./api"
 
+export class V2Error extends Error {
+    constructor(
+        readonly status: number,
+        readonly code?: string,
+        readonly detail?: string,
+    ) {
+        super(
+            (
+                {
+                    401: "会话已失效，请重新登录",
+                    403: "权限不足，请检查登录状态和 HTTPS",
+                    409: "对象已变化或请求重复",
+                    503: "设备离线",
+                } as Record<number, string>
+            )[status] ?? `请求失败 (${status})`,
+        )
+    }
+}
+
 export async function v2<T>(
     path: string,
     body?: unknown,
@@ -12,16 +31,13 @@ export async function v2<T>(
         headers: { "Content-Type": "application/json", ...csrfHeaders(method, url) },
         body: JSON.stringify(body),
     })
-    if (!response.ok)
-        throw new Error(
-            (
-                {
-                    401: "会话已失效，请重新登录",
-                    403: "权限不足，请检查登录状态和 HTTPS",
-                    409: "对象已变化或请求重复",
-                    503: "设备离线",
-                } as Record<number, string>
-            )[response.status] ?? `请求失败 (${response.status})`,
+    if (!response.ok) {
+        const problem = await response.json().catch(() => null)
+        throw new V2Error(
+            response.status,
+            typeof problem?.error === "string" ? problem.error : undefined,
+            typeof problem?.message === "string" ? problem.message.trim() : undefined,
         )
+    }
     return response.status === 204 ? (undefined as T) : response.json()
 }

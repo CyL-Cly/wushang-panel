@@ -210,7 +210,10 @@ export function Shell() {
         to: "/dashboard/servers",
         label: t("Server"),
         icon: LayoutGrid,
-        match: ["/dashboard/servers"],
+        match: [
+            "/dashboard/servers",
+            ...(/^\/dashboard\/server\/\d+\/openwrt\/?$/.test(location.pathname) ? [location.pathname] : []),
+        ],
         ...serverCountCue,
     }
     const servicePage: NavPage = {
