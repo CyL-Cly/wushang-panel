@@ -426,8 +426,7 @@ func (s *deviceSession) completeLocked(id, status string) {
 	}
 	p.timer.Stop()
 	delete(s.pending, id)
-	installStatus := p.action == pb.Action_INSTALL_QWENWORK && slices.Contains([]string{"busy", "download_failed", "verify_failed", "launch_failed", "install_failed"}, status)
-	if !installStatus && !slices.Contains([]string{"ok", "denied", "missing", "changed", "protected", "failed", "unsupported", "unknown"}, status) {
+	if !slices.Contains([]string{"ok", "denied", "missing", "changed", "protected", "failed", "unsupported", "unknown"}, status) {
 		status = "unknown"
 	}
 	singleton.DB.Model(&model.Operation{}).Where("id=? AND server_id=? AND status=?", id, s.id, "pending").Update("status", status)
@@ -484,42 +483,4 @@ func (s *deviceSession) dispatchLocked(c *gin.Context, a *pb.ManagementAction, t
 		op.Status = "unknown"
 	}
 	c.JSON(202, op)
-}
-
-func installQwenWork(c *gin.Context) {
-	var q struct{ ID string }
-	d := json.NewDecoder(c.Request.Body)
-	d.DisallowUnknownFields()
-	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || !requestID.MatchString(q.ID) {
-		c.AbortWithStatus(400)
-		return
-	}
-	s := gateway.get(nodeID(c))
-	if s == nil {
-		c.AbortWithStatus(503)
-		return
-	}
-	s.Lock()
-	defer s.Unlock()
-	if gateway.get(s.id) != s {
-		c.AbortWithStatus(503)
-		return
-	}
-	if s.hello.Platform != "windows" || !slices.Contains(s.hello.Capabilities, "install-qwenwork-v1") {
-		c.JSON(200, gin.H{"status": "unsupported"})
-		return
-	}
-	if !s.hello.Management {
-		c.JSON(200, gin.H{"status": "denied"})
-		return
-	}
-	busy := len(s.pending) >= 16
-	for _, p := range s.pending {
-		busy = busy || p.action == pb.Action_INSTALL_QWENWORK
-	}
-	if busy {
-		c.JSON(200, gin.H{"status": "busy"})
-		return
-	}
-	s.dispatchLocked(c, &pb.ManagementAction{Id: q.ID, Session: s.session, Action: pb.Action_INSTALL_QWENWORK}, "千问办公", 45*time.Minute)
 }

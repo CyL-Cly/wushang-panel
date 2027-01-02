@@ -27,8 +27,6 @@
 
 管理操作使用登录 Cookie、CSRF 和单独的 POST，按 UUID 去重。面板按 Agent 上报的可用操作与本地远程控制开关显示动作，执行前复核会话、当前快照和对象身份。响应未知时不自动重试。操作审计保留 90 天，界面显示最近 200 条中的当前设备记录。退出时撤销会话，订阅按秒校验。
 
-管理员手动提交 `POST /api/v2/servers/:id/install-qwenwork`，请求体只含 UUID v4 字段 `id`。仅向开启远程控制并声明 `install-qwenwork-v1` 的 Windows 会话下发 `INSTALL_QWENWORK`，不接受路径、下载地址或命令行参数。返回 202 后通过 `GET /api/v2/servers/:id/operations/:requestId` 查询结果。安装等待上限为 45 分钟，其他管理操作仍为 15 秒。
-
 ## 同步协议
 
 以 [Agent 协议](https://github.com/CyL-Cly/wushang-agent/blob/main/protocol/wushang.proto) 为准。同步 [本仓库副本](../protocol/wushang.proto) 后，在仓库根目录重新生成 Go 代码。

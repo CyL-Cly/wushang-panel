@@ -599,7 +599,6 @@ func registerV2(r *gin.Engine, jwt gin.HandlerFunc) {
 	nodes.PUT("/access-ips/settings", accessSettings)
 	nodes.GET("/task-manager", watch)
 	nodes.POST("/check-update", checkAgentUpdate)
-	nodes.POST("/install-qwenwork", installQwenWork)
 	nodes.GET("/capabilities", func(c *gin.Context) {
 		s := gateway.get(nodeID(c))
 		if s == nil {

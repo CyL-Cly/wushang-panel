@@ -218,7 +218,7 @@
 | --- | --- |
 | 配置 HTTPS、反向代理和备份 | [部署与排障](docs/deployment.md) · [离线升级与回滚](docs/migration.md) |
 | 管理登录和权限 | [MyWeb 统一登录](docs/myweb-sso.md) · [安全说明](SECURITY.md) |
-| 排查设备问题、更新 Agent | [任务管理器](docs/usage.md#任务管理器) · [检查更新](docs/usage.md#主动检查-agent-更新) · [安装千问办公](docs/usage.md#手动安装千问办公) |
+| 排查设备问题、更新 Agent | [任务管理器](docs/usage.md#任务管理器) · [检查更新](docs/usage.md#主动检查-agent-更新) |
 | 设置监控与通知 | [告警中心](docs/usage.md#告警中心) · [SSH 登录](docs/usage.md#ssh-登录与异地通知) · [网站访问 IP](docs/usage.md#网站访问-ip) |
 | 管理网络设备和软件源 | [OpenWrt 网络仪表盘](docs/usage.md#openwrt-网络仪表盘) · [托管应用商店](docs/usage.md#托管应用商店) |
 | 开发与联调 | [架构与协议](docs/architecture.md) · [管理后台](admin-frontend/README.md) · [展示站](user-frontend/README.md) |
