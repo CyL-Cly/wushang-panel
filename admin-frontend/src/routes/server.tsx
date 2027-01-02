@@ -6,7 +6,6 @@ import {
     CheckAllAgentUpdates,
     type UpdateCheckResult,
 } from "@/components/check-agent-update"
-import { InstallQwenWork } from "@/components/install-qwenwork"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NoteMenu } from "@/components/note-menu"
 import PairDevice from "@/components/pair-device"
@@ -253,9 +252,6 @@ export default function ServerPage() {
                                 version={s.host?.version}
                                 onResult={reportResult}
                             />
-                            {s.host?.platform?.toLowerCase() === "windows" && (
-                                <InstallQwenWork key={s.id} id={s.id} name={s.name} />
-                            )}
                         </>
                     </ActionButtonGroup>
                 )

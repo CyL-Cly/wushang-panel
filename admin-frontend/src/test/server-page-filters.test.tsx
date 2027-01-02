@@ -39,7 +39,6 @@ vi.mock("@/components/check-agent-update", () => ({
     ),
     CheckAllAgentUpdates: () => null,
 }))
-vi.mock("@/components/install-qwenwork", () => ({ InstallQwenWork: () => null }))
 vi.mock("@/components/note-menu", () => ({ NoteMenu: () => null }))
 vi.mock("@/components/pair-device", () => ({ default: () => null }))
 vi.mock("@/components/server", () => ({ ServerCard: () => null }))
